@@ -1,0 +1,8 @@
+flet>=0.85
+opencv-python
+send2trash
+fastapi
+uvicorn
+jinja2
+aiofiles
+python-multipart
