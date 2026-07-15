@@ -1,5 +1,13 @@
-"""密码管理"""
-import os, json, flet as ft
+"""密码管理 — 解压密码的增删改查，数据持久化到 data/passwords.json
+
+用于解压工具（archive.py）调用，存储格式:
+  [{name: "来源名称", password: "密码", source: "来源说明", notes: "备注",
+    created_at: "ISO时间", updated_at: "ISO时间"}, ...]
+
+页面功能: 列表展示 / 添加 / 编辑 / 删除 / 搜索"""
+import os, json, flet as ft, logging
+
+_log = logging.getLogger("password")
 from datetime import datetime
 
 DATA_FILE = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))),

@@ -1,5 +1,16 @@
-"""压缩包批量解压"""
-import os, json, subprocess, threading, asyncio, flet as ft
+"""压缩包批量解压 — 扫描 + 密码匹配 + 批量解压
+
+工作流程:
+  1. 选择来源目录 → 递归扫描压缩包 (.7z/.zip/.rar/.tar/.gz/.xz/.bz2/.001)
+  2. 自动匹配密码 (从 data/passwords.json 加载)
+  3. 逐层解压: 外层解压后继续扫描内层，直到无压缩包
+  4. 自动检测并清理 __MACOSX 等无用目录
+  5. 支持外挂字幕文件 (.ass/.srt/.ssa) 一并移动
+
+解压工具链: 优先使用 Bandizip → 7z → WinRAR (通过 subprocess 调用)"""
+import os, json, subprocess, threading, asyncio, flet as ft, logging
+
+_log = logging.getLogger("archive")
 from core.task_runner import runner
 
 PWD_FILE = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))),

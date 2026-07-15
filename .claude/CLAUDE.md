@@ -1,147 +1,252 @@
-# MediaVault — 媒体库管理
+# MediaVault — 媒体库管理 V3
 
 ## 项目定位
-本地媒体（视频/图片/音乐）管理工具，包含桌面入库客户端和 Web 浏览服务。
-所有数据存储在本地 SQLite + 文件系统，媒体文件不离开硬盘。
-Web 服务可被局域网内任意设备（平板/手机/电脑）浏览器访问。
+本地视频+图集管理工具，桌面入库 + Web 浏览。SQLite + 文件系统，媒体不离开硬盘。
+Web 服务局域网内手机/平板/电脑均可浏览器访问。
 
-## 平台架构
-```
-桌面端            服务端              客户端
-Flet GUI    ←→   FastAPI + SQLite   ←→   浏览器
-(管理)            (API + 文件流)          (浏览播放)
-Windows           Windows                 Any device
-```
+## 数据存储
 
-## 目录结构
 ```
-MediaVault/
-├── main.py                  # Flet 桌面入口
-├── server.py                # Web 服务入口 (FastAPI + Jinja2)
-├── core/                    # 数据层：纯逻辑，不碰 UI
-│   ├── database.py          # SQLite 读写层（唯一数据库入口）
-│   ├── scanner.py           # 文件扫描 + 哈希 + 截图
-│   ├── tagger.py            # 标签树 + 时长配置
-│   └── task_runner.py       # 线程池：后台任务 + UI 进度回调
-├── ui/
-│   ├── components/          # 🔧 共享 UI 组件（此处改一处，全局生效）
-│   │   ├── collapsible_group.py   # 可折叠分组（▶/▼ + 标题 + 子内容）
-│   │   ├── tag_picker.py          # 三级标签下拉（喜好→类型→制作）
-│   │   ├── progress_dialog.py     # 进度弹窗（后台线程 + 主线程刷新）
-│   │   ├── confirm_dialog.py      # 确认/取消弹窗
-│   │   ├── search_bar.py          # 搜索栏（模式切换 + 输入 + 筛选）
-│   │   ├── file_row.py            # 文件行（勾选+文件名+大小+操作按钮）
-│   │   └── page_nav.py            # 分页导航（上一页/下一页/跳转）
-│   ├── import_page.py       # 入库页面
-│   ├── manage_page.py       # 管理页面（浏览/搜索/改标签）
-│   └── db_page.py           # 数据库管理（查看/删除/修复）
-├── web/
-│   ├── templates/           # Jinja2 模板
-│   └── static/              # 静态文件
-└── data/
-    └── prefs.json           # 用户偏好（库路径、上次来源路径）
+D:\ProgramData\MediaVault\          ← SSD
+├── db1/                            ← 存储位置1（如 F:\媒体管理库）
+│   ├── video.db                    ← videos 表
+│   ├── image.db                    ← albums 表
+│   ├── config.json                 ← 共用配置
+│   └── thumbs/
+│       ├── 视频/
+│       └── 图集/
+├── db2/                            ← 存储位置2（换地方才新建）
+└── logs/
+
+<库目录>\                            ← HDD
+├── 视频/喜欢/3D/AI制作/短/a/*.mp4
+└── 图集/喜欢/3D/漫画/短/a/[图集名]/
 ```
 
-## 技术栈
-- Python 3.10+
-- Flet 0.85+ (桌面 GUI)
-- FastAPI + Jinja2 (Web 服务)
-- SQLite (数据库，WAL 模式，读写不互锁)
-- OpenCV (视频时长 + 截图封面)
-- send2trash (删除送回收站)
-- python-multipart (Web 登录表单)
+## 架构
 
-## 核心设计原则
-1. **core/ 只做数据，不碰 UI** — 数据库、扫描、标签逻辑
-2. **ui/ 只做界面，不直接操作 SQL** — 通过 core/ 访问数据
-3. **components/ 一处修改，全局生效** — 所有共享 UI 组件统一在此
-4. **后台线程 ≠ UI 线程** — 重活走 ThreadPoolExecutor，UI 刷新走 asyncio.run_coroutine_threadsafe
-5. **路径统一 norm_path()** — 所有外部输入路径先过此函数
-6. **删除只送回收站** — send2trash，不用 os.remove
-7. **修改代码 = 修改注释** — 文档字符串和行注释必须同步
+```
+core/ (纯数据层，零 UI 依赖)       ui_qt/ (PySide6 控件层)
+──────────────────────────────    ──────────────────────────
+library.py   库管理/切换/初始化     main_window.py   主窗口
+config.py    常量/偏好/选目录       import_page.py   入库(视频+图集标签页)
+tagger.py    标签树/级联/时长       manage_page.py   视频管理
+scanner.py   扫描/hash/指纹         album_manage_page.py 图集管理
+fileops.py   文件操作               db_page.py       数据库
+repair.py    库修复                 server_page.py   Web服务
+video/                             settings_dialog  设置弹窗
+  database.py 视频CRUD              preprocess/      预处理工具
+  ingest.py   视频入库引擎           widgets/          共享组件
+image/                              worker.py        QThread线程池
+  database.py 图集CRUD              styles.py        色板+QSS
+  ingest.py   图集入库引擎           title_bar.py     自定义标题栏
+
+入口: main_qt.py (替代 main.py)
+```
+
+## 设计原则
+1. `core/` 不 import `ui_qt/`，不 import `PySide6`——完全可移植到任何框架
+2. `ui_qt/` 只做控件，SQL/文件/hash/标签全部走 core/
+3. 日志统一用 `from log import get_logger`，禁止 `print()`
+4. 所有文件操作走 `core/fileops.py`（重命名/移动/删除），禁止 UI 直接调 `os/send2trash/shutil`
+5. **线程模型**: 批量任务用 `BatchWorker(QThreadPool)`，长任务用 `LongWorker(QThread)`，禁止主线程阻塞
+
+## 窗口与贴靠（Windows Snap）
+- 使用 `Qt.Window`（原生窗口），**不用** `FramelessWindowHint`
+- `create()` 后通过 `SetWindowLongW` 去掉 `WS_POPUP`（贴靠杀手）和 `WS_CAPTION`（隐藏原生标题栏），保留 `WS_THICKFRAME`（贴靠+缩放）
+- `WA_TranslucentBackground` + `DwmExtendFrameIntoClientArea(top=32px)` 透明化边框
+- `WM_NCCALCSIZE` → `True` 去掉顶部白边
+- `WM_NCHITTEST` → 标题栏空白返回 `HTCAPTION`，按钮区域不拦截
+- 自定义 `TitleBar` + `startSystemMove()` 实现拖动贴靠
+- 最小化/最大化/关闭按钮通过 `TitleBar` 的 `QPushButton` + Signal 实现
+
+## core/ 模块 API 快速参考
+
+### library.py — 库管理
+```python
+library.list_all()                    # [{id, name, path, created}, ...]
+library.create("库名", "G:/media")    # 创建新库，自动分配 dbN
+library.switch("db1")                 # 切换库
+library.current()                     # {id, name, path, db}
+library.current_path() / current_db()
+library.next_shard(base_dir) -> str   # 分片 a→b→c，满1000切换
+SHARD_SIZE = 1000                     # 分片文件数上限
+```
+
+### database.py — 数据 CRUD
+```python
+add_one(path, hash, **kw) -> str|None
+add_batch(items) -> int
+delete_one(vid) / delete_batch(vids)
+update_one(vid, **kw) / update_tags_batch(vids, tags)
+retag_one(vid, new_tags)       # 改标签含移文件+移封面
+get_one(vid) / get_by_hash(h)
+find(page, limit, search, tag1~4, media_type, sort) -> (list, total)
+hashes_exist(hashes, column) -> set
+stats() -> dict
+```
+
+### tagger.py — 标签
+```python
+load_tree() -> dict    # 标签树
+save_tree(tree)
+children(tree, *tags) -> list  # 下级选项
+cascade(tree, tags, level, value) -> list  # 补全
+to_path(tags) -> str   # 中文→英文路径
+duration_tag(minutes, production) -> str  # 短/长判定
+load_duration() / save_duration(config)
+TAG_EN                 # 映射字典
+```
+
+### ingest.py — 入库引擎
+```python
+ingest_files(files, dur_config, on_file) -> dict
+# on_file(done, total, {"status":"ok"|"dup"|"invalid"|"error", ...})
+# 返回 {ok, dup, invalid, error, moved, total}
+# 注意: capture_thumb 先检查文件存在 → 预览时截图后入库自动跳过
+```
+
+### repair.py — 库修复
+```python
+repair_library(on_progress) -> dict
+# 返回 {total, updated, inserted, deleted}
+```
+
+### scanner.py — 文件操作
+```python
+file_hash(fp) / quick_hash(fp)
+scan_videos(root) -> list[str]
+capture_thumb(video_path, thumb_path) -> bool
+thumb_path_for(video_path, tags) -> str
+get_video_duration(video_path) -> float
+```
+
+### fileops.py — 文件操作
+```python
+compute_name(fname, ap, dp, as_, ds, ne) -> str
+rename_file(old, new) -> bool
+batch_rename(files, rules) -> (ok, fail)
+safe_move(src, dest_dir) -> str|None
+safe_delete(fp) -> bool
+```
+
+### config.py — 全局配置 + 目录选择器
+```python
+# 常量
+PAGE_SIZE = 100
+MAX_WORKERS = min(8, cpu_count)
+VIDEO_EXT / IMAGE_EXT
+
+# 偏好存取
+load_prefs() -> dict
+save_pref(key, value)
+get_pref(key, default)
+
+# 统一目录/文件选择（弹窗 + 自动保存偏好）
+pick_dir(title, pref_key, default="") -> str|None
+pick_files(title, pref_key, default="", filter_str) -> list[str]
+```
+
+## 线程模型
+
+```
+Flet 旧版: TaskRunner(daemon Thread) → ThreadPoolExecutor → asyncio → page.update()
+Qt6 新版:  QThreadPool(QRunnable) + QThread → pyqtSignal(QueuedConnection) → slot(UI)
+```
+
+### ui_qt/worker.py
+```python
+# 批量并行任务（QThreadPool + QRunnable + QMutex）
+runner = BatchRunner(tasks)
+runner.progress.connect(on_progress)
+runner.finished.connect(on_done)
+runner.start()
+
+# 长任务（QThread，内部 report() 多次上报进度）
+worker = LongWorker(task_fn)
+worker.signals.progress.connect(on_progress)
+worker.signals.finished.connect(on_done)
+worker.start()
+```
+- 信号节流 50ms，避免 UI 事件队列溢出
+- `BatchWorker` 是 `BatchRunner` 的别名，兼容旧代码
+- `LongWorker.signals` 在 `__init__` 创建，`start()` 前可连接
+
+## ui_qt/ 文件结构
+
+```
+ui_qt/
+├── styles.py              # C 色板 + QSS 全局样式表
+├── worker.py              # BatchRunner / LongWorker 线程模型
+├── title_bar.py           # 自定义标题栏 (Logo/标题/─/□/✕)
+├── main_window.py         # MainWindow (侧边栏 + QStackedWidget + 窗口样式)
+├── import_page.py         # 入库 (扫描→预览截图→标签→重命名→入库)
+├── manage_page.py         # 管理 (搜索/筛选/改标签/批量编辑，异步加载)
+├── db_page.py             # 数据库 (查看/删除/修复/手动录入，异步加载)
+├── server_page.py         # Web 服务 (启停 FastAPI)
+├── settings_dialog.py     # 设置弹窗 (库管理 + 时长阈值 + 服务密码)
+├── widgets/
+│   ├── page_nav.py        # 分页导航 (◀上一页 第1/10页 下一页▶ 跳转 GO)
+│   ├── confirm_dialog.py  # 确认弹窗 (show_confirm)
+│   ├── tag_picker.py      # 三级级联标签选择器
+│   ├── progress_dialog.py # 进度弹窗
+│   └── log_viewer.py      # 日志查看器 (筛选 + 自动刷新)
+└── preprocess/
+    ├── password.py         # 密码管理 (CRUD, 持久化到 passwords.json)
+    ├── archive.py          # 批量解压 (7z/Bandizip/WinRAR 子进程调用)
+    ├── junk.py             # 垃圾清理 (智能发现/重复目录/手动选取)
+    └── renamer.py          # 批量重命名 (5规则 + 实时预览)
+```
+
+## 数据目录
+
+```
+D:\ProgramData\MediaVault\           ← SSD
+├── libraries.json                   ← 注册表 {name: {path, created}}
+├── favorites.db                     ← 收藏(按hash)
+├── db1/
+│   ├── config.json                  ← 标签树+时长
+│   ├── data.db                      ← SQLite
+│   └── thumbs/                      ← 封面(按英文标签+分片)
+├── db2/ ...
+└── logs/
+
+<用户选择的库目录>\                   ← HDD
+└── 视频/喜欢/3D/AI制作/短/a/*.mp4   ← 分片≤1000
+```
 
 ## 标签系统
-### 标签树（三级）
-```
-喜好:   喜欢 / 无感 / 不喜欢
-  └ 类型: 真人 / 2D / 3D
-      └ 制作: AI制作 / 传统CG / 实拍 / 后期特效
-          └ 时长: 短 / 长（根据配置自动判定）
-```
-
-### 时长配置（按制作方式独立）
-```
-AI制作:    3min → ≤3短, >3长
-传统CG:    5min → ≤5短, >5长
-实拍:     10min → ≤10短, >10长
-后期特效:  5min → ≤5短, >5长
-```
-
-### 英文路径映射
-封面图存储用英文路径，避免编码问题：
-```
-喜欢→like  无感→neutral  不喜欢→dislike
-真人→real  2D→2d  3D→3d
-AI制作→ai  传统CG→cg  实拍→live  后期特效→vfx
-短→short  长→long
-```
-
-## 通用流程（所有异步操作遵循此模式）
-
-### 批量任务（多个独立任务并行）
-```
-tasks = [lambda: file_hash(fp) for fp in files]
-runner.run(tasks,
-    on_progress=lambda done, total, result: update_ui(...),
-    on_done=lambda total, success: show_result(...))
-```
-
-### 长任务（单任务，内部多次报进度）
-```
-def scan(report):
-    report(0, 100, "开始扫描...")
-    for i, fp in enumerate(files):
-        hash = file_hash(fp)
-        report(i+1, 100, f"处理 {os.path.basename(fp)}")
-    return results
-
-runner.run_long(scan,
-    on_progress=lambda done, total, msg: update_progress(done, total, msg),
-    on_done=lambda result: show_result(result))
-```
-
-### 强制规则
-- **所有按钮回调中的重活（哈希、扫描、截图、解压）必须走 runner.run() 或 runner.run_long()**
-- **禁止在 Flet 事件处理函数中执行耗时操作**
-- **on_progress / on_done 只做控件属性赋值 + update()，不做 I/O**
-- **如果操作会阻塞超过 100ms，必须进线程池**
-
-## 线程清理
-TaskRunner 使用 daemon 线程，关闭窗口时线程自动终止。ThreadPoolExecutor 在 `with` 块结束时自动 shutdown。
-不需要手动清理线程。
-
-如果遇到关闭窗口后进程残留，检查是否有非 daemon 线程或其他阻塞操作。
-
-## 按钮响应规范
 
 ```
-✅ 正确：按钮回调立即返回，重活进线程池
-def on_scan(e):
-    runner.run_long(scan_task, on_progress=..., on_done=...)
+喜好: 喜欢/无感/不喜欢
+  类型: 真人/2D/3D/未知
+    制作: AI制作/传统CG/实拍/后期特效/VAM/未知
+      时长: 短/长（自动判定）
 
-❌ 错误：按钮回调里直接做重活，UI 卡死
-def on_scan(e):
-    for fp in files:
-        hash = file_hash(fp)  # 主线程卡住
+时长阈值: AI制作≤2min→短  传统CG≤30min→短  实拍≤20min→短  后期特效≤20min→短
 ```
 
-## v2 踩坑记录（MediaVault 禁止事项）
-- ❌ 每个页面重写标签下拉 —— 必须用 ui/components/tag_picker.py
-- ❌ 后台线程里 self.page.update() —— 用 asyncio.run_coroutine_threadsafe
-- ❌ os.path.join 混用正反斜杠 —— 用 norm_path() 统一
-- ❌ cv2.imwrite 写中文路径 —— 先写临时英文路径再 shutil.move
-- ❌ sqlite3.Row 用 .get() —— Row 不支持，用 r["col"] 直接取
-- ❌ threading.Timer 轮询更新 UI —— 走 async + page.update()
-- ❌ Lambda 闭包传参踩坑 —— 用 def 工厂函数确保捕获当前值
-- ❌ 封面用 hash 命名全放一个目录 —— 和视频目录同构英文路径
-- ❌ db 文件放根目录 —— 统一放 config/ 下
+## 数据库表 videos
+
+| 列 | 类型 | 说明 |
+|----|------|------|
+| id | TEXT PK | v{YYYYMMDDHHMMSS}{序号} |
+| path | TEXT | 文件在库中的完整路径 |
+| hash | TEXT UNIQUE | 完整MD5(去重键) |
+| quick_hash | TEXT | 前4KB MD5(快速预筛) |
+| file_size | INTEGER | 字节数 |
+| duration_min | REAL | 视频时长(分钟) |
+| tags | TEXT | JSON数组 |
+| tag1~tag4 | TEXT | 喜好/类型/制作/时长 |
+| thumb | TEXT | 封面路径 |
+| added_at | TEXT | 入库时间 |
+| notes | TEXT | 备注 |
+| favorite | INTEGER | 收藏标记 |
+
+## 注意事项
+1. **sqlite3 连接不能跨线程**: QThread worker 里自己 `_connect()`，不要共享连接
+2. **数据页面异步加载**: ManagePage/DbPage 用后台 QThread 加载，避免主线程阻塞
+3. **入库预览截图**: 扫描完成后 BatchWorker 批量截图，入库时 `capture_thumb` 检测文件存在自动跳过
+4. **目录选择统一**: 所有选目录操作用 `core.config.pick_dir`/`pick_files`，自动持久化偏好
+5. **QSS 主题**: 深色主题集中定义在 `ui_qt/styles.py`，控件不用逐个设 color
+6. **打包**: `pyinstaller --windowed main_qt.py` 单文件 exe

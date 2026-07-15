@@ -1,0 +1,117 @@
+/* ═══════════════════════════════════════════════════════════════
+   MediaVault 皮肤系统 — 配色方案 + 背景壁纸
+   通过 <html data-theme="xxx" data-bg="xxx"> 切换
+   ═══════════════════════════════════════════════════════════════ */
+
+/* ── 暗夜黑（默认）── */
+:root, [data-theme="dark"] {
+    --bg: #060b14; --surface: #0b1120; --card: #111827;
+    --border: #1e2d45; --border-hover: #2d3f5a;
+    --text: #cdd6e0; --text-dim: #8899b0; --text-muted: #596880;
+    --green: #00b894; --amber: #e9a040; --red: #e94560; --blue: #60a5fa;
+    --accent: #00b894;
+}
+
+/* ── 深海蓝 ── */
+[data-theme="ocean"] {
+    --bg: #070d1a; --surface: #0c162c; --card: #111d3b;
+    --border: #1a3058; --border-hover: #284477;
+    --text: #c8d6f0; --text-dim: #7d93c0; --text-muted: #4a6088;
+    --green: #2dd4bf; --amber: #f59e0b; --red: #f87171; --blue: #38bdf8;
+    --accent: #2dd4bf;
+}
+
+/* ── 墨绿 ── */
+[data-theme="forest"] {
+    --bg: #0a120e; --surface: #0f1a14; --card: #152218;
+    --border: #1d3828; --border-hover: #2a4d38;
+    --text: #c8e6d0; --text-dim: #7daa88; --text-muted: #4a7058;
+    --green: #4ade80; --amber: #fbbf24; --red: #f87171; --blue: #60a5fa;
+    --accent: #4ade80;
+}
+
+/* ── 暖棕 ── */
+[data-theme="amber"] {
+    --bg: #140f0a; --surface: #1c1510; --card: #261c14;
+    --border: #3d2a18; --border-hover: #5a3d22;
+    --text: #e8d5c0; --text-dim: #b89570; --text-muted: #7a5c40;
+    --green: #a3e635; --amber: #fbbf24; --red: #f87171; --blue: #60a5fa;
+    --accent: #fbbf24;
+}
+
+/* ── 浅灰（日间）── */
+[data-theme="light"] {
+    --bg: #f0f2f5; --surface: #ffffff; --card: #ffffff;
+    --border: #dde1e6; --border-hover: #c0c7d0;
+    --text: #1a1d23; --text-dim: #5f6b7a; --text-muted: #8b95a5;
+    --green: #0d9488; --amber: #d97706; --red: #dc2626; --blue: #2563eb;
+    --accent: #0d9488;
+    --shadow: 0 2px 12px rgba(0,0,0,.08);
+}
+
+/* ── 背景：渐变 ── */
+[data-bg="gradient"] body::before {
+    content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none;
+    background: linear-gradient(135deg, var(--bg) 0%, color-mix(in srgb, var(--accent) 15%, var(--bg)) 50%, var(--bg) 100%);
+}
+
+/* ── 背景：网点纹理 ── */
+[data-bg="dots"] body {
+    background-image: radial-gradient(circle, var(--border) 1px, transparent 1px);
+    background-size: 20px 20px;
+}
+
+/* ── 背景：网格纹理 ── */
+[data-bg="grid"] body {
+    background-image:
+        linear-gradient(var(--border) 1px, transparent 1px),
+        linear-gradient(90deg, var(--border) 1px, transparent 1px);
+    background-size: 40px 40px;
+}
+
+/* ── 背景：自定义图片 ── */
+[data-bg="image"] body::before {
+    content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none;
+    background-image: var(--custom-bg-image);
+    background-size: var(--custom-bg-fit, cover);
+    background-position: center; background-repeat: no-repeat;
+    opacity: var(--custom-bg-opacity, 0.25);
+}
+
+/* ── 通用：所有背景模式下的 body 底色 ── */
+body { background-color: var(--bg); }
+
+/* ═══════════════════════════════════════════════════════════════
+   皮肤选择器 UI 样式（由 theme.js 动态注入 DOM）
+   ═══════════════════════════════════════════════════════════════ */
+.theme-btn {
+    font-size: 16px; background: none; border: none; cursor: pointer;
+    padding: 4px 6px; border-radius: var(--radius-sm);
+    color: var(--text-dim); transition: all .2s; line-height: 1;
+}
+.theme-btn:hover { color: var(--text); background: var(--card); }
+
+.theme-popup {
+    position: fixed; top: 56px; right: 16px; z-index: 999;
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: var(--radius); padding: 16px;
+    box-shadow: 0 8px 32px rgba(0,0,0,.5);
+    min-width: 260px; max-width: 340px;
+}
+.theme-popup h3 { font-size: 13px; color: var(--text-dim); margin: 0 0 8px; font-weight: 600; }
+.theme-row { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 12px; }
+.theme-row:last-child { margin-bottom: 0; }
+.theme-chip {
+    display: inline-block; padding: 5px 12px; border-radius: 14px;
+    font-size: 11px; cursor: pointer; transition: all .15s;
+    background: var(--card); color: var(--text-dim);
+    border: 1px solid var(--border); user-select: none;
+    white-space: nowrap;
+}
+.theme-chip:hover { border-color: var(--border-hover); color: var(--text); }
+.theme-chip.active { background: var(--accent); color: #000; border-color: var(--accent); font-weight: 600; }
+.theme-chip.upload {
+    border-style: dashed; color: var(--text-muted);
+}
+.theme-chip.upload:hover { color: var(--accent); border-color: var(--accent); }
+.theme-row input[type="file"] { display: none; }

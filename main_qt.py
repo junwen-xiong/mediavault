@@ -1,0 +1,60 @@
+"""MediaVault Qt6 桌面应用入口
+
+替代 main.py (Flet)，使用 PySide6 构建桌面 GUI。
+
+启动: python main_qt.py
+"""
+
+import sys, os, traceback, threading
+
+# 确保项目根目录在 sys.path 中
+sys.path.insert(0, os.path.dirname(__file__))
+
+from PySide6.QtWidgets import QApplication
+from PySide6.QtCore import Qt
+
+
+def main():
+    # ── 全局线程异常钩子 ──
+    _orig_hook = threading.excepthook
+
+    def _log_hook(args):
+        import logging
+        _log = logging.getLogger("main")
+        _log.error(
+            f"Unhandled in thread {args.thread.name}:\n"
+            f"{traceback.format_exc() if args.exc_traceback else str(args.exc_value)}"
+        )
+        _orig_hook(args)
+
+    threading.excepthook = _log_hook
+
+    # ── 初始化日志 ──
+    from log import get_logger
+    _log = get_logger("main_qt")
+    _log.info("MediaVault Qt6 starting...")
+
+    # ── Qt 应用 (Qt6 自动高DPI，无需手动设置) ──
+    app = QApplication(sys.argv)
+    app.setApplicationName("MediaVault")
+    app.setStyle("Fusion")
+
+    # ── 全局 QSS ──
+    from ui_qt.styles import QSS
+    app.setStyleSheet(QSS)
+
+    # 确保 Ctrl+C 能终止应用
+    import signal
+    signal.signal(signal.SIGINT, signal.SIG_DFL)
+
+    # ── 主窗口 ──
+    from ui_qt.main_window import MainWindow
+    window = MainWindow()
+    window.show()
+
+    _log.info("MediaVault Qt6 started")
+    sys.exit(app.exec())
+
+
+if __name__ == "__main__":
+    main()

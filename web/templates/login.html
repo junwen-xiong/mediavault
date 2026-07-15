@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>登录 — MediaVault</title>
+<style>
+:root {
+    --bg: #060b14; --surface: #0b1120; --card: #111827;
+    --border: #1e2d45; --border-hover: #2d3f5a;
+    --text: #cdd6e0; --text-dim: #8899b0; --text-muted: #596880;
+    --green: #00b894; --red: #e94560;
+    --radius: 12px; --radius-sm: 8px;
+}
+* { margin:0; padding:0; box-sizing:border-box; }
+body {
+    font-family: -apple-system, 'Microsoft YaHei', sans-serif;
+    background-color: var(--bg); color: var(--text);
+    min-height: 100vh; display: flex; align-items: center; justify-content: center;
+    background-image: radial-gradient(ellipse at 50% 30%, color-mix(in srgb, var(--green) 6%, transparent) 0%, transparent 70%);
+}
+.login-box {
+    background: var(--card); border: 1px solid var(--border);
+    border-radius: var(--radius); padding: 40px 36px; width: 380px; max-width: 92vw;
+    box-shadow: 0 8px 32px rgba(0,0,0,.4);
+}
+.logo { text-align: center; margin-bottom: 8px; font-size: 36px; }
+h1 { text-align: center; font-size: 24px; color: var(--green); margin-bottom: 4px; }
+.sub { text-align: center; color: var(--text-dim); font-size: 13px; margin-bottom: 28px; }
+
+.error { background: color-mix(in srgb, var(--red) 12%, transparent); border: 1px solid color-mix(in srgb, var(--red) 30%, transparent); color: var(--red); padding: 10px 14px; border-radius: var(--radius-sm); font-size: 13px; margin-bottom: 20px; text-align: center; }
+
+.form-group { margin-bottom: 20px; }
+.form-group label { display: block; font-size: 12px; color: var(--text-dim); margin-bottom: 6px; }
+.form-group input {
+    width: 100%; padding: 12px 14px;
+    background: var(--bg); border: 1px solid var(--border);
+    color: var(--text); border-radius: var(--radius-sm);
+    font-size: 15px; outline: none; transition: border-color .2s;
+}
+.form-group input:focus { border-color: var(--green); }
+
+button {
+    width: 100%; padding: 12px; background: var(--green);
+    color: #000; border: none; border-radius: var(--radius-sm);
+    font-size: 15px; font-weight: 600; cursor: pointer; transition: opacity .2s;
+}
+button:hover { opacity: .85; }
+
+.hint { text-align: center; color: var(--text-muted); font-size: 11px; margin-top: 20px; }
+</style>
+</head>
+<body>
+<div class="login-box">
+    <div class="logo">🎬</div>
+    <h1>MediaVault</h1>
+    <p class="sub">输入密码访问媒体库</p>
+
+    {% if error %}
+    <div class="error">{{ error }}</div>
+    {% endif %}
+
+    <form method="post" action="/login">
+        <div class="form-group">
+            <label>密码</label>
+            <input type="password" name="password" placeholder="请输入访问密码" autofocus>
+        </div>
+        <button type="submit">登 录</button>
+    </form>
+
+    <p class="hint">默认密码 admin · 可在 prefs.json 中修改</p>
+</div>
+</body>
+</html>

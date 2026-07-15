@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="zh" data-theme="{{ web_theme }}" data-bg="{{ web_bg }}"{% if web_bg_style %} style="{{ web_bg_style }}"{% endif %}>
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>图集 — MediaVault</title>
+<link rel="stylesheet" href="/static/theme.css">
+<style>
+:root {
+    --bg: #060b14; --surface: #0b1120; --card: #111827;
+    --border: #1e2d45; --border-hover: #2d3f5a;
+    --text: #cdd6e0; --text-dim: #8899b0; --text-muted: #596880;
+    --green: #00b894; --amber: #e9a040; --red: #e94560; --blue: #60a5fa;
+    --radius: 10px; --radius-sm: 6px;
+    --shadow: 0 2px 12px rgba(0,0,0,.3);
+}
+* { margin:0; padding:0; box-sizing:border-box; }
+body { font-family: -apple-system, 'Microsoft YaHei', 'PingFang SC', sans-serif; background-color: var(--bg); color: var(--text); min-height: 100vh; line-height: 1.5; }
+
+.topbar {
+    position: sticky; top: 0; z-index: 100;
+    background: color-mix(in srgb, var(--surface) 92%, transparent);
+    backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+    border-bottom: 1px solid var(--border); padding: 0 20px;
+}
+.topbar-inner { max-width: 1360px; margin: 0 auto; display: flex; align-items: center; justify-content: space-between; height: 52px; gap: 16px; }
+.topbar .logo { font-size: 18px; font-weight: 700; color: var(--green); text-decoration: none; letter-spacing: -.5px; }
+.topbar-actions { display: flex; gap: 6px; align-items: center; }
+.topbar-actions a { color: var(--text-dim); text-decoration: none; font-size: 12px; padding: 6px 12px; border-radius: var(--radius-sm); transition: all .2s; }
+.topbar-actions a:hover { color: var(--text); background: var(--card); }
+
+.tab-bar { max-width: 1360px; margin: 0 auto; padding: 14px 20px 0; display: flex; gap: 8px; flex-wrap: wrap; }
+.tab { text-decoration: none; font-size: 13px; font-weight: 500; padding: 9px 20px; border-radius: 20px; border: 1px solid var(--border); color: var(--text-dim); background: transparent; transition: all .2s; display: flex; align-items: center; gap: 7px; }
+.tab:hover { border-color: var(--border-hover); color: var(--text); background: var(--card); }
+.tab .count { font-size: 11px; color: var(--text-muted); background: rgba(255,255,255,.06); padding: 2px 8px; border-radius: 10px; min-width: 24px; text-align: center; }
+.tab.active { color: #fff !important; font-weight: 700; }
+.tab.active .count { background: rgba(255,255,255,.2); color: #fff; }
+.tab-all.active { background: var(--amber); border-color: var(--amber); }
+.tab-like.active { background: #00b894; border-color: #00b894; }
+.tab-neutral.active { background: #c07d30; border-color: #c07d30; }
+.tab-dislike.active { background: #e94560; border-color: #e94560; }
+
+.stats-row { max-width: 1360px; margin: 0 auto; padding: 0 20px 10px; font-size: 12px; color: var(--text-muted); display: flex; gap: 16px; }
+.content { max-width: 1360px; margin: 0 auto; padding: 0 20px 40px; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 14px; }
+
+.card {
+    background: var(--card); border: 1px solid var(--border);
+    border-radius: var(--radius); overflow: hidden;
+    transition: all .2s; text-decoration: none; color: inherit; display: block;
+}
+.card:hover { border-color: var(--amber); transform: translateY(-2px); box-shadow: var(--shadow); }
+.card-thumb { width: 100%; height: 140px; background: #0a0f1a; display: flex; align-items:center; justify-content:center; overflow: hidden; }
+.card-thumb img { width: 100%; height: 100%; object-fit: cover; transition: transform .3s; }
+.card:hover .card-thumb img { transform: scale(1.04); }
+.card-thumb .icon-placeholder { font-size: 36px; opacity: .3; }
+.card-body { padding: 10px 12px 12px; }
+.card-body .fn { font-size: 12.5px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-bottom: 4px; color: var(--text); }
+.card-body .meta { display: flex; justify-content: space-between; align-items: center; }
+.card-body .meta-item { font-size: 11px; color: var(--text-dim); }
+
+.pagination { display: flex; gap: 6px; justify-content: center; margin-top: 24px; align-items: center; }
+.pagination a, .pagination span { padding: 7px 14px; border-radius: var(--radius-sm); font-size: 13px; text-decoration: none; transition: all .2s; }
+.pagination a { background: var(--card); color: var(--amber); border: 1px solid var(--border); }
+.pagination a:hover { border-color: var(--amber); }
+.pagination .cur { background: var(--amber); color: #000; font-weight: 600; }
+.pagination .disabled { color: var(--text-muted); opacity: .4; }
+
+.empty { text-align: center; padding: 80px 20px; }
+.empty .icon { font-size: 52px; margin-bottom: 16px; opacity: .5; }
+.empty h3 { font-size: 16px; color: var(--text-dim); margin-bottom: 6px; }
+.empty p { font-size: 12px; color: var(--text-muted); }
+
+@media (max-width: 640px) {
+    .grid { grid-template-columns: 1fr; gap: 10px; }
+    .card-thumb { height: 180px; }
+}
+</style>
+</head>
+<body>
+
+<div class="topbar">
+    <div class="topbar-inner">
+        <a href="/" class="logo">🎬 MediaVault</a>
+        <div class="topbar-actions">
+            <a href="/video">📋 视频库</a>
+            {% if has_login %}<a href="/logout">登出</a>{% endif %}
+        </div>
+    </div>
+</div>
+
+{% set base_args = '&search=' + search + '&tag2=' + tag2 + '&tag3=' + tag3 + '&tag4=' + tag4 + '&sort=' + sort %}
+<div class="tab-bar">
+    <a href="/albums" class="tab tab-all {{ 'active' if not tag1 else '' }}">
+        🖼️ 全部<span class="count">{{ count_all }}</span>
+    </a>
+    <a href="/albums?tag1=喜欢{{ base_args }}" class="tab tab-like {{ 'active' if tag1=='喜欢' else '' }}">
+        ❤️ 喜欢<span class="count">{{ count_like }}</span>
+    </a>
+    <a href="/albums?tag1=无感{{ base_args }}" class="tab tab-neutral {{ 'active' if tag1=='无感' else '' }}">
+        😐 无感<span class="count">{{ count_neutral }}</span>
+    </a>
+    <a href="/albums?tag1=不喜欢{{ base_args }}" class="tab tab-dislike {{ 'active' if tag1=='不喜欢' else '' }}">
+        👎 不喜欢<span class="count">{{ count_dislike }}</span>
+    </a>
+</div>
+
+<div class="stats-row">
+    <span>共 {{ total }} 个图集</span>
+    <span>第 {{ page }}/{{ total_pages }} 页</span>
+</div>
+
+<div class="content">
+    {% if not albums %}
+    <div class="empty">
+        <div class="icon">📭</div>
+        <h3>没有图集</h3>
+        <p>请先通过桌面端入库图集</p>
+    </div>
+    {% else %}
+    <div class="grid">
+    {% for a in albums %}
+        <a href="/albums/{{ a.id }}{% if tag1 %}?tag1={{ tag1 }}{% endif %}" class="card">
+            <div class="card-thumb">
+                {% if a.has_cover %}
+                <img src="/album_thumb/{{ a.id }}" alt="" loading="lazy">
+                {% else %}
+                <span class="icon-placeholder">🖼️</span>
+                {% endif %}
+            </div>
+            <div class="card-body">
+                <div class="fn" title="{{ a.name }}">{{ a.name }}</div>
+                <div class="meta">
+                    <span class="meta-item">🖼 {{ a.image_count }} 张</span>
+                    <span class="meta-item">{{ a.size_mb }}</span>
+                </div>
+            </div>
+        </a>
+    {% endfor %}
+    </div>
+    {% endif %}
+
+    {% if total_pages > 1 %}
+    <div class="pagination">
+        {% set args = '&search=' + search + '&tag1=' + tag1 + '&tag2=' + tag2 + '&tag3=' + tag3 + '&tag4=' + tag4 + '&sort=' + sort %}
+        {% if page > 1 %}
+        <a href="?page={{ page-1 }}{{ args }}">‹ 上一页</a>
+        {% else %}
+        <span class="disabled">‹ 上一页</span>
+        {% endif %}
+        <span class="cur">{{ page }} / {{ total_pages }}</span>
+        {% if page < total_pages %}
+        <a href="?page={{ page+1 }}{{ args }}">下一页 ›</a>
+        {% else %}
+        <span class="disabled">下一页 ›</span>
+        {% endif %}
+    </div>
+    {% endif %}
+</div>
+
+</body>
+</html>

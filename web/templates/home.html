@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="zh" data-theme="{{ web_theme }}" data-bg="{{ web_bg }}"{% if web_bg_style %} style="{{ web_bg_style }}"{% endif %}>
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>MediaVault</title>
+<link rel="stylesheet" href="/static/theme.css">
+<style>
+:root {
+    --bg: #060b14; --surface: #0b1120; --card: #111827;
+    --border: #1e2d45; --border-hover: #2d3f5a;
+    --text: #cdd6e0; --text-dim: #8899b0; --text-muted: #596880;
+    --green: #00b894; --amber: #e9a040; --red: #e94560; --blue: #60a5fa;
+}
+* { margin:0; padding:0; box-sizing:border-box; }
+body {
+    font-family: -apple-system, 'Microsoft YaHei', 'PingFang SC', sans-serif;
+    background-color: var(--bg); color: var(--text); min-height: 100vh;
+    display: flex; flex-direction: column;
+}
+
+/* ── 顶栏 ── */
+.topbar {
+    position: sticky; top: 0; z-index: 100;
+    background: color-mix(in srgb, var(--surface) 92%, transparent);
+    backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+    border-bottom: 1px solid var(--border); padding: 0 24px;
+}
+.topbar-inner { max-width: 1100px; margin: 0 auto; display: flex; align-items: center; justify-content: space-between; height: 52px; }
+.topbar .logo { font-size: 18px; font-weight: 700; color: var(--green); text-decoration: none; letter-spacing: -.5px; display: flex; align-items: center; gap: 6px; }
+.topbar .logo .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--green); }
+.topbar-actions { display: flex; gap: 6px; align-items: center; }
+.topbar-actions a {
+    color: var(--text-dim); text-decoration: none; font-size: 12px;
+    padding: 6px 12px; border-radius: 6px; transition: all .2s;
+}
+.topbar-actions a:hover { color: var(--text); background: var(--card); }
+.topbar-actions .nav-video { color: var(--blue); font-weight: 500; }
+
+/* ── 主体 ── */
+.main { flex: 1; display: flex; flex-direction: column; align-items: center; padding: 40px 20px 60px; }
+
+/* ── Hero ── */
+.hero { text-align: center; margin-bottom: 48px; max-width: 600px; }
+.hero .hero-icon { font-size: 56px; margin-bottom: 12px; }
+.hero h1 { font-size: 28px; font-weight: 700; margin-bottom: 6px; color: var(--text); }
+.hero .lib-name { font-size: 13px; color: var(--green); font-weight: 500; margin-bottom: 16px; }
+.hero .divider {
+    width: 40px; height: 3px; border-radius: 2px;
+    background: linear-gradient(90deg, var(--blue), var(--green), var(--amber));
+    margin: 0 auto 16px;
+}
+
+/* ── 入口卡片 ── */
+.entries { display: flex; gap: 20px; flex-wrap: wrap; justify-content: center; max-width: 900px; width: 100%; }
+.entry {
+    flex: 1; min-width: 220px; max-width: 280px;
+    background: var(--card); border: 1px solid var(--border);
+    border-radius: 16px; padding: 36px 28px 32px;
+    text-align: center; text-decoration: none; color: var(--text);
+    transition: all .3s; position: relative; overflow: hidden;
+    display: flex; flex-direction: column; align-items: center; gap: 10px;
+}
+.entry::after {
+    content: ""; position: absolute; top: -50%; left: -50%;
+    width: 200%; height: 200%;
+    opacity: 0; transition: opacity .3s; pointer-events: none;
+}
+.entry:hover { transform: translateY(-6px); box-shadow: 0 20px 60px rgba(0,0,0,.45); }
+.entry:hover::after { opacity: 1; }
+.entry .icon {
+    width: 72px; height: 72px; border-radius: 18px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 36px; position: relative; z-index: 1;
+    transition: transform .3s;
+}
+.entry:hover .icon { transform: scale(1.08); }
+.entry h2 { font-size: 20px; font-weight: 700; position: relative; z-index: 1; }
+.entry .count { font-size: 13px; position: relative; z-index: 1; }
+.entry .hint { font-size: 12px; position: relative; z-index: 1; }
+
+/* 视频卡 */
+.entry-video { border-color: color-mix(in srgb, var(--blue) 25%, var(--border)); }
+.entry-video .icon { background: color-mix(in srgb, var(--blue) 15%, transparent); color: var(--blue); }
+.entry-video::after { background: radial-gradient(circle at 50% 30%, color-mix(in srgb, var(--blue) 8%, transparent) 0%, transparent 60%); }
+.entry-video:hover { border-color: var(--blue); }
+.entry-video .count { color: var(--blue); font-weight: 600; }
+
+/* 图集卡 */
+.entry-image { border-color: color-mix(in srgb, var(--amber) 25%, var(--border)); }
+.entry-image .icon { background: color-mix(in srgb, var(--amber) 15%, transparent); color: var(--amber); }
+.entry-image::after { background: radial-gradient(circle at 50% 30%, color-mix(in srgb, var(--amber) 8%, transparent) 0%, transparent 60%); }
+.entry-image .hint { color: var(--amber); font-weight: 500; }
+
+/* 音乐卡 */
+.entry-music { border-color: color-mix(in srgb, var(--green) 25%, var(--border)); }
+.entry-music .icon { background: color-mix(in srgb, var(--green) 15%, transparent); color: var(--green); }
+.entry-music::after { background: radial-gradient(circle at 50% 30%, color-mix(in srgb, var(--green) 8%, transparent) 0%, transparent 60%); }
+.entry-music .hint { color: var(--green); font-weight: 500; }
+
+/* 不可用状态 */
+.entry.disabled { opacity: .45; pointer-events: none; cursor: default; }
+.entry.disabled:hover { transform: none; box-shadow: none; border-color: var(--border); }
+.entry.disabled:hover::after { opacity: 0; }
+.entry.disabled .icon { filter: grayscale(.4); }
+
+/* ── 最近图集行 ── */
+.recent-albums { max-width: 900px; width: 100%; margin-top: 40px; }
+.recent-albums h3 { font-size: 13px; color: var(--text-dim); margin-bottom: 12px; font-weight: 600; }
+.album-row { display: flex; gap: 10px; overflow-x: auto; padding-bottom: 4px; scrollbar-width: none; }
+.album-row::-webkit-scrollbar { display: none; }
+.album-card {
+    flex: 0 0 140px; background: var(--card); border: 1px solid var(--border);
+    border-radius: 10px; overflow: hidden; text-decoration: none; color: inherit;
+    transition: all .2s;
+}
+.album-card:hover { border-color: var(--amber); transform: translateY(-2px); }
+.album-card .ac-thumb {
+    width: 100%; height: 88px; background: #0a0f1a;
+    display: flex; align-items: center; justify-content: center;
+}
+.album-card .ac-thumb img { width: 100%; height: 100%; object-fit: cover; }
+.album-card .ac-thumb .ac-placeholder { font-size: 24px; opacity: .3; }
+.album-card .ac-info { padding: 6px 8px 8px; }
+.album-card .ac-name { font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--text); }
+.album-card .ac-count { font-size: 10px; color: var(--text-muted); }
+
+/* ── 底部信息 ── */
+.footer { text-align: center; margin-top: 48px; }
+.footer-stats { display: flex; gap: 32px; justify-content: center; flex-wrap: wrap; }
+.footer-stat { text-align: center; }
+.footer-stat .val { font-size: 22px; font-weight: 700; color: var(--text); }
+.footer-stat .lbl { font-size: 11px; color: var(--text-muted); margin-top: 2px; }
+
+@media (max-width: 640px) {
+    .entries { flex-direction: column; align-items: center; gap: 14px; }
+    .entry { min-width: 100%; max-width: 100%; padding: 28px 20px 24px; }
+    .hero { margin-bottom: 32px; }
+    .hero h1 { font-size: 24px; }
+    .hero .hero-icon { font-size: 42px; }
+}
+</style>
+</head>
+<body>
+
+<div class="topbar">
+    <div class="topbar-inner">
+        <a href="/" class="logo"><span class="dot"></span>MediaVault</a>
+        <div class="topbar-actions">
+            <a href="/video" class="nav-video">📋 视频库</a>
+            {% if has_login %}<a href="/logout">登出</a>{% endif %}
+        </div>
+    </div>
+</div>
+
+<div class="main">
+    <div class="hero">
+        <div class="hero-icon">🎬</div>
+        <h1>MediaVault</h1>
+        <div class="lib-name">{{ lib_path or '媒体管理库' }}</div>
+        <div class="divider"></div>
+    </div>
+
+    <div class="entries">
+        <!-- 视频 -->
+        <a href="/video" class="entry entry-video">
+            <div class="icon">🎬</div>
+            <h2>视频</h2>
+            <span class="count">{{ video_count }} 个视频</span>
+        </a>
+
+        <!-- 图集 -->
+        {% if image_count %}
+        <a href="/albums" class="entry entry-image">
+            <div class="icon">🖼️</div>
+            <h2>图集</h2>
+            <span class="count">{{ image_count }} 个图集</span>
+        </a>
+        {% else %}
+        <div class="entry entry-image disabled">
+            <div class="icon">🖼️</div>
+            <h2>图集</h2>
+            <span class="hint">暂无图集</span>
+        </div>
+        {% endif %}
+
+        <!-- 音乐 -->
+        <div class="entry entry-music disabled">
+            <div class="icon">🎵</div>
+            <h2>音乐</h2>
+            <span class="hint">即将推出</span>
+        </div>
+    </div>
+
+    {% if recent_albums %}
+    <div class="recent-albums">
+        <h3>🖼️ 最近图集</h3>
+        <div class="album-row">
+            {% for a in recent_albums %}
+            <a href="/albums/{{ a.id }}" class="album-card">
+                <div class="ac-thumb">
+                    {% if a.has_cover %}
+                    <img src="/album_thumb/{{ a.id }}" alt="" loading="lazy">
+                    {% else %}
+                    <span class="ac-placeholder">🖼️</span>
+                    {% endif %}
+                </div>
+                <div class="ac-info">
+                    <div class="ac-name" title="{{ a.name }}">{{ a.name }}</div>
+                    <div class="ac-count">{{ a.image_count }} 张</div>
+                </div>
+            </a>
+            {% endfor %}
+        </div>
+    </div>
+    {% endif %}
+
+    <div class="footer">
+        <div class="footer-stats">
+            <div class="footer-stat">
+                <div class="val">{{ video_count }}</div>
+                <div class="lbl">视频文件</div>
+            </div>
+            <div class="footer-stat">
+                <div class="val">{{ image_count }}</div>
+                <div class="lbl">图片文件</div>
+            </div>
+            <div class="footer-stat">
+                <div class="val">{{ lib_path or '—' }}</div>
+                <div class="lbl">库路径</div>
+            </div>
+        </div>
+    </div>
+</div>
+
+</body>
+</html>

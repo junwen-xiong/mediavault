@@ -1,0 +1,533 @@
+"""主窗口 — 无边框 + WM_NCHITTEST 完整实现 + 贴靠/缩放/Win11 Snap Layout"""
+
+import os, json, traceback
+from PySide6.QtWidgets import (QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
+                                QStackedWidget, QLabel, QPushButton, QFrame,
+                                QComboBox, QScrollArea)
+from PySide6.QtCore import Qt, Signal
+from PySide6.QtGui import QMouseEvent
+from ui_qt.styles import C
+from ui_qt.title_bar import TitleBar
+
+PREFS = os.path.join(os.path.dirname(os.path.dirname(__file__)), "data", "prefs.json")
+
+
+def _load_prefs() -> dict:
+    try:
+        with open(PREFS, encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:
+        return {}
+
+
+def _save_pref(key: str, value: str):
+    prefs = _load_prefs()
+    prefs[key] = value
+    os.makedirs(os.path.dirname(PREFS), exist_ok=True)
+    with open(PREFS, "w", encoding="utf-8") as f:
+        json.dump(prefs, f, ensure_ascii=False, indent=2)
+
+
+NAV_ITEMS = [
+    ("import",    "入库",   "📥", C["accent"], "扫描并导入媒体库"),
+    ("manage",    "视频管理","📂", C["manage"], "浏览搜索编辑标签"),
+    ("album_manage", "图集管理","🖼", C["manage"], "浏览搜索编辑图集"),
+    ("database",  "数据库", "🗄️", C["danger"], "查看记录修复库"),
+    ("preprocess","预处理", "🔧", C["warn"],   "解压去重重命名"),
+    ("server",    "服务",   "🌐", C["server"], "启动 Web 服务"),
+]
+
+# ── 窗口边框常量 ──
+BORDER = 6
+
+
+def _parse_color(hex_color: str) -> tuple | None:
+    """安全解析 #RRGGBB，非法格式返回 None"""
+    try:
+        h = hex_color.lstrip('#')
+        if len(h) != 6:
+            return None
+        return int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16)
+    except (ValueError, IndexError):
+        return None
+
+# ═══════════════════════════════════════════════════════════════
+# 导航项
+# ═══════════════════════════════════════════════════════════════
+
+class NavItem(QWidget):
+    clicked = Signal(str)
+
+    def __init__(self, key: str, label: str, icon: str, color: str,
+                 desc: str, parent=None):
+        super().__init__(parent)
+        self.key = key
+        self.color = color
+        self._selected = False
+
+        self.setMinimumHeight(54)
+        self.setCursor(Qt.PointingHandCursor)
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(10, 6, 10, 6)
+        layout.setSpacing(3)
+
+        row = QHBoxLayout()
+        row.setSpacing(10)
+
+        self._icon = QLabel(icon)
+        self._icon.setFixedWidth(22)
+        self._icon.setStyleSheet("font-size: 15px; background: transparent;")
+        row.addWidget(self._icon)
+
+        self._label = QLabel(label)
+        self._label.setStyleSheet("font-size: 13px; font-weight: 600; background: transparent;")
+        row.addWidget(self._label)
+        row.addStretch()
+
+        self._dot = QLabel()
+        self._dot.setFixedSize(6, 6)
+        self._dot.setStyleSheet("background: transparent; border-radius: 3px;")
+        row.addWidget(self._dot)
+
+        layout.addLayout(row)
+
+        self._desc = QLabel(desc)
+        self._desc.setStyleSheet("font-size: 10px; background: transparent; padding-left: 2px;")
+        layout.addWidget(self._desc)
+
+        self.set_selected(False)
+
+    def set_selected(self, sel: bool):
+        self._selected = sel
+        rgb = _parse_color(self.color)
+        if rgb is None:
+            r = g = b = 255
+        else:
+            r, g, b = rgb
+        if sel:
+            self.setStyleSheet(f"""
+                NavItem {{
+                    background-color: rgba({r},{g},{b},0.10);
+                    border-left: 3px solid {self.color};
+                    border-radius: 8px;
+                }}
+                NavItem:hover {{ background-color: rgba({r},{g},{b},0.15); }}
+            """)
+            self._label.setStyleSheet(
+                f"font-size: 13px; font-weight: 600; color: {self.color}; background: transparent;")
+            self._desc.setStyleSheet(
+                f"font-size: 10px; color: {self.color}; background: transparent; padding-left: 2px;")
+            self._dot.setStyleSheet(f"background-color: {self.color}; border-radius: 3px;")
+        else:
+            self.setStyleSheet("""
+                NavItem { border-left: 3px solid transparent; border-radius: 8px; }
+                NavItem:hover { background-color: rgba(255,255,255,0.03); }
+            """)
+            self._label.setStyleSheet(
+                f"font-size: 13px; font-weight: 500; color: {C['text']}; background: transparent;")
+            self._desc.setStyleSheet(
+                f"font-size: 10px; color: {C['muted']}; background: transparent; padding-left: 2px;")
+            self._dot.setStyleSheet("background: transparent; border-radius: 3px;")
+
+    def mousePressEvent(self, event: QMouseEvent):
+        self.clicked.emit(self.key)
+        event.accept()
+
+
+# ═══════════════════════════════════════════════════════════════
+# 主窗口
+# ═══════════════════════════════════════════════════════════════
+
+class MainWindow(QMainWindow):
+    """MediaVault — DWM 扩展客户区，原生贴靠/缩放/阴影全部生效"""
+    _title_bar_h = 32
+
+    def __init__(self):
+        super().__init__()
+        self.setWindowTitle("MediaVault")
+        self.resize(1240, 800)
+        self.setMinimumSize(980, 640)
+
+        # 原生窗口 → 贴靠生效；create() 后去掉 WS_CAPTION → 无标题栏
+        self.setWindowFlags(Qt.Window)
+        self.setAttribute(Qt.WA_TranslucentBackground)  # 让顶部边框透明
+
+        self._pages = {}
+        self._nav_widgets = {}
+        self._selected = "import"
+        self._title_bar = None
+
+        self._build()
+        self._switch("import")
+
+        import sys
+        if sys.platform == 'win32':
+            self._fix_to_frameless()
+
+    def _fix_to_frameless(self):
+        """去掉 WS_POPUP+WS_CAPTION，保留 WS_THICKFRAME → 无标题栏 + 贴靠生效"""
+        import ctypes
+        self.create()
+        hwnd = int(self.winId())
+        GWL_STYLE, GWL_EXSTYLE = -16, -20
+
+        style = ctypes.windll.user32.GetWindowLongW(hwnd, GWL_STYLE)
+        style &= 0xFFFFFFFF
+        style &= ~0x80000000   # 去掉 WS_POPUP（贴靠杀手）
+        style &= ~0x00C00000   # 去掉 WS_CAPTION（隐藏标题栏）
+        style |= 0x00040000    # 保留 WS_THICKFRAME（贴靠+缩放）
+        ctypes.windll.user32.SetWindowLongW(hwnd, GWL_STYLE, style & 0xFFFFFFFF)
+
+        ex = ctypes.windll.user32.GetWindowLongW(hwnd, GWL_EXSTYLE)
+        ex &= ~0x00000080  # 去掉 WS_EX_TOOLWINDOW
+        ctypes.windll.user32.SetWindowLongW(hwnd, GWL_EXSTYLE, ex)
+
+        ctypes.windll.user32.SetWindowPos(
+            hwnd, 0, 0, 0, 0, 0, 0x0002 | 0x0004 | 0x0020)
+
+        # DWM 扩展盖掉上边框
+        class MARGINS(ctypes.Structure):
+            _fields_ = [("cxLeft", ctypes.c_int), ("cxRight", ctypes.c_int),
+                        ("cyTop", ctypes.c_int), ("cyBottom", ctypes.c_int)]
+        m = MARGINS(0, 0, self._title_bar_h, 0)
+        ctypes.windll.dwmapi.DwmExtendFrameIntoClientArea(hwnd, ctypes.byref(m))
+
+    # ── WM_NCHITTEST：只补 HTCAPTION 让标题栏可拖拽贴靠 ─────
+
+    def nativeEvent(self, eventType, message):
+        import sys
+        if sys.platform != 'win32':
+            return False, 0
+        import ctypes
+        from ctypes import wintypes
+        try:
+            msg = wintypes.MSG.from_address(int(message))
+        except Exception:
+            return False, 0
+
+        # WM_NCCALCSIZE: 非客户区缩到 0 → 白边消失
+        if msg.message == 0x0083 and msg.wParam:
+            return True, 0
+
+        if msg.message != 0x0084:  # WM_NCHITTEST
+            return False, 0
+
+        x = ctypes.c_short(msg.lParam & 0xFFFF).value
+        y = ctypes.c_short((msg.lParam >> 16) & 0xFFFF).value
+        from PySide6.QtCore import QPoint, QRect
+        pos = self.mapFromGlobal(QPoint(x, y))
+
+        if self._title_bar is None:
+            return False, 0
+
+        # 标题栏范围内？
+        if pos.y() < 0 or pos.y() > self._title_bar_h:
+            return False, 0
+
+        # 按钮上 → 不拦截
+        for child in self._title_bar.findChildren(QPushButton):
+            r = QRect(child.mapTo(self, QPoint(0, 0)), child.size())
+            if r.contains(pos):
+                return False, 0
+        # 标题栏空白 → HTCAPTION（拖拽即贴靠）
+        return True, 2
+
+    # ── 构建 ────────────────────────────────────────────────
+
+    def _build(self):
+        outer = QWidget()
+        outer.setObjectName("outer")
+        outer.setStyleSheet(f"background-color: {C['bg']};")
+        self.setCentralWidget(outer)
+
+        outer_layout = QVBoxLayout(outer)
+        outer_layout.setContentsMargins(0, 0, 0, 0)
+        outer_layout.setSpacing(0)
+
+        self._title_bar = TitleBar()
+        self._title_bar.min_clicked.connect(self.showMinimized)
+        self._title_bar.max_clicked.connect(self._toggle_max)
+        self._title_bar.close_clicked.connect(self.close)
+        outer_layout.addWidget(self._title_bar)
+
+        body = QWidget()
+        body.setStyleSheet(f"background-color: {C['bg']};")
+        body_layout = QHBoxLayout(body)
+        body_layout.setContentsMargins(0, 0, 0, 0)
+        body_layout.setSpacing(0)
+
+        sidebar = self._build_sidebar()
+        body_layout.addWidget(sidebar)
+
+        sep = QFrame()
+        sep.setFrameShape(QFrame.VLine)
+        sep.setStyleSheet(f"background-color: {C['border']}; max-width: 1px;")
+        body_layout.addWidget(sep)
+
+        self._stack = QStackedWidget()
+        self._stack.setStyleSheet("background-color: transparent;")
+        body_layout.addWidget(self._stack, 1)
+
+        outer_layout.addWidget(body, 1)
+
+    def _toggle_max(self):
+        if self.isMaximized():
+            self.showNormal()
+            self._title_bar.set_maximized_state(False)
+        else:
+            self.showMaximized()
+            self._title_bar.set_maximized_state(True)
+
+    # ── 侧边栏 ──────────────────────────────────────────────
+
+    def _build_sidebar(self) -> QWidget:
+        sidebar = QFrame()
+        sidebar.setFixedWidth(225)
+        sidebar.setStyleSheet(f"background-color: {C['sidebar']};")
+
+        layout = QVBoxLayout(sidebar)
+        layout.setContentsMargins(12, 14, 12, 8)
+        layout.setSpacing(0)
+
+        from core import library
+        libs = library.list_all()
+        cur = library.current()
+
+        self._lib_dd = QComboBox()
+        self._lib_dd.setStyleSheet(f"""
+            QComboBox {{
+                font-size: 11px; padding: 5px 10px;
+                background-color: {C['card']}; border: 1px solid {C['border']};
+                border-radius: 6px; color: {C['text']};
+            }}
+            QComboBox:hover {{ border-color: {C['muted']}; }}
+            QComboBox::drop-down {{ border: none; width: 20px; }}
+            QComboBox QAbstractItemView {{
+                background-color: {C['card']}; border: 1px solid {C['border']};
+                border-radius: 6px; padding: 4px; color: {C['text']};
+                selection-background-color: rgba(0,184,148,0.15);
+            }}
+        """)
+        for lib in libs:
+            self._lib_dd.addItem(f"  📁 {lib['id']} — {lib['name']}", lib["id"])
+        if cur["id"]:
+            idx = self._lib_dd.findData(cur["id"])
+            if idx >= 0:
+                self._lib_dd.setCurrentIndex(idx)
+        self._lib_dd.currentIndexChanged.connect(self._on_lib_change)
+        layout.addWidget(self._lib_dd)
+
+        # 类型切换：视频 / 图集
+        from core.library import current_type, switch_type
+        self._type_dd = QComboBox()
+        self._type_dd.addItems(["🎬 视频", "🖼 图集"])
+        self._type_dd.setCurrentIndex(0 if current_type() == "video" else 1)
+        self._type_dd.setStyleSheet(f"""
+            QComboBox {{
+                font-size: 11px; padding: 5px 10px;
+                background-color: {C['card']}; border: 1px solid {C['border']};
+                border-radius: 6px; color: {C['text']};
+            }}
+            QComboBox:hover {{ border-color: {C['muted']}; }}
+            QComboBox::drop-down {{ border: none; width: 20px; }}
+            QComboBox QAbstractItemView {{
+                background-color: {C['card']}; border: 1px solid {C['border']};
+                border-radius: 6px; padding: 4px; color: {C['text']};
+                selection-background-color: rgba(0,184,148,0.15);
+            }}
+        """)
+        self._type_dd.currentIndexChanged.connect(self._on_type_change)
+        layout.addWidget(self._type_dd)
+        layout.addSpacing(14)
+
+        nav_scroll = QScrollArea()
+        nav_scroll.setWidgetResizable(True)
+        nav_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        nav_scroll.verticalScrollBar().setSingleStep(20)  # 滚动步长
+        nav_scroll.setStyleSheet("QScrollArea { background: transparent; border: none; }")
+
+        nav_container = QWidget()
+        nav_container.setStyleSheet("background: transparent;")
+        nav_layout = QVBoxLayout(nav_container)
+        nav_layout.setContentsMargins(0, 0, 0, 0)
+        nav_layout.setSpacing(3)
+
+        for key, label, icon, color, desc in NAV_ITEMS:
+            nav = NavItem(key, label, icon, color, desc)
+            self._nav_widgets[key] = nav
+            nav.clicked.connect(lambda k=key: self._switch(k))
+            nav_layout.addWidget(nav)
+
+        nav_layout.addStretch()
+        nav_scroll.setWidget(nav_container)
+        layout.addWidget(nav_scroll, 1)
+
+        line = QFrame()
+        line.setFrameShape(QFrame.HLine)
+        line.setStyleSheet(f"background-color: {C['border']}; max-height: 1px;")
+        layout.addWidget(line)
+        layout.addSpacing(6)
+
+        for text, slot in [("⚙  设置", self._show_settings),
+                           ("📋  日志", self._show_log_viewer)]:
+            btn = QPushButton(text)
+            btn.setCursor(Qt.PointingHandCursor)
+            btn.setStyleSheet(f"""
+                QPushButton {{
+                    background: transparent; color: {C['muted']}; border: none;
+                    text-align: left; padding: 7px 10px; font-size: 12px;
+                    border-radius: 6px;
+                }}
+                QPushButton:hover {{
+                    background-color: rgba(255,255,255,0.04); color: {C['text']};
+                }}
+            """)
+            btn.clicked.connect(slot)
+            layout.addWidget(btn)
+
+        return sidebar
+
+    # ── 导航 ────────────────────────────────────────────────
+
+    def _switch(self, key: str):
+        try:
+            if key not in self._pages:
+                if key == "import":
+                    from ui_qt.import_page import ImportPage
+                    self._pages[key] = ImportPage()
+                elif key == "manage":
+                    from ui_qt.manage_page import ManagePage
+                    self._pages[key] = ManagePage()
+                elif key == "album_manage":
+                    from ui_qt.album_manage_page import AlbumManagePage
+                    self._pages[key] = AlbumManagePage()
+                elif key == "database":
+                    from ui_qt.db_page import DbPage
+                    self._pages[key] = DbPage()
+                elif key == "preprocess":
+                    self._pages[key] = self._build_preprocess()
+                elif key == "server":
+                    from ui_qt.server_page import ServerPage
+                    self._pages[key] = ServerPage()
+
+            if self._stack.indexOf(self._pages[key]) < 0:
+                self._stack.addWidget(self._pages[key])
+            self._stack.setCurrentWidget(self._pages[key])
+
+            self._selected = key
+            for k, nav in self._nav_widgets.items():
+                nav.set_selected(k == key)
+        except Exception:
+            tb = traceback.format_exc()
+            # 清除失败缓存，下次重试
+            self._pages.pop(key, None)
+            import logging
+            logging.getLogger("main").error(f"switch to {key} failed:\n{tb}")
+            err = QLabel(f"页面 '{key}' 加载失败，点击重试\n\n{tb[:500]}")
+            err.setStyleSheet(f"color: {C['danger']}; padding: 24px; font-size: 12px;")
+            err.setWordWrap(True)
+            err.mousePressEvent = lambda e, k=key: self._switch(k)
+            if self._stack.indexOf(err) < 0:
+                self._stack.addWidget(err)
+            self._stack.setCurrentWidget(err)
+
+    def _build_preprocess(self) -> QWidget:
+        from PySide6.QtWidgets import QTabWidget
+        from ui_qt.preprocess.password import PasswordPage
+        from ui_qt.preprocess.archive import ArchivePage
+        from ui_qt.preprocess.junk import JunkPage
+        from ui_qt.preprocess.renamer import RenamerPage
+
+        wrap = QWidget()
+        layout = QVBoxLayout(wrap)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(0)
+
+        title = QLabel("文件预处理")
+        title.setStyleSheet(
+            f"font-size: 22px; font-weight: bold; color: {C['warn']}; "
+            f"padding: 16px 16px 8px 16px; background: transparent;")
+        layout.addWidget(title)
+
+        tabs = QTabWidget()
+        tabs.setStyleSheet(f"""
+            QTabWidget::pane {{ border: none; background: transparent; }}
+            QTabBar::tab {{
+                background: transparent; color: #8899aa;
+                padding: 10px 22px; border: none;
+                border-bottom: 2px solid transparent; font-size: 13px;
+                font-weight: 500;
+            }}
+            QTabBar::tab:selected {{
+                color: {C['white']}; font-weight: 600;
+                border-bottom: 2px solid {C['accent']};
+            }}
+            QTabBar::tab:hover {{ color: {C['text']}; }}
+        """)
+        tabs.addTab(PasswordPage(), "🔑 密码管理")
+        tabs.addTab(ArchivePage(), "📦 解压")
+        tabs.addTab(JunkPage(), "🗑 去垃圾")
+        tabs.addTab(RenamerPage(), "✏ 重命名")
+        layout.addWidget(tabs)
+        return wrap
+
+    def _on_type_change(self, index: int):
+        from core.library import switch_type
+        new_type = "video" if index == 0 else "image"
+        switch_type(new_type)
+        # 刷新当前页面
+        self._switch(self._selected)
+
+    def _on_lib_change(self, index: int):
+        lib_id = self._lib_dd.currentData()
+        if not lib_id:
+            return
+        from core import library as lib_mgr
+        if lib_id == lib_mgr.current()["id"]:
+            return
+        lib_mgr.switch(lib_id)
+        _save_pref("last_library_id", lib_id)
+
+        # 先清理所有页面再清空缓存
+        for key in list(self._pages.keys()):
+            page = self._pages.pop(key)
+            page.deleteLater()
+        while self._stack.count() > 0:
+            w = self._stack.widget(0)
+            self._stack.removeWidget(w)
+        self._switch(self._selected)
+
+    def _show_settings(self):
+        from ui_qt.settings_dialog import SettingsDialog
+        SettingsDialog(self).exec()
+        from core import library
+        cur = library.current()
+        self._lib_dd.blockSignals(True)
+        self._lib_dd.clear()
+        for lib in library.list_all():
+            self._lib_dd.addItem(f"  📁 {lib['id']} — {lib['name']}", lib["id"])
+        idx = self._lib_dd.findData(cur["id"])
+        if idx >= 0:
+            self._lib_dd.setCurrentIndex(idx)
+        self._lib_dd.blockSignals(False)
+        # 刷新类型下拉
+        self._type_dd.blockSignals(True)
+        self._type_dd.setCurrentIndex(0 if library.current_type() == "video" else 1)
+        self._type_dd.blockSignals(False)
+
+    def _show_log_viewer(self):
+        from PySide6.QtWidgets import QDialog, QVBoxLayout
+        from ui_qt.widgets.log_viewer import LogViewer
+        dlg = QDialog(self)
+        dlg.setWindowTitle("日志查看器")
+        dlg.resize(820, 560)
+        dlg.setWindowFlags(dlg.windowFlags() & ~Qt.WindowContextHelpButtonHint)
+        dlg.setStyleSheet(f"QDialog {{ background-color: {C['bg']}; }}")
+        layout = QVBoxLayout(dlg)
+        layout.setContentsMargins(16, 16, 16, 16)
+        layout.addWidget(LogViewer())
+        close = QPushButton("关闭")
+        close.clicked.connect(dlg.accept)
+        layout.addWidget(close)
+        dlg.exec()

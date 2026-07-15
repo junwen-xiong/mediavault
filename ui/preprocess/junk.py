@@ -1,5 +1,18 @@
-"""垃圾清理 — 智能发现 + 手动选取"""
-import os, sys, json, shutil, flet as ft
+"""垃圾清理 — 跨目录智能发现同名垃圾文件
+
+算法:
+  1. 用户选择要检查的目录 → 递归扫描所有文件
+  2. 按文件名分组 → 找出出现在多个目录中的同名文件
+  3. 计算 dir_fingerprint 快速判断目录是否有变化
+  4. 计算 file_hash 精确比对相同名称但不同内容的文件
+  5. 智能选取: 保留每组中最合理的副本（路径最短/不在临时目录），其余标记为垃圾
+  6. 用户确认后送回收站 (send2trash)
+
+模式: 支持单目录模式 (检查该目录下各子目录间的重复) 和
+       双目录模式 (比较两个目录，保留 A 中文件，清理 B 中重复)"""
+import os, sys, json, shutil, flet as ft, logging
+
+_log = logging.getLogger("junk")
 from core.task_runner import runner
 from core.scanner import file_hash, extract_pattern, dir_fingerprint
 from core.config import PAGE_SIZE
