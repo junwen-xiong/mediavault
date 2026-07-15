@@ -41,7 +41,7 @@ API 概览:
             self._show_list()
 """
 import flet as ft
-from core.config import PAGE_SIZE
+from components.config import PAGE_SIZE
 
 
 def paginate(items: list, page: int) -> tuple[list, int]:

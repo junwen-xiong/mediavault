@@ -10,9 +10,9 @@ from PySide6.QtCore import Qt, QTimer, QThread, Signal as QtSignal
 
 _log = logging.getLogger("album_manage")
 
-from core.image.database import _connect, find_albums, delete_albums_batch, update_album_tags
-from core import library
-from core.tagger import load_image_scale, image_scale_tag
+from components.database.image import _connect, find_albums, delete_albums_batch, update_album_tags
+from components import library
+from components.tagger import load_image_scale, image_scale_tag
 from ui_qt.styles import C
 from ui_qt.widgets.page_nav import PageNav
 from ui_qt.widgets.tag_picker import TagPicker
@@ -624,7 +624,7 @@ class AlbumManagePage(QWidget):
             danger=False)
 
     def _do_repair(self):
-        from core.image.repair import repair_album_library
+        from components.image.repair import repair_album_library
         from ui_qt.worker import LongWorker
 
         self.st.setText("修复中...")

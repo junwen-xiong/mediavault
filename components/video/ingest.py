@@ -13,7 +13,7 @@
   ⑨ 回调报告: ✅ 成功 / ⚠ 重复(与xxx) / ❌ 失败(原因)
 
 用法:
-    from core.video.ingest import ingest_files
+    from components.video.ingest import ingest_files
 
     def on_file(done, total, info):
         # info = {"status":"ok"|"dup"|"invalid"|"error",
@@ -25,10 +25,11 @@
 """
 import os, shutil, logging
 
-from core.scanner import file_hash, quick_hash, capture_thumb, thumb_path_for, get_video_duration, check_video_valid
-from core.video.database import add_one, hashes_exist, _connect
-from core.tagger import duration_tag as _dur_tag, load_duration
-from core.library import next_shard
+from components.video.scanner import capture_thumb, thumb_path_for, get_video_duration, check_video_valid
+from components.hashing import file_hash, quick_hash
+from components.database.video import add_one, hashes_exist, _connect
+from components.tagger import duration_tag as _dur_tag, load_duration
+from components.library import next_shard
 
 _log = logging.getLogger("ingest")
 
@@ -56,7 +57,7 @@ def ingest_files(
     if dur_config is None:
         dur_config = load_duration()
 
-    from core.library import current_path
+    from components.library import current_path
     library = current_path()
     total = len(files)
     seen_hashes: dict[str, str] = {}  # hash → filename（批内去重用）

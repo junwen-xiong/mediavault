@@ -17,9 +17,9 @@ from datetime import datetime
 
 _log = logging.getLogger("album_ingest")
 
-from core.scanner import _scan_single_album
-from core.tagger import image_scale_tag
-from core.library import current_path, next_shard
+from components.video.scanner import _scan_single_album
+from components.tagger import image_scale_tag
+from components.library import current_path, next_shard
 
 
 def ingest_albums(albums: list[dict], on_album=None) -> dict:
@@ -75,7 +75,7 @@ def ingest_albums(albums: list[dict], on_album=None) -> dict:
         fingerprint = info2["fingerprint"]
 
         # ── ⑤ 库内查重（展平后的指纹）──
-        from core.library import _db_path as _img_db_path
+        from components.library import _db_path as _img_db_path
         conn = sqlite3.connect(_img_db_path("image"))
         dup_row = conn.execute(
             "SELECT name FROM albums WHERE fingerprint=?", (fingerprint,)).fetchone()
@@ -116,7 +116,7 @@ def ingest_albums(albums: list[dict], on_album=None) -> dict:
             continue
 
         # ── ⑧ 生成缩略图 ──
-        from core.scanner import album_thumb_path, generate_album_thumb, generate_album_thumbs
+        from components.video.scanner import album_thumb_path, generate_album_thumb, generate_album_thumbs
         first = _find_first_image(new_path)
         thumb_dst = album_thumb_path(new_path, tags)
         cover_val = ""
@@ -162,7 +162,7 @@ def ingest_albums(albums: list[dict], on_album=None) -> dict:
 
 
 def _find_first_image(folder: str) -> str:
-    from core.config import IMAGE_EXT
+    from components.config import IMAGE_EXT
     for rp, _, fns in os.walk(folder):
         for fn in sorted(fns):
             if os.path.splitext(fn)[1].lower() in IMAGE_EXT:
@@ -175,7 +175,7 @@ def _flatten_folder(root: str):
 
     重名处理：先保留的保留原名，后到的加父目录前缀。
     """
-    from core.config import IMAGE_EXT
+    from components.config import IMAGE_EXT
     to_move = []
     for rp, _, fns in os.walk(root):
         if rp == root:

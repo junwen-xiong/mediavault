@@ -30,10 +30,10 @@ from PySide6.QtCore import Qt, QTimer, QThread, Signal as QtSignal
 
 _log = logging.getLogger("manage")
 
-from core.video.database import _connect, find
-from core import library
-from core.tagger import load_tree, load_duration
-from core.scanner import get_video_duration
+from components.database.video import _connect, find
+from components import library
+from components.tagger import load_tree, load_duration
+from components.video.scanner import get_video_duration
 from ui_qt.styles import C
 from ui_qt.widgets.page_nav import PageNav
 from ui_qt.widgets.tag_picker import TagPicker

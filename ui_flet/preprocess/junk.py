@@ -13,9 +13,9 @@
 import os, sys, json, shutil, flet as ft, logging
 
 _log = logging.getLogger("junk")
-from core.task_runner import runner
-from core.scanner import file_hash, extract_pattern, dir_fingerprint
-from core.config import PAGE_SIZE
+from components.task_runner import runner
+from components.video.scanner import file_hash, extract_pattern, dir_fingerprint
+from components.config import PAGE_SIZE
 from ui.components.page_nav import paginate, page_nav
 from ui.components.toolbar import list_toolbar
 

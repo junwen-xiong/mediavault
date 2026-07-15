@@ -9,7 +9,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtGui import QFont
 from ui_qt.styles import C
 from ui_qt.widgets.confirm_dialog import show_confirm
-from core.config import save_pref, get_pref, pick_files
+from components.config import save_pref, get_pref, pick_files
 
 
 def _compute(fname: str, ap: str, dp: str, as_: str, ds: str, ne: str) -> str:

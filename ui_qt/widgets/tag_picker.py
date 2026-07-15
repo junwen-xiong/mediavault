@@ -3,7 +3,7 @@
 from PySide6.QtWidgets import QHBoxLayout, QWidget
 from PySide6.QtCore import Signal
 from ui_qt.widgets.controls import StyledComboBox
-from core.tagger import children
+from components.tagger import children
 import json, os
 
 

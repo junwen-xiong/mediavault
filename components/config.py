@@ -7,7 +7,7 @@
 3. 偏好文件不存在或损坏时静默降级为默认值，不抛异常
 
 ==== 使用示例 ====
-    from core.config import PAGE_SIZE, VIDEO_EXT, get_pref, save_pref
+    from components.config import PAGE_SIZE, VIDEO_EXT, get_pref, save_pref
 
     lib = get_pref("library_path")       # 读取上次保存的库路径
     save_pref("library_path", new_path)  # 保存新路径

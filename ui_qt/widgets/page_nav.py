@@ -2,7 +2,7 @@
 
 from PySide6.QtWidgets import QWidget, QHBoxLayout, QPushButton, QLabel, QLineEdit
 from PySide6.QtCore import Signal
-from core.config import PAGE_SIZE
+from components.config import PAGE_SIZE
 
 
 def paginate(items: list, page: int) -> tuple:

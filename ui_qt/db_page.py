@@ -12,9 +12,9 @@ from ui_qt.widgets.progress_dialog import ProgressDialog
 from ui_qt.worker import LongWorker
 
 _log = logging.getLogger("db_mgr")
-from core.video.database import _connect, add_batch, hashes_exist
-from core import library
-from core.video.ingest import ingest_files
+from components.database.video import _connect, add_batch, hashes_exist
+from components import library
+from components.video.ingest import ingest_files
 
 PAGE_SIZE = 100
 
@@ -294,7 +294,7 @@ class DbPage(QWidget):
         reply = QMessageBox.question(self, "确认修复", "将扫描库目录，根据路径反推标签并更新数据库。", QMessageBox.Yes | QMessageBox.No)
         if reply != QMessageBox.Yes: return
         pd = ProgressDialog(self, "修复中..."); pd.show()
-        from core.repair import repair_library
+        from components.video.repair import repair_library
         def task(report):
             def progress(msg):
                 report(0, 1, msg)  # repair 只传 msg，补上 done/total
@@ -404,7 +404,7 @@ class DbPage(QWidget):
 
     def _repair_all(self):
         """后台批量修复所有记录"""
-        from core.video.database import repair_all_records
+        from components.database.video import repair_all_records
         self._st.setText("批量修复中...")
         self._st.setStyleSheet(f"color: {C['warn']}; font-size: 12px;")
         pd = ProgressDialog(self, "批量修复中..."); pd.show()
@@ -415,7 +415,7 @@ class DbPage(QWidget):
 
     def _check_all(self):
         """后台全量检查所有记录"""
-        from core.video.database import check_all_records
+        from components.database.video import check_all_records
         self._st.setText("全量检查中...")
         self._st.setStyleSheet(f"color: {C['warn']}; font-size: 12px;")
         pd = ProgressDialog(self, "全量检查中..."); pd.show()
@@ -451,7 +451,7 @@ class DbPage(QWidget):
         self._show()
 
     def _repair_one(self, vid: str):
-        from core.video.database import repair_record
+        from components.database.video import repair_record
         self._st.setText("修复中..."); self._st.setStyleSheet(f"color: {C['warn']}; font-size: 12px;")
         class _RW(QThread):
             done = Signal(object)

@@ -29,13 +29,13 @@ from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QFont
 
 from log import get_logger
-from core.config import get_pref, save_pref, pick_dir
-from core import library
-from core.tagger import load_tree, load_duration
-from core.scanner import quick_hash, scan_videos
-from core.video.ingest import ingest_files
-from core.fileops import batch_rename as fb_rename, compute_name
-from core.video.database import hashes_exist, _connect
+from components.config import get_pref, save_pref, pick_dir
+from components import library
+from components.tagger import load_tree, load_duration
+from components.video.scanner import quick_hash, scan_videos
+from components.video.ingest import ingest_files
+from components.fileops import batch_rename as fb_rename, compute_name
+from components.database.video import hashes_exist, _connect
 
 from ui_qt.worker import BatchWorker, LongWorker
 from ui_qt.styles import C
@@ -717,7 +717,7 @@ class ImportPage(QWidget):
         self._img_st.setText("扫描中...")
         self._img_st.setStyleSheet("color: grey; font-size: 12px;")
 
-        from core.scanner import scan_album_folders
+        from components.video.scanner import scan_album_folders
 
         def _do_scan(report=None):
             return scan_album_folders(self._img_src)
@@ -1017,7 +1017,7 @@ class ImportPage(QWidget):
         progress_dlg = ImportProgressDialog(self, total, "图集入库中...")
         progress_dlg.show()
 
-        from core.image.ingest import ingest_albums
+        from components.image.ingest import ingest_albums
 
         def task(report):
             return ingest_albums(albums, on_album=report)
@@ -1177,7 +1177,7 @@ class ImportPage(QWidget):
 
     def _generate_thumbs(self):
         """后台批量生成缩略图（预览时截图，入库时自动跳过）"""
-        from core.scanner import capture_thumb, thumb_path_for
+        from components.video.scanner import capture_thumb, thumb_path_for
         new_files = [f for f in self._files if not f["exists"]]
 
         if not new_files:

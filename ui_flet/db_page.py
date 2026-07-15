@@ -21,10 +21,10 @@ import os, sys, json, time, threading, asyncio, flet as ft, logging
 
 _log = logging.getLogger("db_mgr")
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from core.video.database import _connect, add_batch, hashes_exist
-from core import library
-from core.scanner import file_hash, quick_hash, capture_thumb, thumb_path_for
-from core.video.ingest import ingest_files
+from components.database.video import _connect, add_batch, hashes_exist
+from components import library
+from components.video.scanner import file_hash, quick_hash, capture_thumb, thumb_path_for
+from components.video.ingest import ingest_files
 from ui.components.page_nav import PageNav, paginate
 from ui.components.confirm_dialog import show_confirm
 
@@ -307,7 +307,7 @@ class DbPage(ft.Container):
 
         def worker():
             """后台线程：调用 core/repair.py 执行修复"""
-            from core.repair import repair_library
+            from components.video.repair import repair_library
 
             def progress(msg):
                 asyncio.run_coroutine_threadsafe(

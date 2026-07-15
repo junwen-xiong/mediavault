@@ -242,7 +242,7 @@ class MediaVaultApp:
         )
 
         # 库选择器
-        from core import library
+        from components import library
         libs = library.list_all()
         cur = library.current()
         lib_opts = [ft.dropdown.Option(l["id"], f"{l['id']} - {l['name']}") for l in libs]
@@ -379,8 +379,8 @@ class MediaVaultApp:
     def _show_settings(self, e=None):
         """统一设置弹窗——库管理 + 时长阈值 + 服务密码。"""
         from tkinter import filedialog
-        from core import library
-        from core.tagger import load_duration, save_duration
+        from components import library
+        from components.tagger import load_duration, save_duration
 
         # ── 库管理 ──
         libs = library.list_all()
@@ -551,7 +551,7 @@ class MediaVaultApp:
 
     def _on_lib_change(self, lid: str):
         """侧边栏库下拉切换时：切换库，重置页面缓存，刷新 UI。"""
-        from core import library as lib_mgr
+        from components import library as lib_mgr
         if not lid or lid == lib_mgr.current()["id"]:
             return
         lib_mgr.switch(lid)

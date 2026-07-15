@@ -23,8 +23,8 @@ from ui_qt.styles import C
 from ui_qt.worker import LongWorker
 from ui_qt.widgets.confirm_dialog import show_confirm
 from ui_qt.widgets.page_nav import PageNav, paginate
-from core.scanner import file_hash, extract_pattern, dir_fingerprint
-from core.config import get_pref as _load_pref, save_pref as _save_pref, pick_dir
+from components.video.scanner import file_hash, extract_pattern, dir_fingerprint
+from components.config import get_pref as _load_pref, save_pref as _save_pref, pick_dir
 
 
 class _GroupWidget(QWidget):

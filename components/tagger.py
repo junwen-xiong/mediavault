@@ -37,12 +37,12 @@ _log = logging.getLogger("tagger")
 
 # DATA_DIR 从 library 模块获取
 def _data_dir() -> str:
-    from core.library import DATA_DIR
+    from components.library import DATA_DIR
     return DATA_DIR
 
 
 def _current_id() -> str:
-    from core.library import current_id
+    from components.library import current_id
     return current_id()
 
 # ══════════════════════════════════════════════════════════════

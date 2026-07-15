@@ -11,7 +11,7 @@
 import os, json, subprocess, threading, asyncio, flet as ft, logging
 
 _log = logging.getLogger("archive")
-from core.task_runner import runner
+from components.task_runner import runner
 
 PWD_FILE = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))),
                         "data", "passwords.json")

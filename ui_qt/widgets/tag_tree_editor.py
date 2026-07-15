@@ -27,7 +27,7 @@ from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout,
                                 QScrollArea)
 from PySide6.QtCore import Signal
 from ui_qt.styles import C
-from core.tagger import add_tag, delete_tag
+from components.tagger import add_tag, delete_tag
 
 
 class TagTreeEditor(QWidget):

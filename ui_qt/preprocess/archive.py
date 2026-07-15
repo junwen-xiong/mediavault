@@ -20,7 +20,7 @@ from PySide6.QtWidgets import (
 from PySide6.QtCore import Qt
 from ui_qt.styles import C
 from ui_qt.worker import LongWorker
-from core.config import save_pref, get_pref, pick_dir
+from components.config import save_pref, get_pref, pick_dir
 
 PWD_FILE = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))),
                         "data", "passwords.json")

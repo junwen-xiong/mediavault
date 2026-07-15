@@ -49,7 +49,7 @@ class SettingsDialog(QDialog):
         lib_layout = QVBoxLayout(lib_group)
         lib_layout.setSpacing(8)
 
-        from core import library
+        from components import library
         libs = library.list_all()
         cur = library.current()
 
@@ -88,7 +88,7 @@ class SettingsDialog(QDialog):
         dur_layout = QVBoxLayout(dur_group)
         dur_layout.setSpacing(8)
 
-        from core.tagger import load_duration, save_duration
+        from components.tagger import load_duration, save_duration
         self._dur_config = load_duration()
         self._dur_fields = {}
         dur_row = QHBoxLayout()
@@ -120,7 +120,7 @@ class SettingsDialog(QDialog):
         img_layout = QVBoxLayout(img_group)
         img_layout.setSpacing(8)
 
-        from core.tagger import load_image_scale, save_image_scale
+        from components.tagger import load_image_scale, save_image_scale
         self._img_scale_config = load_image_scale()
         self._img_scale_fields = {}
         img_row = QHBoxLayout()
@@ -179,7 +179,7 @@ class SettingsDialog(QDialog):
 
     def _create_lib(self):
         from PySide6.QtWidgets import QFileDialog
-        from core import library
+        from components import library
         d = QFileDialog.getExistingDirectory(self, "选择媒体存放目录")
         if not d:
             return
@@ -194,7 +194,7 @@ class SettingsDialog(QDialog):
             self._lib_status.setStyleSheet(f"color: {C['danger']}; font-size: 12px;")
 
     def _save_dur(self):
-        from core.tagger import save_duration
+        from components.tagger import save_duration
         for pt, f in self._dur_fields.items():
             try:
                 self._dur_config[pt] = f"{int(f.text())}min"
@@ -205,7 +205,7 @@ class SettingsDialog(QDialog):
         self._dur_msg.setStyleSheet(f"color: {C['accent']}; font-size: 11px;")
 
     def _save_img_scale(self):
-        from core.tagger import save_image_scale
+        from components.tagger import save_image_scale
         for cat, f in self._img_scale_fields.items():
             try:
                 self._img_scale_config[cat] = int(f.text())

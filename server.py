@@ -53,10 +53,10 @@ import uvicorn
 BASE = os.path.dirname(__file__)
 sys.path.insert(0, BASE)
 
-from core.video.database import _connect, get_one, retag_one, update_one, stats as db_stats
-from core.image.database import _connect as _img_connect, find_albums
-from core import library
-from core.tagger import load_tree as _load_tag_tree
+from components.database.video import _connect, get_one, retag_one, update_one, stats as db_stats
+from components.database.image import _connect as _img_connect, find_albums
+from components import library
+from components.tagger import load_tree as _load_tag_tree
 import sqlite3 as _sqlite3
 
 # ── 收藏数据库（跨库通用，按 hash 记录）──

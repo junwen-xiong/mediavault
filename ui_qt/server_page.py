@@ -6,7 +6,7 @@ from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout,
                                 QFileDialog, QMessageBox)
 from PySide6.QtCore import Qt
 from ui_qt.styles import C
-from core.config import load_prefs, save_pref
+from components.config import load_prefs, save_pref
 
 
 class ServerPage(QWidget):

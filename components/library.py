@@ -224,7 +224,7 @@ def next_shard(base_dir: str) -> str:
 
 def _create_dirs(lib_path: str, lid: str):
     import json as _json
-    from core.tagger import TAG_EN
+    from components.tagger import TAG_EN
 
     # 视频目录
     vtree = {}

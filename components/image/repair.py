@@ -8,7 +8,7 @@
   5. 生成封面缩略图
 
 用法:
-    from core.image.repair import repair_album_library
+    from components.image.repair import repair_album_library
     result = repair_album_library(on_progress=lambda msg: print(msg))
 """
 
@@ -17,9 +17,9 @@ from datetime import datetime
 
 _log = logging.getLogger("album_repair")
 
-from core.library import current_path, DATA_DIR, current_id, next_shard
-from core.scanner import _scan_single_album, generate_album_thumb, album_thumb_path
-from core.tagger import image_scale_tag
+from components.library import current_path, DATA_DIR, current_id, next_shard
+from components.video.scanner import _scan_single_album, generate_album_thumb, album_thumb_path
+from components.tagger import image_scale_tag
 
 
 def repair_album_library(on_progress=None) -> dict:
@@ -30,7 +30,7 @@ def repair_album_library(on_progress=None) -> dict:
         return {"total": 0, "updated": 0, "inserted": 0, "deleted": 0,
                 "error": "图集目录不存在"}
 
-    from core.library import _db_path
+    from components.library import _db_path
     conn = sqlite3.connect(_db_path("image"))
     conn.row_factory = sqlite3.Row
     deleted = updated = inserted = total = 0
@@ -145,7 +145,7 @@ def _find_album_folders(root: str) -> list[str]:
 
 
 def _find_first_image(folder: str) -> str:
-    from core.config import IMAGE_EXT
+    from components.config import IMAGE_EXT
     for fn in sorted(os.listdir(folder)):
         fp = os.path.join(folder, fn)
         if os.path.isfile(fp) and os.path.splitext(fn)[1].lower() in IMAGE_EXT:
@@ -154,5 +154,5 @@ def _find_first_image(folder: str) -> str:
 
 
 def _IMAGE_EXT():
-    from core.config import IMAGE_EXT
+    from components.config import IMAGE_EXT
     return IMAGE_EXT

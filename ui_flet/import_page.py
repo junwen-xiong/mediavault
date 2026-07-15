@@ -22,16 +22,16 @@
 """
 
 import os, sys, json, shutil, asyncio, flet as ft, logging
-from core.config import get_pref, save_pref
+from components.config import get_pref, save_pref
 
 _log = logging.getLogger("import")
-from core.task_runner import runner
-from core.video.database import hashes_exist, _connect
-from core import library
-from core.tagger import load_tree, load_duration
-from core.scanner import quick_hash, scan_videos
-from core.video.ingest import ingest_files
-from core.fileops import rename_file, batch_rename as fb_rename, compute_name
+from components.task_runner import runner
+from components.database.video import hashes_exist, _connect
+from components import library
+from components.tagger import load_tree, load_duration
+from components.video.scanner import quick_hash, scan_videos
+from components.video.ingest import ingest_files
+from components.fileops import rename_file, batch_rename as fb_rename, compute_name
 from ui.components.toolbar import list_toolbar
 from ui.components.page_nav import PageNav, paginate
 from ui.components.collapsible_group import collapsible_group
@@ -219,7 +219,7 @@ class ImportPage(ft.Container):
             if qh_map:
                 existing = hashes_exist(list(qh_map.keys()), column="quick_hash")
                 if existing:
-                    from core.video.database import _connect
+                    from components.database.video import _connect
                     conn = _connect()
                     ph = ','.join('?' * len(existing))
                     rows = conn.execute(

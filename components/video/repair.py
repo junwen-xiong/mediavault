@@ -9,15 +9,16 @@
   5. 同步生成封面截图
 
 用法:
-    from core.repair import repair_library
+    from components.video.repair import repair_library
     result = repair_library(on_progress=lambda msg: print(msg))
     # {"total": N, "updated": N, "inserted": N, "deleted": N}
 """
 import os, json, logging
 
-from core.scanner import file_hash, capture_thumb, thumb_path_for
-from core.video.database import _connect, add_one
-from core.library import current_path, current_id
+from components.hashing import file_hash
+from components.video.scanner import capture_thumb, thumb_path_for
+from components.database.video import _connect, add_one
+from components.library import current_path, current_id
 
 _log = logging.getLogger("repair")
 

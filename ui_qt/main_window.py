@@ -290,7 +290,7 @@ class MainWindow(QMainWindow):
         layout.setContentsMargins(12, 14, 12, 8)
         layout.setSpacing(0)
 
-        from core import library
+        from components import library
         libs = library.list_all()
         cur = library.current()
 
@@ -319,7 +319,7 @@ class MainWindow(QMainWindow):
         layout.addWidget(self._lib_dd)
 
         # 类型切换：视频 / 图集
-        from core.library import current_type, switch_type
+        from components.library import current_type, switch_type
         self._type_dd = QComboBox()
         self._type_dd.addItems(["🎬 视频", "🖼 图集"])
         self._type_dd.setCurrentIndex(0 if current_type() == "video" else 1)
@@ -473,7 +473,7 @@ class MainWindow(QMainWindow):
         return wrap
 
     def _on_type_change(self, index: int):
-        from core.library import switch_type
+        from components.library import switch_type
         new_type = "video" if index == 0 else "image"
         switch_type(new_type)
         # 刷新当前页面
@@ -483,7 +483,7 @@ class MainWindow(QMainWindow):
         lib_id = self._lib_dd.currentData()
         if not lib_id:
             return
-        from core import library as lib_mgr
+        from components import library as lib_mgr
         if lib_id == lib_mgr.current()["id"]:
             return
         lib_mgr.switch(lib_id)
@@ -501,7 +501,7 @@ class MainWindow(QMainWindow):
     def _show_settings(self):
         from ui_qt.settings_dialog import SettingsDialog
         SettingsDialog(self).exec()
-        from core import library
+        from components import library
         cur = library.current()
         self._lib_dd.blockSignals(True)
         self._lib_dd.clear()

@@ -18,10 +18,10 @@
 import os, sys, json, shutil, flet as ft, logging
 
 _log = logging.getLogger("manage")
-from core.config import load_prefs, get_pref
-from core.video.database import _connect
-from core import library
-from core.tagger import load_tree, load_duration
+from components.config import load_prefs, get_pref
+from components.database.video import _connect
+from components import library
+from components.tagger import load_tree, load_duration
 from ui.components.page_nav import PageNav, paginate
 from ui.components.confirm_dialog import show_confirm, close_dialog
 from ui.components.search_bar import search_mode_dd
@@ -135,7 +135,7 @@ class ManagePage(ft.Container):
 
     def _load(self):
         """从数据库加载所有记录"""
-        from core.video.database import find
+        from components.database.video import find
         rows, total = find(page=1, limit=999999, sort="newest")
         self._entries = rows
         _log.info("加载 %d 条记录", len(self._entries))
@@ -398,7 +398,7 @@ class ManagePage(ft.Container):
                 old_path = entry["path"]
                 if old_path and os.path.exists(old_path):
                     try:
-                        from core.scanner import get_video_duration
+                        from components.video.scanner import get_video_duration
                         dur_min = get_video_duration(old_path)
                         if dur_min:
                             prod = new_tags[2] if len(new_tags) > 2 else "default"

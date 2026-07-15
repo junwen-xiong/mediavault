@@ -22,7 +22,7 @@ API:
 
 from PySide6.QtWidgets import QWidget, QHBoxLayout, QPushButton, QLabel
 from PySide6.QtCore import Signal, Qt
-from core.config import pick_dir, get_pref
+from components.config import pick_dir, get_pref
 from ui_qt.styles import C
 import os
 
