@@ -1,0 +1,2 @@
+<!-- 标签芯片 — 共用 -->
+{% for tn in tags_list %}{% set ti = tag_map.get(tn, {}) %}<span class="tag-mini" style="border-color:{{ ti.get('color','#596880') }};color:{{ ti.get('color','#cdd6e0') }}">{{ tn }}</span>{% endfor %}

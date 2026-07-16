@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="zh" data-theme="{{ web_theme }}" data-bg="{{ web_bg }}"{% if web_bg_style %} style="{{ web_bg_style }}"{% endif %}>
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>{{ '图集' if media_type=='image' else '媒体库' }} — MediaVault</title>
+<link href="https://fonts.googleapis.com/css2?family=Cinzel+Decorative:wght@700;900&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/static/theme.css">
+<style>
+:root {
+    --bg: #020510; --surface: #060e1a; --card: #0a1222;
+    --border: #1a2840; --border-hover: #283a55;
+    --text: #dde4f0; --text-dim: #8899b0; --text-muted: #556680;
+    --green: #00b894; --amber: #e9a040; --red: #e94560; --blue: #60a5fa;
+    --radius: 10px; --radius-sm: 6px;
+    --shadow: 0 2px 16px rgba(0,0,0,.5);
+}
+* { margin:0; padding:0; box-sizing:border-box; }
+body { font-family: -apple-system, 'Microsoft YaHei', 'PingFang SC', sans-serif; background-color: var(--bg); color: var(--text); min-height: 100vh; line-height: 1.5; }
+
+.topbar {
+    position: sticky; top: 0; z-index: 100;
+    background: color-mix(in srgb, var(--surface) 92%, transparent);
+    backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+    border-bottom: none; padding: 0 20px;
+}
+.topbar-inner { max-width: 1360px; margin: 0 auto; display: flex; align-items: center; justify-content: space-between; height: 100px; padding: 0 8px; gap: 16px; }
+.topbar .logo { font-family: 'Cinzel Decorative', serif; font-size: 56px; font-weight: 900; letter-spacing: 3px; white-space: nowrap; text-decoration: none; color: transparent;
+    background: linear-gradient(180deg, rgba(255,255,255,0.95) 0%, rgba(255,150,180,0.8) 40%, rgba(255,64,136,0.6) 100%);
+    -webkit-background-clip: text; background-clip: text;
+    filter: drop-shadow(0 2px 4px rgba(0,0,0,0.4)) drop-shadow(0 0 24px rgba(255,64,136,0.25));
+}
+.topbar-actions { display: flex; gap: 8px; align-items: center; }
+.topbar-actions a { color: var(--text-dim); text-decoration: none; font-size: 12px; padding: 6px 12px; border-radius: var(--radius-sm); transition: all .2s; }
+.topbar-actions a:hover { color: var(--text); background: var(--card); }
+
+/* 筛选栏 */
+.filter-bar { max-width: 1360px; margin: 0 auto; padding: 12px 20px 14px; position: relative; z-index: 10; }
+.filter-bar form { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; width: 100%; }
+.filter-bar input, .filter-bar select {
+    background: rgba(255,255,255,0.1); border: 1px solid rgba(255,64,136,0.4);
+    color: #ffffff; padding: 9px 14px; border-radius: 8px;
+    font-size: 13px; outline: none; transition: all .2s;
+}
+.filter-bar input:focus, .filter-bar select:focus { border-color: #ff4088; background: rgba(255,64,136,0.12); }
+.filter-bar input::placeholder { color: #997788; }
+.filter-bar select { cursor: pointer; }
+.filter-bar select option { background: #121826; color: #e8e8e8; }
+select option { background-color: #121826 !important; color: #e8e8e8 !important; }
+select { color-scheme: dark; }
+.filter-bar button[type=submit] {
+    background: rgba(255,64,136,0.3); border: 1px solid #ff4088;
+    color: #ff80a8; padding: 9px 18px; border-radius: 8px; font-size: 13px; font-weight: 600; cursor: pointer;
+}
+.filter-bar button[type=submit]:hover { background: rgba(255,64,136,0.5); box-shadow: 0 0 16px rgba(255,64,136,0.2); }
+.tag-btn { background: rgba(255,64,136,0.06); border: 1px solid rgba(255,64,136,0.2); color: #b08898; padding: 9px 14px; border-radius: 8px; font-size: 13px; cursor: pointer; display: flex; align-items: center; gap: 6px; }
+.tag-btn:hover, .tag-btn.has-tags { border-color: #ff4088; color: #ff80a8; background: rgba(255,64,136,0.12); }
+.tag-btn .badge { background: rgba(255,64,136,0.15); color: #997788; font-size: 11px; padding: 1px 7px; border-radius: 10px; }
+.tag-btn.has-tags .badge { background: rgba(255,64,136,0.3); color: #ff80a8; }
+
+.card-tags { display: flex; gap: 3px; flex-wrap: wrap; margin-bottom: 6px; }
+.tag-mini { font-size: 10px; padding: 2px 7px; border-radius: 4px; border: 1px solid; white-space: nowrap; font-weight: 600; }
+
+.stats-row { max-width: 1360px; margin: 0 auto; padding: 0 20px 10px; font-size: 12px; color: var(--text-muted); display: flex; gap: 16px; }
+.content { max-width: 1360px; margin: 0 auto; padding: 0 20px 40px; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 14px; }
+
+.card {
+    background: var(--card); border: 1px solid var(--border);
+    border-radius: var(--radius); overflow: hidden;
+    transition: all .2s; position: relative;
+}
+.card:hover { border-color: var(--border-hover); transform: translateY(-2px); box-shadow: var(--shadow); }
+.card a { text-decoration: none; color: inherit; display: block; }
+.card-thumb { width: 100%; height: 150px; background: #0a0f1a; display: flex; align-items:center; justify-content:center; position: relative; overflow: hidden; }
+.card-thumb img { width: 100%; height: 100%; object-fit: cover; transition: transform .3s; }
+.card:hover .card-thumb img { transform: scale(1.04); }
+.card-thumb .icon-placeholder { font-size: 38px; opacity: .35; }
+.card-badges { position: absolute; top: 6px; left: 6px; right: 6px; display: flex; justify-content: space-between; pointer-events: none; }
+.badge { font-size: 10px; padding: 3px 7px; border-radius: 4px; font-weight: 600; }
+.badge-type { background: rgba(0,0,0,.65); color: var(--text); }
+.badge-broken { background: var(--red); color: #fff; }
+.card-body { padding: 10px 12px 12px; }
+.card-body .fn { font-size: 12.5px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-bottom: 4px; color: var(--text); }
+.card-body .meta { display: flex; justify-content: space-between; align-items: center; }
+.card-body .meta-item { font-size: 11px; color: var(--text-dim); }
+
+.pagination { display: flex; gap: 8px; justify-content: center; margin-top: 24px; align-items: center; }
+.pagination a, .pagination span { padding: 9px 18px; border-radius: 8px; font-size: 14px; text-decoration: none; transition: all .2s; }
+.pagination a { background: rgba(255,64,136,0.12); color: #ff4088; border: 1px solid rgba(255,64,136,0.35); }
+.pagination a:hover { background: rgba(255,64,136,0.25); border-color: #ff4088; box-shadow: 0 0 16px rgba(255,64,136,0.2); }
+.pagination .cur { background: rgba(255,64,136,0.25); color: #ff80a8; font-weight: 700; border: 1px solid #ff4088; box-shadow: 0 0 12px rgba(255,64,136,0.15); }
+.pagination .disabled { background: rgba(255,64,136,0.18); color: #ff4088; border: 1px solid rgba(255,64,136,0.4); cursor: default; }
+.pagination input[type=number] { background: rgba(255,255,255,0.1); border: 1px solid rgba(255,255,255,0.15); color: #ffffff; padding: 8px 10px; border-radius: 8px; font-size: 14px; text-align: center; outline: none; width: 56px; }
+.pagination input[type=number]:focus { border-color: #ff4088; }
+.pagination .go-btn { background: rgba(255,64,136,0.25); border: 1px solid #ff4088; color: #ff4088; padding: 8px 16px; border-radius: 8px; font-size: 14px; font-weight: 700; text-decoration: none; cursor: pointer; }
+.pagination .go-btn:hover { background: rgba(255,64,136,0.4); box-shadow: 0 0 20px rgba(255,64,136,0.25); }
+
+.tag-popup { position: absolute; top: 100%; left: 20px; right: 20px; z-index: 200; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 14px 16px; box-shadow: 0 8px 32px rgba(0,0,0,.5); margin-top: 4px; max-width: 1360px; }
+.tag-popup-row { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
+.tag-chip { display: inline-block; padding: 6px 14px; border-radius: 16px; font-size: 12px; cursor: pointer; background: rgba(255,255,255,0.04); color: var(--text-dim); border: 1px solid rgba(255,255,255,0.08); user-select: none; }
+.tag-chip:hover { border-color: #ff4088; color: var(--text); }
+.tag-chip.active { background: rgba(255,64,136,0.2); color: #ff80a8; border-color: #ff4088; font-weight: 600; }
+
+@media (max-width: 640px) {
+    .topbar-inner { height: 60px; }
+    .topbar .logo { font-size: 28px; letter-spacing: 1px; }
+    .filter-bar { padding: 10px 12px; }
+    .filter-bar form { flex-direction: column; }
+    .grid { grid-template-columns: 1fr; gap: 10px; }
+    .tag-popup { left: 12px; right: 12px; }
+}
+</style>
+</head>
+<body>
+
+<div class="topbar">
+    <div class="topbar-inner">
+        <a href="/" class="logo">MediaVault</a>
+        <div class="topbar-actions">
+            {% if media_type == 'image' %}<a href="/video">📋 媒体库</a>{% else %}<a href="/image">🖼 图集</a>{% endif %}
+            {% if has_login %}<a href="/logout">登出</a>{% endif %}
+        </div>
+    </div>
+</div>
+
+{% set page_url = '/image' if media_type=='image' else '/video' %}
+<div class="filter-bar">
+    <form method="get" action="{{ page_url }}">
+        <input type="hidden" name="tags" id="hiddenTags" value="{{ tags }}">
+        <input type="text" name="search" placeholder="搜索..." value="{{ search }}">
+        <button type="button" class="tag-btn {{ 'has-tags' if tags else '' }}" id="tagBtn" onclick="toggleTagPopup()">
+            🏷 标签<span class="badge" id="tagBadge">{% set tlist = tags.split(',') if tags else [] %}{{ tlist|length }}</span>
+        </button>
+        <select name="sort">
+            <option value="newest" {% if sort=='newest' %}selected{% endif %}>🕐 最新</option>
+            <option value="name" {% if sort=='name' %}selected{% endif %}>📝 按名称</option>
+            {% if media_type == 'video' %}
+            <option value="duration" {% if sort=='duration' %}selected{% endif %}>⏱ 按时长</option>
+            {% else %}
+            <option value="count" {% if sort=='count' %}selected{% endif %}>📊 按数量</option>
+            {% endif %}
+            <option value="size" {% if sort=='size' %}selected{% endif %}>📦 按大小</option>
+        </select>
+        {% if media_type == 'video' %}{% include '_dur_slider.html' %}{% endif %}
+        <button type="submit">筛选</button>
+        {% if search or tags %}<a href="{{ page_url }}" class="clear">✕ 清除</a>{% endif %}
+    </form>
+    {% include '_tag_popup.html' %}
+</div>
+
+<div class="stats-row">
+    <span>共 {{ total }} 个{% if media_type=='image' %}图集{% else %}文件{% endif %}</span>
+    <span>第 {{ page }}/{{ total_pages }} 页</span>
+</div>
+
+<div class="content">
+    {% if not items %}
+    <div class="empty">📭<h3>没有找到匹配的{% if media_type=='image' %}图集{% else %}文件{% endif %}</h3></div>
+    {% else %}
+    <div class="grid">
+    {% for m in items %}
+        <div class="card">
+            <a href="{{ page_url }}/{{ m.id }}{% if tags %}?tags={{ tags }}{% endif %}">
+                <div class="card-thumb">
+                    {% if m.thumb_url %}<img src="{{ m.thumb_url }}" loading="lazy">
+                    {% else %}<span class="icon-placeholder">{{ '🖼' if media_type=='image' else '🎬' }}</span>{% endif %}
+                    <div class="card-badges">
+                        <span class="badge badge-type">{{ '🖼 图集' if media_type=='image' else '🎬 视频' }}</span>
+                    </div>
+                </div>
+                <div class="card-body">
+                    <div class="fn" title="{{ m.filename or m.name }}">{{ m.filename or m.name }}</div>
+                    {% if m.tags_list %}
+                    <div class="card-tags">{% set tags_list = m.tags_list %}{% include '_tag_mini.html' %}</div>
+                    {% endif %}
+                    <div class="meta">
+                        {% if media_type == 'video' %}
+                        <span class="meta-item">⏱ {{ m.duration_str }}</span>
+                        {% else %}
+                        <span class="meta-item">🖼 {{ m.image_count }} 张</span>
+                        {% endif %}
+                        <span class="meta-item">{{ m.size_mb }}</span>
+                    </div>
+                </div>
+            </a>
+        </div>
+    {% endfor %}
+    </div>
+    {% endif %}
+    {% include '_pagination.html' %}
+</div>
+
+</body>
+</html>

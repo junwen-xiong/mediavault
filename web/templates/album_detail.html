@@ -24,6 +24,9 @@ body { font-family: -apple-system, 'Microsoft YaHei', sans-serif; background:#00
 /* 主图区 */
 .viewer { display:flex; align-items:center; justify-content:center; height:100vh; cursor:pointer; position:relative; }
 .viewer img { max-width:100%; max-height:100vh; object-fit:contain; }
+.gallery img { width:100%; display:block; }
+.gallery { max-width:900px; margin:0 auto; }
+body.immersive .gallery { max-width:100%; }
 .viewer .placeholder { font-size:72px; color:#1a2840; }
 
 /* 导航 */
@@ -46,6 +49,14 @@ body.fs-mode:hover .nav-arrow { opacity:1; }
 body.fs-mode .thumb-strip { opacity:0; transition:opacity .3s; }
 body.fs-mode:hover .thumb-strip { opacity:1; }
 
+/* 沉浸模式 */
+body.immersive .topbar { position:fixed; top:-60px; transition:top .3s; background:rgba(0,0,0,.85); border:none; }
+body.immersive .topbar.show { top:0; }
+body.immersive .gallery { max-width:100%; }
+body.immersive #loadStatus { display:none; }
+body.immersive { cursor:none; }
+body.immersive.show-cursor { cursor:default; }
+
 @media (max-width:640px) {
     .nav-arrow { width:36px; height:56px; font-size:18px; }
     .topbar { height:40px; font-size:11px; }
@@ -67,12 +78,11 @@ body.fs-mode:hover .thumb-strip { opacity:1; }
     </span>
     {% endif %}
     <span class="info" id="pageInfo">0 / {{ album.image_count }}</span>
-    <input type="range" id="speedSlider" min="1" max="60" value="5" oninput="setSpeed(this.value)" title="自动播放间隔(秒)">
-    <span style="font-size:10px;color:var(--text-dim);min-width:24px;" id="speedLabel">5s</span>
-    <button id="autoBtn" onclick="toggleAuto()">▶ 播放</button>
     <button onclick="toggleFullscreen()">⛶ 全屏</button>
+    <a href="/image/{{ album.id }}/gallery{% if tags %}?tags={{ tags }}{% endif %}" style="background:rgba(255,64,136,0.15);border:1px solid rgba(255,64,136,0.3);color:var(--accent);padding:5px 10px;border-radius:6px;font-size:12px;cursor:pointer;text-decoration:none;">📜 画廊</a>
 </div>
 
+<!-- 幻灯片模式 -->
 <div class="viewer" id="viewer" onclick="toggleUI()">
     <span class="placeholder">🖼</span>
 </div>
@@ -82,7 +92,76 @@ body.fs-mode:hover .thumb-strip { opacity:1; }
 
 <div class="thumb-strip" id="thumbs"></div>
 
+<div class="info-panel" id="infoPanel">
+    <div class="tag-editor">
+        <span class="label">🏷 标签</span>
+        <span id="tagDisplay" class="album-tags">
+            {% if album.tags_list %}
+            {% for tn in album.tags_list %}{% set ti = tag_map.get(tn, {}) %}
+            <span class="tag-mini" style="border-color:{{ ti.get('color','#596880') }};color:{{ ti.get('color','#cdd6e0') }}">{{ tn }} <span class="tag-x" onclick="removeTag('{{ tn }}')">×</span></span>
+            {% endfor %}{% else %}<span style="color:#596880">无标签</span>{% endif %}
+        </span>
+        <div class="tag-add-row">
+            <input type="text" id="tagInput" placeholder="添加标签..." onkeydown="if(event.key==='Enter')addTag()">
+            <button onclick="addTag()">+</button>
+        </div>
+    </div>
+    {% if cat_recs %}
+    <div class="recs">
+        {% for tag_name, videos in cat_recs.items() %}
+        {% set ti = tag_map.get(tag_name, {}) %}
+        <div class="rec-block">
+            <div class="rec-title" style="color:{{ ti.get('color','#ff4088') }}">🎲 {{ tag_name }} 同类推荐</div>
+            <div class="rec-row">
+                {% for m in videos %}
+                <a href="/image/{{ m.id }}" class="rec-item">
+                    <div class="rec-thumb">{% if m.cover and m.cover|string != '' %}<img src="/album_thumb/{{ m.id }}">{% else %}🖼{% endif %}</div>
+                    <div class="rec-fn">{{ m.name }}</div>
+                </a>
+                {% endfor %}
+            </div>
+        </div>
+        {% endfor %}
+    </div>
+    {% endif %}
+</div>
+
+<style>
+.info-panel { max-width:900px; margin:20px auto; padding:0 16px; }
+.tag-editor { display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:24px; }
+.tag-editor .label { color:#8899aa; font-size:13px; white-space:nowrap; }
+.tag-add-row { display:flex; gap:4px; }
+.tag-add-row input { background:rgba(255,255,255,0.06); border:1px solid rgba(255,64,136,0.2); color:#e8e8e8; padding:4px 8px; border-radius:4px; font-size:12px; width:100px; outline:none; }
+.tag-add-row input:focus { border-color:#ff4088; }
+.tag-add-row button { background:rgba(255,64,136,0.2); border:1px solid #ff4088; color:#ff80a8; padding:4px 10px; border-radius:4px; cursor:pointer; font-size:14px; }
+.tag-x { cursor:pointer; opacity:.5; margin-left:2px; }
+.tag-x:hover { opacity:1; color:#e94560; }
+.recs { margin-top:16px; }
+.rec-block { margin-bottom:16px; }
+.rec-title { font-size:14px; font-weight:700; margin-bottom:8px; }
+.rec-row { display:flex; gap:6px; overflow-x:auto; }
+.rec-item { text-decoration:none; min-width:120px; background:rgba(255,255,255,0.03); border:1px solid rgba(255,255,255,0.06); border-radius:6px; overflow:hidden; }
+.rec-item:hover { border-color:#ff4088; }
+.rec-thumb { height:68px; background:#0a0f1a; display:flex; align-items:center; justify-content:center; font-size:20px; }
+.rec-thumb img { width:100%; height:100%; object-fit:cover; }
+.rec-fn { padding:4px 6px; font-size:10px; color:#8899aa; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+@media (max-width:640px) { .rec-item { min-width:90px; } .rec-thumb { height:50px; } }
+</style>
+
 <script>
+function addTag(){
+    var inp=document.getElementById('tagInput'), name=inp.value.trim();
+    if(!name) return;
+    fetch('/api/album/{{ album.id }}/retag',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({tags:(ALBUM_TAGS||[]).concat([name])})})
+    .then(function(r){return r.json()}).then(function(d){if(d.ok) location.reload();});
+}
+function removeTag(name){
+    var tags=(ALBUM_TAGS||[]).filter(function(t){return t!==name});
+    fetch('/api/album/{{ album.id }}/retag',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({tags:tags})})
+    .then(function(r){return r.json()}).then(function(d){if(d.ok) location.reload();});
+}
+var ALBUM_TAGS = {{ album.tags_list|tojson }};
+
 (function(){
     var images = [{% for img in images %}'/album_img/{{ album.id }}/{{ loop.index0 }}'{% if not loop.last %},{% endif %}{% endfor %}];
     var total = images.length;

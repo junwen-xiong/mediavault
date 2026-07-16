@@ -560,9 +560,9 @@ async def albums_page(
 
     tag_info = _get_tag_info()
 
-    return templates.TemplateResponse(request, "albums.html", {
+    return templates.TemplateResponse(request, "media_list.html", {
         "request": request,
-        "albums": albums, "total": total,
+        "media_type": "image", "items": albums, "total": total,
         "page": page, "total_pages": total_pages,
         "search": search, "tags": tags, "sort": sort,
         **tag_info,
@@ -661,8 +661,8 @@ def _render_index(request, page, search, tags, media_type, sort, mode, fav,
         if not fav_hashes:
             conn.close()
             tag_info = _get_tag_info()
-            return templates.TemplateResponse(request, "index.html", {
-                "request": request, "media_list": [], "total": 0,
+            return templates.TemplateResponse(request, "media_list.html", {
+                "request": request, "media_type": "video", "items": [], "total": 0,
                 "page": 1, "total_pages": 1, "search": search, "tags": tags,
                 "dur_min": "", "dur_max": "",
                 "media_type": media_type, "sort": sort, "mode": mode, "fav": fav,
@@ -701,9 +701,9 @@ def _render_index(request, page, search, tags, media_type, sort, mode, fav,
 
     tag_info = _get_tag_info()
 
-    return templates.TemplateResponse(request, "index.html", {
+    return templates.TemplateResponse(request, "media_list.html", {
         "request": request,
-        "media_list": media_list,
+        "media_type": "video", "items": media_list,
         "total": total,
         "page": page,
         "total_pages": total_pages,
@@ -1021,6 +1021,32 @@ async def thumb(vid: str):
     return Response(content=svg, media_type="image/svg+xml")
 
 
+@app.get("/image/{aid}/gallery", response_class=HTMLResponse)
+async def album_gallery(request: Request, aid: str, tags: str = Query("")):
+    """图集画廊页——纵向滚动浏览"""
+    if not _check_auth(request):
+        return RedirectResponse("/login", status_code=302)
+    try:
+        ic = _img_connect()
+        r = ic.execute("SELECT * FROM albums WHERE id=?", (aid,)).fetchone()
+        next_row = ic.execute("SELECT id FROM albums WHERE id > ? ORDER BY id LIMIT 1", (aid,)).fetchone()
+        ic.close()
+        if not r:
+            return templates.TemplateResponse(request, "404.html", {"request": request, **_theme_vars}, status_code=404)
+        album = dict(r)
+        import glob as _glob
+        images = []
+        for ext in ("*.jpg", "*.jpeg", "*.png", "*.webp", "*.bmp", "*.gif"):
+            images.extend(sorted(_glob.glob(os.path.join(album["path"], ext))))
+        return templates.TemplateResponse(request, "album_gallery.html", {
+            "request": request, "album": album, "images": images,
+            "tags": tags, "next_aid": next_row["id"] if next_row else "",
+            **_theme_vars,
+        })
+    except Exception:
+        log.error(f"album_gallery: {traceback.format_exc()}")
+        raise
+
 @app.get("/image/{aid}", response_class=HTMLResponse)
 async def album_detail(request: Request, aid: str, tags: str = Query("")):
     """图集详情页——纵向展示图集内所有图片。"""
@@ -1052,9 +1078,27 @@ async def album_detail(request: Request, aid: str, tags: str = Query("")):
         images = []
         for ext in img_exts:
             images.extend(sorted(_glob.glob(os.path.join(album["path"], ext))))
+        # 同类推荐：基于图集标签
+        cat_recs = {}
+        for tag_name in album.get("tags_list", [])[:3]:
+            try:
+                ic2 = _img_connect()
+                rows2 = ic2.execute("""
+                    SELECT a.* FROM albums a
+                    JOIN album_tag at2 ON a.fingerprint = at2.album_fingerprint
+                    JOIN tag t ON at2.tag_id = t.id
+                    WHERE t.name = ? AND a.id != ? ORDER BY RANDOM() LIMIT 4
+                """, (tag_name, aid)).fetchall()
+                ic2.close()
+                if rows2:
+                    cat_recs[tag_name] = [dict(r2) for r2 in rows2]
+            except Exception:
+                pass
+
         return templates.TemplateResponse(request, "album_detail.html", {
             "request": request, "album": album, "images": images,
-            "tags": tags, "next_aid": next_aid, **_get_tag_info(), **_theme_vars,
+            "tags": tags, "next_aid": next_aid, "cat_recs": cat_recs,
+            **_get_tag_info(), **_theme_vars,
         })
     except Exception:
         log.error(f"album_detail: {traceback.format_exc()}")
@@ -1092,7 +1136,7 @@ async def api_next_album(after: str = Query(""), tags: str = Query("")):
         return {
             "aid": album["id"], "name": album["name"],
             "image_count": album["image_count"],
-            "images": images,
+            "images": [f"/album_img/{album['id']}/{i}" for i in range(len(images))],
         }
     except Exception:
         return {"aid": "", "name": "", "image_count": 0, "images": []}
@@ -1270,6 +1314,22 @@ async def api_retag(vid: str, request: Request):
         log.error("retag failed: %s", e)
         return {"ok": False, "error": str(e)}
 
+
+@app.post("/api/album/{aid}/retag")
+async def api_album_retag(aid: str, request: Request):
+    """改图集标签"""
+    try:
+        body = await request.json()
+        tags = body.get("tags", [])
+        from components.database.image import get_album
+        a = get_album(aid)
+        if not a:
+            return {"ok": False, "error": "图集不存在"}
+        set_tags_for_album(a["fingerprint"], tags)
+        return {"ok": True}
+    except Exception as e:
+        log.error("album retag failed: %s", e)
+        return {"ok": False, "error": str(e)}
 
 @app.post("/api/favorite/{hash_val}")
 async def api_favorite(hash_val: str):

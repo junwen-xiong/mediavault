@@ -154,7 +154,7 @@ select { color-scheme: dark; }
 .cat-empty { color: var(--text-muted); font-size: 12px; padding: 12px 0; }
 
 /* ── 标签迷你芯片 ── */
-.tag-mini {
+.tag-mini { font-size: 10px; padding: 2px 7px; border-radius: 4px; border: 1px solid; white-space: nowrap; font-weight: 600; }
     display: inline-block; padding: 1px 7px; border-radius: 8px;
     font-size: 10px; border: 1px solid; background: rgba(255,255,255,.04);
     line-height: 1.6; margin: 1px;
@@ -271,7 +271,7 @@ select { color-scheme: dark; }
     </script>
 
     <div class="info-grid">
-        <div class="info-card"><div class="label">分类</div><div class="value tags" id="detailTagDisplay">{% for tn in media.tags_list %}<span class="tag-mini" style="border-color:{{ tag_map.get(tn,{}).get('color','#596880') }};color:{{ tag_map.get(tn,{}).get('color','#cdd6e0') }}">{{ tag_map.get(tn,{}).get('icon','') }} {{ tn }}</span>{% else %}未分类{% endfor %}</div></div>
+        <div class="info-card"><div class="label">分类</div><div class="value tags" id="detailTagDisplay">{% for tn in media.tags_list %}<span class="tag-mini" style="border-color:{{ tag_map.get(tn,{}).get('color','#596880') }};color:{{ tag_map.get(tn,{}).get('color','#cdd6e0') }}">{{ tn }}</span>{% else %}未分类{% endfor %}</div></div>
         <div class="info-card"><div class="label">时长</div><div class="value">{{ media.duration_str }}</div></div>
         <div class="info-card"><div class="label">大小</div><div class="value">{{ media.size_mb }}</div></div>
         <div class="info-card"><div class="label">入库时间</div><div class="value">{{ media.added_at or '未知' }}</div></div>
@@ -366,7 +366,7 @@ select { color-scheme: dark; }
                     allTags.forEach(function(t){ info[t.name] = t; });
                     displayEl.innerHTML = currentTags.map(function(tn){
                         var ti = info[tn] || {};
-                        return '<span class="tag-mini" style="border-color:'+(ti.color||'#596880')+';color:'+(ti.color||'#cdd6e0')+'">'+(ti.icon||'')+' '+tn+'</span>';
+                        return '<span class="tag-mini" style="border-color:'+(ti.color||'#596880')+';color:'+(ti.color||'#cdd6e0')+'">'+tn+'</span>';
                     }).join('') || '未分类';
                 }
             }else{m.style.color='#e94560';m.textContent='失败: '+(d.error||'未知错误');}
@@ -503,7 +503,7 @@ function jumpTo(vid){
         allTags.forEach(function(t){ tagInfo[t.name] = t; });
         document.getElementById('detailTagDisplay').innerHTML = (m.tags_list||[]).map(function(tn){
             var ti = tagInfo[tn] || {};
-            return '<span class="tag-mini" style="border-color:'+(ti.color||'#596880')+';color:'+(ti.color||'#cdd6e0')+'">'+(ti.icon||'')+' '+tn+'</span>';
+            return '<span class="tag-mini" style="border-color:'+(ti.color||'#596880')+';color:'+(ti.color||'#cdd6e0')+'">'+tn+'</span>';
         }).join('') || '未分类';
         var fb=document.getElementById('favBtn');
         if(fb){favOn=m.is_fav;fb.textContent=favOn?'❤️':'🤍';fb.style.color=favOn?'#e94560':'#596880';}

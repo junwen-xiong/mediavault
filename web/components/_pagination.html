@@ -1,0 +1,28 @@
+{% if total_pages > 1 %}
+<div class="pagination">
+    {% set args = '&search=' + (search|default('')) + '&tags=' + (tags|default('')) + '&sort=' + (sort|default('newest')) + '&fav=' + (fav|default('')) + '&dur_min=' + (dur_min|default('')) + '&dur_max=' + (dur_max|default('')) %}
+    {% if page > 1 %}
+    <a href="?page={{ page-1 }}{{ args }}">‹ 上一页</a>
+    {% else %}
+    <span class="disabled">‹ 上一页</span>
+    {% endif %}
+    <span class="cur">{{ page }} / {{ total_pages }}</span>
+    {% if page < total_pages %}
+    <a href="?page={{ page+1 }}{{ args }}">下一页 ›</a>
+    {% else %}
+    <span class="disabled">下一页 ›</span>
+    {% endif %}
+    <input type="number" id="jumpPage" min="1" max="{{ total_pages }}" value="{{ page }}"
+           onkeydown="if(event.key==='Enter')jumpToPage()">
+    <a href="javascript:void(0)" onclick="jumpToPage()" class="go-btn">GO</a>
+</div>
+<script>
+function jumpToPage(){
+    var p = parseInt(document.getElementById('jumpPage').value);
+    var max = {{ total_pages }};
+    if(isNaN(p) || p<1) p=1;
+    if(p>max) p=max;
+    window.location.href='?page='+p+'{{ args }}';
+}
+</script>
+{% endif %}

@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="zh" data-theme="{{ web_theme }}" data-bg="{{ web_bg }}"{% if web_bg_style %} style="{{ web_bg_style }}"{% endif %}>
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>{{ album.name }} — MediaVault</title>
+<link rel="stylesheet" href="/static/theme.css">
+<style>
+:root {
+    --bg: #060b14; --surface: #0b1120; --card: #111827;
+    --border: #1e2d45; --text: #cdd6e0; --text-dim: #8899b0; --text-muted: #596880;
+    --amber: #e9a040;
+}
+* { margin:0; padding:0; box-sizing:border-box; }
+body { font-family: -apple-system, 'Microsoft YaHei', sans-serif; background-color: #000; color: var(--text); min-height: 100vh; }
+
+.topbar {
+    position: sticky; top: 0; z-index: 100;
+    background: rgba(6,11,20,.95); backdrop-filter: blur(12px);
+    border-bottom: 1px solid var(--border); padding: 0 20px;
+}
+.topbar-inner { max-width: 100%; margin: 0 auto; display: flex; align-items: center; height: 48px; gap: 10px; }
+.topbar a { color: var(--amber); text-decoration: none; font-size: 13px; display: flex; align-items: center; gap: 4px; white-space: nowrap; }
+.topbar a:hover { opacity: .8; }
+.topbar .fn { font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex:1; color: #ff4088; }
+.topbar .info { font-size: 11px; color: var(--text-muted); white-space: nowrap; }
+
+.gallery { max-width: 900px; margin: 0 auto; }
+.gallery img { width: 100%; display: block; }
+#loadStatus { text-align:center; padding:16px; font-size:12px; color:var(--text-muted); }
+
+/* 沉浸模式 */
+body.immersive .topbar { position: fixed; top: -60px; transition: top .3s; background: rgba(0,0,0,.85); border: none; }
+body.immersive .topbar.show { top: 0; }
+body.immersive .gallery { max-width: 100%; }
+body.immersive #loadStatus { display: none; }
+body.immersive { cursor: none; }
+body.immersive.show-cursor { cursor: default; }
+</style>
+</head>
+<body>
+
+<div class="topbar">
+    <div class="topbar-inner">
+        <a href="/image{% if tags %}?tags={{ tags }}{% endif %}">← 图集</a>
+        <span class="fn" id="titleBar">{{ album.name }}</span>
+        <span class="info" id="pageInfo">{{ album.image_count }} 张</span>
+        <input type="range" id="speedSlider" min="1" max="100" value="20" oninput="changeSpeed(this.value)"
+            style="width:60px;accent-color:var(--amber);cursor:pointer;vertical-align:middle;">
+        <span id="speedLabel" style="font-size:10px;color:var(--text-muted);min-width:22px;">20</span>
+        <button onclick="toggleImmersive()" style="background:var(--card);border:1px solid var(--border);color:var(--text-dim);padding:4px 8px;border-radius:6px;font-size:14px;cursor:pointer;line-height:1;" title="沉浸模式">⛶</button>
+        <button id="autoPlayBtn" onclick="toggleAutoPlay()" style="background:var(--card);border:1px solid var(--border);color:var(--text-dim);padding:4px 10px;border-radius:6px;font-size:12px;cursor:pointer;white-space:nowrap;">▶ 自动播放</button>
+    </div>
+</div>
+
+<div class="gallery" id="gallery"></div>
+<div id="loadStatus">加载中...</div>
+<script>
+var G=document.getElementById('gallery'),S=document.getElementById('loadStatus'),
+    I=document.getElementById('pageInfo'),T=document.querySelector('.fn');
+
+var lastAid='{{ album.id }}',busy=false;
+
+// 记录每个aid对应的名称和数量
+albumInfo={'{{ album.id }}':{name:'{{ album.name }}',total:{{ album.image_count }}}};
+
+// 加载图集图片到DOM
+function loadAlbum(aid,name,total,urls){
+    albumInfo[aid]={name:name,total:total};
+    urls.forEach(function(url){
+        var img=new Image();img.src=url;
+        img.onload=img.onerror=function(){if(img.naturalWidth>0)G.appendChild(img)}
+    })
+}
+
+// 初始加载
+(function(){
+    loadAlbum('{{ album.id }}','{{ album.name }}',{{ album.image_count }},
+        [{% for img in images %}'/album_img/{{ album.id }}/{{ loop.index0 }}'{% if not loop.last %},{% endif %}{% endfor %}]);
+    for(var i=0;i<4;i++)doFetch();
+})();
+
+function doFetch(){
+    if(busy)return;busy=true;
+    fetch('/api/next_album?after='+lastAid+'{% if tags %}&tags={{ tags }}{% endif %}')
+    .then(function(r){return r.json()}).then(function(d){
+        busy=false;if(!d.aid)return;lastAid=d.aid;
+        loadAlbum(d.aid,d.name,d.image_count,
+            d.images.map(function(_,i){return'/album_img/'+d.aid+'/'+i}));
+    }).catch(function(){busy=false})
+}
+
+// 标题：从图片URL直接提取图集ID → 查albumInfo
+var _last='',ticking=false;
+window.addEventListener('scroll',function(){
+    if(ticking)return;ticking=true;requestAnimationFrame(function(){
+        var all=G.querySelectorAll('img');
+        for(var j=0;j<all.length;j++){
+            var r=all[j].getBoundingClientRect();
+            if(r.bottom>0&&r.top<window.innerHeight){
+                // 从 /album_img/aid/index 提取 aid
+                var m=all[j].src.match(/\/album_img\/([^\/]+)\//);
+                if(m){
+                    var a=albumInfo[m[1]];
+                    if(a&&a.name!==_last){_last=a.name;
+                        if(T)T.textContent=a.name;I.textContent=a.total+' 张'}
+                }
+                break
+            }
+        }
+        if(document.body.scrollHeight-window.innerHeight-window.scrollY<2000&&!busy)doFetch();
+        ticking=false
+    })
+},{passive:true});
+
+// 自动播放 & 沉浸
+var at=null,_sp=20,sp=document.getElementById('speedSlider'),sl=document.getElementById('speedLabel');
+window.changeSpeed=function(v){_sp=parseInt(v);sl.textContent=v};
+window.toggleAutoPlay=function(){
+    var b=document.getElementById('autoPlayBtn');
+    if(at){clearInterval(at);at=null;b.textContent='▶ 自动播放'}
+    else{b.textContent='⏸ 暂停';at=setInterval(function(){window.scrollBy(0,_sp)},33)}
+};
+window.toggleImmersive=function(){
+    document.body.classList.toggle('immersive');
+    document.addEventListener('mousemove',function hm(){
+        if(!document.body.classList.contains('immersive'))return;
+        var t=document.querySelector('.topbar');t.classList.add('show');document.body.classList.add('show-cursor');
+        clearTimeout(window._im);window._im=setTimeout(function(){t.classList.remove('show');document.body.classList.remove('show-cursor')},2000)
+    })
+};
+document.addEventListener('keydown',function(e){
+    if(e.key==='+'||e.key==='='){e.preventDefault();sp.value=Math.min(100,parseInt(sp.value)+5);changeSpeed(sp.value)}
+    if(e.key==='-'){e.preventDefault();sp.value=Math.max(1,parseInt(sp.value)-5);changeSpeed(sp.value)}
+});
+</script>
+</body>
+</html>

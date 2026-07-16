@@ -1,5 +1,46 @@
 # MediaVault — 媒体库管理 V3
 
+## 画廊标题追踪方案（2026-07-17）
+
+**核心思路：图片URL自带图集ID，直接从URL提取，不做任何计数或分隔线。**
+
+```
+图片URL格式: /album_img/{aid}/{index}
+                   ↓
+          从URL正则提取 aid
+                   ↓
+          查 albumInfo[aid] → {name, total}
+                   ↓
+          更新顶栏标题
+```
+
+**实现（`album_gallery.html`）：**
+```javascript
+// albumInfo = {aid: {name, total}}  ← 加载图集时注册
+// 滚动时：找屏幕上第一个可见图片 → 从src提取aid → 查albumInfo → 更新标题
+var all = G.querySelectorAll('img');
+for (var j = 0; j < all.length; j++) {
+    var r = all[j].getBoundingClientRect();
+    if (r.bottom > 0 && r.top < window.innerHeight) {
+        var m = all[j].src.match(/\/album_img\/([^\/]+)\//);
+        if (m) { var a = albumInfo[m[1]]; /* 更新标题 */ }
+        break;
+    }
+}
+```
+
+**优点：**
+- 零误差：aid直接来自图片路径，不依赖计数/范围表/分隔线
+- 极简：不需要维护任何额外的数据结构（范围表、分隔线div、计数器）
+- 上下翻都精准：第一个可见图片自然反映当前浏览位置
+
+**过去踩过的坑（均已废弃）：**
+- ❌ 分隔线div + getBoundingClientRect → 阈值不准，边界模糊
+- ❌ 范围表 from/to + 数上方图片 → 计数偏移动态加载不同步
+- ❌ 滑动窗口 + 删旧图 → 太复杂，边界情况多
+
+# MediaVault — 媒体库管理 V3
+
 ## 项目定位
 本地视频+图集管理工具，桌面入库 + Web 浏览。SQLite + 文件系统，媒体不离开硬盘。
 Web 服务局域网内手机/平板/电脑均可浏览器访问。

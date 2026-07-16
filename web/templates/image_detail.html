@@ -42,7 +42,7 @@
     <div class="meta" id="imgMetaTags">
         <span>
         {% for tn in media.tags_list %}
-        <span class="tag-mini" style="border-color:{{ tag_map.get(tn,{}).get('color','#596880') }};color:{{ tag_map.get(tn,{}).get('color','#cdd6e0') }}">{{ tag_map.get(tn,{}).get('icon','') }} {{ tn }}</span>
+        <span class="tag-mini" style="border-color:{{ tag_map.get(tn,{}).get('color','#596880') }};color:{{ tag_map.get(tn,{}).get('color','#cdd6e0') }}">{{ tn }}</span>
         {% else %}未分类{% endfor %}
         </span>
         &nbsp;·&nbsp; {{ media.size_mb }}
@@ -59,7 +59,7 @@
     </div>
 
     <div class="info-grid">
-        <div class="info-item"><div class="label">分类</div><div class="value tags">{% for tn in media.tags_list %}<span class="tag-mini" style="border-color:{{ tag_map.get(tn,{}).get('color','#596880') }};color:{{ tag_map.get(tn,{}).get('color','#cdd6e0') }}">{{ tag_map.get(tn,{}).get('icon','') }} {{ tn }}</span>{% else %}未分类{% endfor %}</div></div>
+        <div class="info-item"><div class="label">分类</div><div class="value tags">{% for tn in media.tags_list %}<span class="tag-mini" style="border-color:{{ tag_map.get(tn,{}).get('color','#596880') }};color:{{ tag_map.get(tn,{}).get('color','#cdd6e0') }}">{{ tn }}</span>{% else %}未分类{% endfor %}</div></div>
         <div class="info-item"><div class="label">大小</div><div class="value">{{ media.size_mb }}</div></div>
         <div class="info-item"><div class="label">分辨率</div><div class="value">{{ media.resolution or '未知' }}</div></div>
         <div class="info-item"><div class="label">入库时间</div><div class="value">{{ media.added_at or '未知' }}</div></div>
