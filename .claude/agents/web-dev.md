@@ -64,9 +64,8 @@ components/
 - 筛选栏、标签弹窗、卡片网格、分页完全一致
 - 差异仅：时长vs张数、时长滑块、排序选项
 
-### 共用组件（web/components/）
-所有 `_*.html` 通过 `{% include '_tag_mini.html' %}` 引用。
-**组件路径**：Jinja2 搜索路径是 `web/templates/`，所以 include 直接用文件名。
+### 共用组件（web/templates/_*.html）
+所有共用组件直接放在 `web/templates/` 下，通过 `{% include '_tag_mini.html' %}` 引用。
 
 ## 路由表（v3）
 

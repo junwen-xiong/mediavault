@@ -50,7 +50,7 @@ ui_qt/                        ← Qt6 控件层
 │   ├── collapsible_group.py  ← 可折叠分组
 │   ├── source_picker.py      ← 来源目录选择器
 │   ├── import_progress_dialog.py ← 入库进度弹窗
-│   └── tag_tree_editor.py    ← 标签树编辑器（设置页用）
+│   └── tag_manage.py         ← 标签管理页（预处理面板，替代旧树编辑器）
 ├── worker.py                 ← BatchWorker/QThreadPool + LongWorker/QThread
 └── styles.py                 ← C 色板 + QSS
 
