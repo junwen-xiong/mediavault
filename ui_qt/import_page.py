@@ -31,8 +31,9 @@ from PySide6.QtGui import QFont
 from log import get_logger
 from components.config import get_pref, save_pref, pick_dir
 from components import library
-from components.tagger import load_tree, load_duration
-from components.video.scanner import quick_hash, scan_videos
+from components.tagger import load_duration, tag_list
+from components.video.scanner import scan_videos
+from components.hashing import file_hash
 from components.video.ingest import ingest_files
 from components.fileops import batch_rename as fb_rename, compute_name
 from components.database.video import hashes_exist, _connect
@@ -263,113 +264,6 @@ class _RenameFileDialog(QDialog):
             QMessageBox.critical(self, "失败", str(ex))
 
 
-# ── 全局打标签对话框 ──────────────────────────────────────────
-
-class _TagDialog(QDialog):
-    """全局打标签弹窗 — 三级联动标签选择"""
-
-    def __init__(self, parent, tree: dict, on_apply):
-        """
-        Args:
-            parent: 父控件
-            tree: 标签树 {"喜欢": {"真人": {...}, ...}, ...}
-            on_apply: 回调(tags_list)
-        """
-        super().__init__(parent)
-        self._tree = tree
-        self._on_apply = on_apply
-        self.setWindowTitle("打标签")
-        self.setMinimumWidth(400)
-        self.setStyleSheet(f"""
-            QDialog {{ background-color: {C['bg']}; }}
-            QLabel {{ color: {C['text']}; }}
-        """)
-        self.setWindowFlags(self.windowFlags() & ~Qt.WindowContextHelpButtonHint)
-
-        layout = QVBoxLayout(self)
-        layout.setSpacing(12)
-        layout.setContentsMargins(16, 16, 16, 16)
-
-        hint = QLabel("选择标签后点应用，将应用到所有勾选的新文件")
-        hint.setStyleSheet("color: #667788; font-size: 12px;")
-        layout.addWidget(hint)
-
-        # ── 三级标签下拉 ──
-        picker_layout = QHBoxLayout()
-        picker_layout.setSpacing(6)
-
-        lv1_keys = list(tree.keys())
-        v1 = lv1_keys[0] if lv1_keys else ""
-
-        self._lv1 = QComboBox()
-        self._lv1.addItems(lv1_keys)
-        self._lv1.setCurrentText(v1)
-        self._lv1.setMinimumWidth(110)
-        self._lv1.currentTextChanged.connect(self._cascade_lv2)
-        picker_layout.addWidget(QLabel("喜好:"))
-        picker_layout.addWidget(self._lv1)
-
-        self._lv2 = QComboBox()
-        self._lv2.setMinimumWidth(100)
-        self._lv2.currentTextChanged.connect(self._cascade_lv3)
-        picker_layout.addWidget(QLabel("类型:"))
-        picker_layout.addWidget(self._lv2)
-
-        self._lv3 = QComboBox()
-        self._lv3.setMinimumWidth(130)
-        picker_layout.addWidget(QLabel("制作:"))
-        picker_layout.addWidget(self._lv3)
-
-        layout.addLayout(picker_layout)
-
-        # 初始化级联
-        self._cascade_lv2(v1)
-
-        # ── 按钮 ──
-        btn_layout = QHBoxLayout()
-        btn_layout.addStretch()
-        cancel_btn = QPushButton("取消")
-        cancel_btn.clicked.connect(self.reject)
-        btn_layout.addWidget(cancel_btn)
-        apply_btn = QPushButton("应用")
-        apply_btn.setProperty("accent", True)
-        apply_btn.setStyleSheet(
-            f"QPushButton {{ background-color: {C['accent']}; color: #fff; "
-            f"border: none; border-radius: 6px; padding: 6px 16px; }}"
-            f"QPushButton:hover {{ background-color: #00d9a3; }}"
-        )
-        apply_btn.clicked.connect(self._apply)
-        btn_layout.addWidget(apply_btn)
-        layout.addLayout(btn_layout)
-
-    def _cascade_lv2(self, v1: str):
-        self._lv2.blockSignals(True)
-        self._lv2.clear()
-        types = self._tree.get(v1, {}) if v1 else {}
-        self._lv2.addItems(types.keys())
-        self._lv2.blockSignals(False)
-        if self._lv2.count() > 0:
-            self._cascade_lv3(self._lv2.currentText())
-
-    def _cascade_lv3(self, v2: str):
-        v1 = self._lv1.currentText()
-        self._lv3.blockSignals(True)
-        self._lv3.clear()
-        methods = self._tree.get(v1, {}).get(v2, {}) if v1 and v2 else {}
-        self._lv3.addItems(methods.keys())
-        self._lv3.blockSignals(False)
-
-    def _apply(self):
-        tags = []
-        for cb in [self._lv1, self._lv2, self._lv3]:
-            t = cb.currentText()
-            if t:
-                tags.append(t)
-        if tags:
-            self._on_apply(tags)
-        self.accept()
-
-
 # ── 入库页面 ──────────────────────────────────────────────────
 
 class ImportPage(QWidget):
@@ -399,6 +293,8 @@ class ImportPage(QWidget):
         self._files: list[dict] = []
         self._checks: dict[str, bool] = {}
         self._groups: dict[str, list[int]] = {}
+        self._file_pickers: dict[str, TagPicker] = {}
+        self._group_pickers: dict[str, TagPicker] = {}
         self._expanded: set[str] = set()
         self._page = 0
         # 图集扫描结果
@@ -408,7 +304,7 @@ class ImportPage(QWidget):
         self._album_tags: dict[str, list] = {}
 
         try:
-            self._tag_tree = load_tree()
+            self._tag_tree = {}
             self._dur_config = load_duration()
         except Exception:
             self._tag_tree = {}
@@ -524,10 +420,11 @@ class ImportPage(QWidget):
         self._scan_btn.clicked.connect(self._scan)
         btn_row.addWidget(self._scan_btn)
 
-        self._tag_btn = QPushButton("打标签")
-        self._tag_btn.setVisible(False)
-        self._tag_btn.clicked.connect(self._show_tag_dialog)
-        btn_row.addWidget(self._tag_btn)
+        # 批量打标签 — 同样的 TagPicker，应用到所有勾选文件
+        self._batch_picker = TagPicker([])
+        self._batch_picker.tag_changed.connect(self._apply_batch_tags)
+        self._batch_picker.setVisible(False)
+        btn_row.addWidget(self._batch_picker)
 
         self._import_btn = QPushButton("入库")
         self._import_btn.setStyleSheet(
@@ -615,10 +512,10 @@ class ImportPage(QWidget):
         self._img_scan_btn.clicked.connect(self._scan_albums)
         img_btn_row.addWidget(self._img_scan_btn)
 
-        self._img_tag_btn = QPushButton("打标签")
-        self._img_tag_btn.setVisible(False)
-        self._img_tag_btn.clicked.connect(self._show_album_tag_dialog)
-        img_btn_row.addWidget(self._img_tag_btn)
+        self._img_batch_picker = TagPicker([])
+        self._img_batch_picker.tag_changed.connect(self._apply_batch_album_tags)
+        self._img_batch_picker.setVisible(False)
+        img_btn_row.addWidget(self._img_batch_picker)
 
         self._img_import_btn = QPushButton("入库")
         self._img_import_btn.setStyleSheet(
@@ -709,7 +606,12 @@ class ImportPage(QWidget):
             return
 
         # 防止重复扫描
-        if hasattr(self, '_img_scan_worker') and self._img_scan_worker.isRunning():
+        if hasattr(self, '_img_scan_worker'):
+            try:
+                if self._img_scan_worker.isRunning():
+                    return
+            except RuntimeError:
+                pass
             _log.warning("扫描: 已有扫描任务进行中")
             return
 
@@ -717,7 +619,7 @@ class ImportPage(QWidget):
         self._img_st.setText("扫描中...")
         self._img_st.setStyleSheet("color: grey; font-size: 12px;")
 
-        from components.video.scanner import scan_album_folders
+        from components.image.scanner import scan_album_folders
 
         def _do_scan(report=None):
             return scan_album_folders(self._img_src)
@@ -733,7 +635,7 @@ class ImportPage(QWidget):
                 # 延迟渲染，让线程彻底结束
                 QTimer.singleShot(10, self._show_album_list)
                 has_albums = len(result) > 0
-                self._img_tag_btn.setVisible(has_albums)
+                self._img_batch_picker.setVisible(has_albums)
                 self._img_import_btn.setVisible(has_albums)
                 self._img_select_all_btn.setVisible(has_albums)
                 self._img_deselect_all_btn.setVisible(has_albums)
@@ -764,6 +666,7 @@ class ImportPage(QWidget):
 
     def _show_album_list(self):
         """渲染扫描到的图集列表（含勾选框 + 标签 + 指纹）"""
+        self._album_pickers = {}
         while self._img_list_layout.count():
             item = self._img_list_layout.takeAt(0)
             if item.widget():
@@ -845,18 +748,13 @@ class ImportPage(QWidget):
         # 标签预览
         tags = self._album_tags.get(ap, [])
         tag_text = "/".join(tags) if tags else "未设置"
-        tag_btn = QPushButton(tag_text)
-        tag_btn.setStyleSheet(f"""
-            QPushButton {{
-                background-color: transparent;
-                border: 1px solid {C['border']};
-                color: #e9a040; font-size: 11px;
-                border-radius: 4px; padding: 2px 8px;
-            }}
-            QPushButton:hover {{ background-color: #1a2540; }}
-        """)
-        tag_btn.clicked.connect(lambda checked, a=album: self._edit_album_tags(a))
-        row_layout.addWidget(tag_btn)
+        # 内联标签选择器
+        ap = album["path"]
+        cur_tags = self._album_tags.get(ap, ["无感", "3D", "漫画"])
+        picker = TagPicker(cur_tags)
+        picker.tag_changed.connect(lambda p=picker, a=ap: self._album_tags.__setitem__(a, list(p.values())))
+        self._album_pickers[ap] = picker
+        row_layout.addWidget(picker)
 
         # 预览
         preview_btn = QPushButton("👁 预览")
@@ -905,94 +803,19 @@ class ImportPage(QWidget):
             QMessageBox.information(self, "提示", "文件夹不存在")
 
     def _edit_album_tags(self, album: dict):
-        """单个图集修改标签"""
-        ap = album["path"]
-        cur_tags = self._album_tags.get(ap, ["无感", "3D", "漫画"])
+        """单个图集修改标签 — 内联 TagPicker，无弹窗"""
+        pass  # now handled by inline TagPicker in album list
 
-        dlg = QDialog(self)
-        dlg.setWindowTitle(f"标签 — {album['name']}")
-        dlg.setMinimumWidth(420)
-        dlg.setStyleSheet(f"QDialog {{ background-color: {C['bg']}; }}")
-        dlg.setWindowFlags(dlg.windowFlags() & ~Qt.WindowContextHelpButtonHint)
-
-        dlg_layout = QVBoxLayout(dlg)
-        dlg_layout.setSpacing(12)
-        dlg_layout.setContentsMargins(16, 16, 16, 16)
-
-        picker = TagPicker(cur_tags, self._image_tag_tree, levels=3)
-        dlg_layout.addWidget(picker)
-
-        btn_row = QHBoxLayout()
-        btn_row.addStretch()
-        cancel_btn = QPushButton("取消")
-        cancel_btn.clicked.connect(dlg.reject)
-        btn_row.addWidget(cancel_btn)
-        ok_btn = QPushButton("确定")
-        ok_btn.setProperty("accent", True)
-        ok_btn.setStyleSheet(
-            f"QPushButton {{ background-color: {C['accent']}; color: #fff; "
-            f"border: none; border-radius: 6px; padding: 6px 16px; }}"
-            f"QPushButton:hover {{ background-color: #00d9a3; }}"
-        )
-        ok_btn.clicked.connect(lambda: self._apply_album_tag(ap, picker.values(), dlg))
-        btn_row.addWidget(ok_btn)
-        dlg_layout.addLayout(btn_row)
-        dlg.exec()
-
-    def _apply_album_tag(self, ap: str, tags: list, dlg):
-        self._album_tags[ap] = list(tags)
-        dlg.accept()
-        self._show_album_list()
-
-    def _show_album_tag_dialog(self):
-        """全局打标签 — 对勾选的图集统一设置标签"""
-        checked = [a for a in self._albums if self._album_checks.get(a["path"])]
-        if not checked:
-            self._img_st.setText("请先勾选图集!")
-            self._img_st.setStyleSheet("color: red; font-size: 12px;")
-            return
-
-        dlg = QDialog(self)
-        dlg.setWindowTitle(f"批量打标签（{len(checked)} 个图集）")
-        dlg.setMinimumWidth(420)
-        dlg.setStyleSheet(f"QDialog {{ background-color: {C['bg']}; }}")
-        dlg.setWindowFlags(dlg.windowFlags() & ~Qt.WindowContextHelpButtonHint)
-
-        dlg_layout = QVBoxLayout(dlg)
-        dlg_layout.setSpacing(12)
-        dlg_layout.setContentsMargins(16, 16, 16, 16)
-
-        hint = QLabel(f"将为 {len(checked)} 个勾选的图集统一设置标签")
-        hint.setStyleSheet("color: #667788; font-size: 12px;")
-        dlg_layout.addWidget(hint)
-
-        picker = TagPicker(["无感", "3D", "漫画"], self._image_tag_tree)
-        dlg_layout.addWidget(picker)
-
-        btn_row = QHBoxLayout()
-        btn_row.addStretch()
-        cancel_btn = QPushButton("取消")
-        cancel_btn.clicked.connect(dlg.reject)
-        btn_row.addWidget(cancel_btn)
-        ok_btn = QPushButton("应用")
-        ok_btn.setProperty("accent", True)
-        ok_btn.setStyleSheet(
-            f"QPushButton {{ background-color: {C['accent']}; color: #fff; "
-            f"border: none; border-radius: 6px; padding: 6px 16px; }}"
-            f"QPushButton:hover {{ background-color: #00d9a3; }}"
-        )
-        def _apply():
-            tags = picker.values()
-            for a in checked:
+    def _apply_batch_album_tags(self):
+        """批量打标签到所有勾选图集 + 同步内联 TagPicker"""
+        tags = self._img_batch_picker.values()
+        for a in self._albums:
+            if self._album_checks.get(a["path"]):
                 self._album_tags[a["path"]] = list(tags)
-            dlg.accept()
-            self._show_album_list()
-            self._img_st.setText(f"已为 {len(checked)} 个图集打标签: {'/'.join(tags)}")
-            self._img_st.setStyleSheet("color: green; font-size: 12px;")
-        ok_btn.clicked.connect(_apply)
-        btn_row.addWidget(ok_btn)
-        dlg_layout.addLayout(btn_row)
-        dlg.exec()
+        # 同步所有内联 TagPicker
+        for ap, picker in self._album_pickers.items():
+            if self._album_checks.get(ap):
+                picker.set_values(list(tags))
 
     def _run_album_import(self):
         """入库入口：收集勾选的图集 → 确认 → 导入"""
@@ -1036,7 +859,7 @@ class ImportPage(QWidget):
                 imported = {a["path"] for a in albums}
                 self._albums = [a for a in self._albums if a["path"] not in imported]
                 self._album_checks = {a["path"]: False for a in self._albums}
-                self._img_tag_btn.setVisible(len(self._albums) > 0)
+                self._img_batch_picker.setVisible(len(self._albums) > 0)
                 self._img_import_btn.setVisible(len(self._albums) > 0)
                 self._show_album_list()
 
@@ -1077,7 +900,7 @@ class ImportPage(QWidget):
         self._files = []
         self._checks.clear()
         self._expanded.clear()
-        self._tag_btn.setVisible(False)
+        self._batch_picker.setVisible(False)
         self._import_btn.setVisible(False)
         self._select_all_btn.setVisible(False)
         self._deselect_all_btn.setVisible(False)
@@ -1094,11 +917,13 @@ class ImportPage(QWidget):
             return
         _log.info("scan: %d files found, starting thread pool", total)
 
-        # ② 线程池并行 quick_hash（BatchWorker 用 ThreadPoolExecutor）
+        # ② 线程池并行计算 quick_hash（仅4KB，扫描秒出）
+        from components.hashing import quick_hash as qhash_fn
         def _hash_one(fp):
             return {
                 "path": fp,
-                "qh": quick_hash(fp),
+                "qh": qhash_fn(fp),
+                "md5": "",  # 入库时才算完整MD5
                 "size": _safe_size(fp),
                 "exists": False,
                 "maybe_dup": False,
@@ -1117,34 +942,31 @@ class ImportPage(QWidget):
 
         def on_progress(done_t, total_t, r):
             results.append(r)
-            if done_t % 100 == 0 or done_t == total_t:
-                self._st.setText(f"查重 {done_t}/{total_t}")
+            if done_t % 50 == 0 or done_t == total_t:
+                self._st.setText(f"哈希 {done_t}/{total_t}")
 
         def on_done(summary):
             """③ DB 批量查重 → ④ 渲染"""
-            # 按 quick_hash 分组
-            qh_map = {}
-            for f in results:
-                if f["qh"]:
-                    qh_map.setdefault(f["qh"], []).append(f)
-
+            # quick_hash 快速预筛
+            qh_list = [f["qh"] for f in results if f["qh"]]
+            existing_qh = set()
+            if qh_list:
+                conn = _connect()
+                ph = ','.join('?' * len(qh_list))
+                rows = conn.execute(
+                    f"SELECT quick_hash FROM videos WHERE quick_hash IN ({ph})",
+                    qh_list).fetchall()
+                conn.close()
+                existing_qh = {r[0] for r in rows}
+            # full MD5 确认
+            md5_list = [f["md5"] for f in results if f["md5"] and f["qh"] in existing_qh]
+            full_existing = hashes_exist(md5_list) if md5_list else set()
             dup_count = 0
-            if qh_map:
-                existing = hashes_exist(list(qh_map.keys()), column="quick_hash")
-                if existing:
-                    conn = _connect()
-                    ph = ','.join('?' * len(existing))
-                    rows = conn.execute(
-                        f"SELECT quick_hash, path FROM videos WHERE quick_hash IN ({ph})",
-                        list(existing)).fetchall()
-                    conn.close()
-                    for qh, files_in_group in qh_map.items():
-                        match = next((r[1] for r in rows if r[0] == qh), None)
-                        if match:
-                            for f in files_in_group:
-                                f["maybe_dup"] = True
-                                f["match"] = match
-                                dup_count += 1
+            for f in results:
+                if f["md5"] and f["md5"] in full_existing:
+                    f["maybe_dup"] = True
+                    f["match"] = "(库中已有)"
+                    dup_count += 1
 
             self._files = results
             self._checks = {f["path"]: False for f in results}
@@ -1158,7 +980,7 @@ class ImportPage(QWidget):
                 f"color: {'green' if new_cnt > 0 else 'grey'}; font-size: 12px;")
 
             has_new = any(not f["exists"] for f in results)
-            self._tag_btn.setVisible(has_new)
+            self._batch_picker.setVisible(has_new)
             self._import_btn.setVisible(has_new)
             self._select_all_btn.setVisible(len(self._files) > 0)
             self._deselect_all_btn.setVisible(len(self._files) > 0)
@@ -1176,19 +998,25 @@ class ImportPage(QWidget):
     # ── 分组 ────────────────────────────────────────────────
 
     def _generate_thumbs(self):
-        """后台批量生成缩略图（预览时截图，入库时自动跳过）"""
-        from components.video.scanner import capture_thumb, thumb_path_for
-        new_files = [f for f in self._files if not f["exists"]]
+        """后台批量生成临时缩略图（预览用，入库时才移到正式桶目录）"""
+        from components.video.scanner import capture_thumb
+        import tempfile
+        new_files = [f for f in self._files if not f["exists"] and f.get("md5")]
 
         if not new_files:
             return
 
+        # 临时缩略图目录
+        self._temp_thumb_dir = os.path.join(
+            tempfile.gettempdir(), "mv_thumbs", str(os.getpid()))
+        os.makedirs(self._temp_thumb_dir, exist_ok=True)
+
         def _thumb_one(f):
             fp = f["path"]
-            tags = f.get("tags", [])
-            tp = thumb_path_for(fp, tags)
+            fn = os.path.basename(fp)
+            name_noext = os.path.splitext(fn)[0]
+            tp = os.path.join(self._temp_thumb_dir, f"{name_noext}.jpg")
             if not os.path.exists(tp):
-                os.makedirs(os.path.dirname(tp), exist_ok=True)
                 capture_thumb(fp, tp)
             if os.path.exists(tp):
                 f["thumb"] = tp
@@ -1230,6 +1058,7 @@ class ImportPage(QWidget):
             item = self._file_list_layout.takeAt(0)
             if item.widget():
                 item.widget().deleteLater()
+        self._file_pickers.clear()
 
     def _show(self):
         self._show_pending = True
@@ -1246,7 +1075,7 @@ class ImportPage(QWidget):
             return
 
         # 刷新标签树（设置可能已更新）
-        self._tag_tree = load_tree()
+        self._tag_tree = {}
         self._dur_config = load_duration()
 
         tree = self._tag_tree
@@ -1293,15 +1122,17 @@ class ImportPage(QWidget):
 
             # 展开/折叠按钮
             toggle_btn = QPushButton("▼" if expanded else "▶")
-            toggle_btn.setFixedWidth(24)
+            toggle_btn.setFixedSize(28, 28)
             toggle_btn.setStyleSheet("""
                 QPushButton {
-                    background-color: transparent;
-                    border: none;
-                    color: #5a6a7e;
-                    font-size: 11px;
+                    background-color: rgba(255,255,255,0.06);
+                    color: #8899aa; font-size: 16px; font-weight: bold;
+                    border: 1px solid #2a3a4a; border-radius: 4px;
                 }
-                QPushButton:hover { color: white; }
+                QPushButton:hover {
+                    background-color: rgba(255,255,255,0.12);
+                    color: #cdd6e0; border-color: #4a5a6a;
+                }
             """)
             toggle_btn.clicked.connect(lambda checked, key=dk: self._toggle_expand(key))
             header_layout.addWidget(toggle_btn)
@@ -1341,10 +1172,6 @@ class ImportPage(QWidget):
             copy_btn.clicked.connect(lambda checked, p=dk: self._copy_path(p))
             header_layout.addWidget(copy_btn)
 
-            # 三级标签选择器（复用的级联下拉组件）
-            tag_picker = TagPicker(sample_tags, tree)
-            header_layout.addWidget(tag_picker)
-
             # 批量重命名按钮
             rename_group_btn = QPushButton("重命名组")
             rename_group_btn.setStyleSheet("""
@@ -1379,16 +1206,7 @@ class ImportPage(QWidget):
 
             # ── 创建可折叠组 ──
             group_widget = CollapsibleGroup(header, content, expanded)
-
-            # ── 组标签变更 → 应用到该组所有文件 ──
-            def _on_group_tag(_level, _text):
-                cur_tags = tag_picker.values()
-                for i in indices:
-                    f = self._files[i]
-                    if not f["exists"]:
-                        f["tags"] = list(cur_tags)
-
-            tag_picker.tag_changed.connect(_on_group_tag)
+            group_widget._group_key = dk  # 标记组key，供 _toggle_expand 定位
 
             self._file_list_layout.addWidget(group_widget)
 
@@ -1525,12 +1343,12 @@ class ImportPage(QWidget):
             name_label.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
             layout.addWidget(name_label)
 
-            # 标签显示
-            tags_str = "/".join(f.get("tags", [])) if f.get("tags") else ""
-            if tags_str:
-                tags_label = QLabel(tags_str)
-                tags_label.setStyleSheet("color: #e9a040; font-size: 12px;")
-                layout.addWidget(tags_label)
+            # 标签选择
+            file_tags = f.get("tags", [])
+            tag_picker = TagPicker(file_tags)
+            tag_picker.tag_changed.connect(lambda picker=tag_picker, fi=f: fi.__setitem__("tags", picker.values()))
+            self._file_pickers[fp] = tag_picker
+            layout.addWidget(tag_picker)
 
             size_label = QLabel(sz)
             size_label.setStyleSheet("color: #5a6a7e; font-size: 11px;")
@@ -1572,22 +1390,17 @@ class ImportPage(QWidget):
 
     # ── 标签操作 ────────────────────────────────────────────
 
-    def _show_tag_dialog(self):
-        """打开全局打标签弹窗"""
-        tree = self._tag_tree
-        if not tree:
-            return
-
-        def apply(tags):
-            for f in self._files:
-                if not f["exists"] and self._checks.get(f["path"]):
-                    f["tags"] = list(tags)
-            self._st.setText(f"已为勾选文件打标签: {'/'.join(tags)}")
-            self._st.setStyleSheet("color: green; font-size: 12px;")
-            self._show()
-
-        dialog = _TagDialog(self, tree, apply)
-        dialog.exec()
+    def _apply_batch_tags(self):
+        """批量打标签：只应用到勾选的文件 + 同步组级picker"""
+        tags = self._batch_picker.values()
+        # 更新文件数据
+        for f in self._files:
+            if not f.get("exists") and self._checks.get(f["path"]):
+                f["tags"] = list(tags)
+        # 同步文件级 TagPicker
+        for fp, picker in self._file_pickers.items():
+            if self._checks.get(fp):
+                picker.set_values(list(tags))
 
     # ── 重命名 ──────────────────────────────────────────────
 
@@ -1646,7 +1459,12 @@ class ImportPage(QWidget):
             self._expanded.discard(dk)
         else:
             self._expanded.add(dk)
-        self._show()
+        # 直接切换对应组的展开状态，不重建整个页面
+        for i in range(self._file_list_layout.count()):
+            w = self._file_list_layout.itemAt(i).widget()
+            if hasattr(w, '_group_key') and w._group_key == dk:
+                w.set_expanded(dk in self._expanded)
+                break
 
     def _toggle_select(self, state: bool):
         for f in self._files:
@@ -1674,9 +1492,11 @@ class ImportPage(QWidget):
     # ── 入库 ────────────────────────────────────────────────
 
     def _run(self):
-        """入库入口：收集勾选的新文件，确认后启动异步入库流程"""
+        """入库入口：勾选文件优先，无勾选则全部入库"""
         new_files = [f for f in self._files
                      if not f["exists"] and self._checks.get(f["path"])]
+        if not new_files:
+            new_files = [f for f in self._files if not f["exists"]]
         if not new_files:
             self._st.setText("没有可入库的新文件!")
             self._st.setStyleSheet("color: red; font-size: 12px;")
@@ -1689,17 +1509,13 @@ class ImportPage(QWidget):
             danger=False)
 
     def _do_import(self, new_files: list[dict]):
-        """弹窗显示逐条入库进度。UI 更新通过 LongWorker 的 signal 回到主线程。"""
+        """弹窗显示逐条入库进度（MD5由ingest_files逐条计算，不卡UI）"""
         total = len(new_files)
-
-        # 构建进度弹窗
         progress_dlg = ImportProgressDialog(self, total, "视频入库中...")
         progress_dlg.show()
 
         def task(report):
-            """后台任务 — 传入 report 回调，ingest_files 会逐条调用"""
-            return ingest_files(
-                new_files, self._dur_config, on_file=report)
+            return ingest_files(new_files, self._dur_config, on_file=report)
 
         def on_progress(done_t, total_t, info):
             """逐条进度回调（主线程，由 signal 调度）"""

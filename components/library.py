@@ -28,34 +28,78 @@ _current: dict = {"id": "", "name": "", "path": "", "type": "video"}
 SHARD_SIZE = 1000
 
 _VIDEO_SCHEMA = """
-    CREATE TABLE IF NOT EXISTS videos (
-        id TEXT PRIMARY KEY, path TEXT NOT NULL, hash TEXT NOT NULL UNIQUE,
-        quick_hash TEXT DEFAULT '', file_size INTEGER, duration_min REAL,
-        tags TEXT DEFAULT '[]', tag1 TEXT DEFAULT '', tag2 TEXT DEFAULT '',
-        tag3 TEXT DEFAULT '', tag4 TEXT DEFAULT '', thumb TEXT DEFAULT '',
-        added_at TEXT, notes TEXT DEFAULT ''
+    CREATE TABLE IF NOT EXISTS tag (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT NOT NULL UNIQUE,
+        slug TEXT NOT NULL,
+        color TEXT DEFAULT '#636e72',
+        icon TEXT DEFAULT '',
+        created_at TEXT DEFAULT (datetime('now'))
     );
-    CREATE INDEX IF NOT EXISTS idx_hash ON videos(hash);
-    CREATE INDEX IF NOT EXISTS idx_qhash ON videos(quick_hash);
-    CREATE INDEX IF NOT EXISTS idx_path ON videos(path);
-    CREATE INDEX IF NOT EXISTS idx_tag1 ON videos(tag1);
-    CREATE INDEX IF NOT EXISTS idx_tag2 ON videos(tag2);
-    CREATE INDEX IF NOT EXISTS idx_tag3 ON videos(tag3);
+    CREATE INDEX IF NOT EXISTS idx_tag_name ON tag(name);
+    CREATE INDEX IF NOT EXISTS idx_tag_slug ON tag(slug);
+
+    CREATE TABLE IF NOT EXISTS videos (
+        id TEXT PRIMARY KEY,
+        md5 TEXT NOT NULL UNIQUE,
+        quick_hash TEXT DEFAULT '',
+        path TEXT NOT NULL,
+        file_size INTEGER,
+        duration_min REAL,
+        thumb TEXT DEFAULT '',
+        added_at TEXT,
+        notes TEXT DEFAULT '',
+        favorite INTEGER DEFAULT 0
+    );
+    CREATE INDEX IF NOT EXISTS idx_videos_md5 ON videos(md5);
+    CREATE INDEX IF NOT EXISTS idx_videos_qhash ON videos(quick_hash);
+    CREATE INDEX IF NOT EXISTS idx_videos_path ON videos(path);
+
+    CREATE TABLE IF NOT EXISTS video_tag (
+        video_md5 TEXT NOT NULL,
+        tag_id INTEGER NOT NULL,
+        PRIMARY KEY (video_md5, tag_id),
+        FOREIGN KEY (video_md5) REFERENCES videos(md5) ON DELETE CASCADE,
+        FOREIGN KEY (tag_id) REFERENCES tag(id) ON DELETE CASCADE
+    );
+    CREATE INDEX IF NOT EXISTS idx_video_tag_tag ON video_tag(tag_id);
 """
 
 _IMAGE_SCHEMA = """
+    CREATE TABLE IF NOT EXISTS tag (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT NOT NULL UNIQUE,
+        slug TEXT NOT NULL,
+        color TEXT DEFAULT '#636e72',
+        icon TEXT DEFAULT '',
+        created_at TEXT DEFAULT (datetime('now'))
+    );
+    CREATE INDEX IF NOT EXISTS idx_tag_name ON tag(name);
+    CREATE INDEX IF NOT EXISTS idx_tag_slug ON tag(slug);
+
     CREATE TABLE IF NOT EXISTS albums (
-        id TEXT PRIMARY KEY, name TEXT NOT NULL, path TEXT NOT NULL,
-        fingerprint TEXT NOT NULL,
-        image_count INTEGER DEFAULT 0, file_size INTEGER DEFAULT 0,
-        tags TEXT DEFAULT '[]', tag1 TEXT DEFAULT '', tag2 TEXT DEFAULT '',
-        tag3 TEXT DEFAULT '', tag4 TEXT DEFAULT '', cover TEXT DEFAULT '',
-        added_at TEXT, notes TEXT DEFAULT ''
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        path TEXT NOT NULL,
+        fingerprint TEXT NOT NULL UNIQUE,
+        image_count INTEGER DEFAULT 0,
+        file_size INTEGER DEFAULT 0,
+        cover TEXT DEFAULT '',
+        added_at TEXT,
+        notes TEXT DEFAULT '',
+        favorite INTEGER DEFAULT 0
     );
     CREATE INDEX IF NOT EXISTS idx_albums_fp ON albums(fingerprint);
-    CREATE INDEX IF NOT EXISTS idx_albums_tag1 ON albums(tag1);
-    CREATE INDEX IF NOT EXISTS idx_albums_tag2 ON albums(tag2);
-    CREATE INDEX IF NOT EXISTS idx_albums_tag3 ON albums(tag3);
+    CREATE INDEX IF NOT EXISTS idx_albums_path ON albums(path);
+
+    CREATE TABLE IF NOT EXISTS album_tag (
+        album_fingerprint TEXT NOT NULL,
+        tag_id INTEGER NOT NULL,
+        PRIMARY KEY (album_fingerprint, tag_id),
+        FOREIGN KEY (album_fingerprint) REFERENCES albums(fingerprint) ON DELETE CASCADE,
+        FOREIGN KEY (tag_id) REFERENCES tag(id) ON DELETE CASCADE
+    );
+    CREATE INDEX IF NOT EXISTS idx_album_tag_tag ON album_tag(tag_id);
 """
 
 
@@ -115,22 +159,62 @@ def _cfg_path() -> str:
 
 
 def _ensure_db_files(lid: str):
-    """确保指定库目录里 video.db 和 image.db 都存在。"""
+    """确保指定库目录里所有表都存在（自动处理v2→v3迁移）。"""
     d = os.path.join(DATA_DIR, lid)
-    for fn, schema in [("video.db", _VIDEO_SCHEMA), ("image.db", _IMAGE_SCHEMA)]:
-        fp = os.path.join(d, fn)
-        if not os.path.exists(fp):
-            conn = sqlite3.connect(fp)
-            conn.execute("PRAGMA journal_mode=WAL")
-            conn.executescript(schema)
-            conn.commit()
-            conn.close()
+    schemas = [("video.db", _VIDEO_SCHEMA), ("image.db", _IMAGE_SCHEMA)]
+    for db_name, schema in schemas:
+        fp = os.path.join(d, db_name)
+        conn = sqlite3.connect(fp)
+        conn.execute("PRAGMA journal_mode=WAL")
+        # 先补列再建表（避免 index 引用不存在的列）
+        _migrate_columns(conn, db_name)
+        conn.executescript(schema)
+        _migrate_to_v3(conn, db_name)
+        conn.commit()
+        conn.close()
+
+    if lid:
+        _seed_tags(lid)
+
+
+def _migrate_columns(conn, db_name: str):
+    """补充旧表缺少的列（在 CREATE TABLE IF NOT EXISTS 之前执行）。"""
+    try:
+        cols = {r[1] for r in conn.execute("PRAGMA table_info(videos)").fetchall()}
+        if "hash" in cols and "md5" not in cols:
+            conn.execute("ALTER TABLE videos RENAME COLUMN hash TO md5")
+        if "quick_hash" not in cols:
+            conn.execute("ALTER TABLE videos ADD COLUMN quick_hash TEXT DEFAULT ''")
+    except Exception:
+        pass
+
+
+def _migrate_to_v3(conn, db_name: str):
+    """将旧格式 DB 升级到 v3。"""
+    # 1. 创建新表（IF NOT EXISTS 安全）
+    conn.execute("""CREATE TABLE IF NOT EXISTS tag (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE,
+        slug TEXT NOT NULL, color TEXT DEFAULT '#636e72', icon TEXT DEFAULT '',
+        created_at TEXT DEFAULT (datetime('now')))""")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_tag_name ON tag(name)")
+
+    # 3. 创建中间表（按库类型）
+    if db_name == "video.db":
+        conn.execute("""CREATE TABLE IF NOT EXISTS video_tag (
+            video_md5 TEXT NOT NULL, tag_id INTEGER NOT NULL,
+            PRIMARY KEY (video_md5, tag_id))""")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_video_tag_tag ON video_tag(tag_id)")
+    else:
+        conn.execute("""CREATE TABLE IF NOT EXISTS album_tag (
+            album_fingerprint TEXT NOT NULL, tag_id INTEGER NOT NULL,
+            PRIMARY KEY (album_fingerprint, tag_id))""")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_album_tag_tag ON album_tag(tag_id)")
 
 
 # ═══════════════════════════════════════ 公开 API ═══
 
 def create(name: str, path: str) -> dict:
-    """创建新存储位置(dbN)，含 video.db + image.db。"""
+    """创建新存储位置(dbN)，含所有DB + JSON + 目录结构。"""
     lid = _next_id()
     norm = os.path.normpath(path)
     created = datetime.now().strftime("%Y-%m-%d %H:%M")
@@ -139,11 +223,18 @@ def create(name: str, path: str) -> dict:
     _ensure_db_files(lid)
 
     cfg_dst = os.path.join(DATA_DIR, lid, "config.json")
-    cfg = {"name": name, "library_path": norm, "created": created}
+    cfg = {"name": name, "library_path": norm, "created": created,
+           "version": 3, "bucket_max": 1000}
     with open(cfg_dst, "w", encoding="utf-8") as f:
         json.dump(cfg, f, ensure_ascii=False, indent=2)
 
     _create_dirs(norm, lid)
+
+    # 生成初始 JSON 备份文件
+    from components.backup import dump_tags, dump_video, dump_image
+    dump_tags(lid)
+    dump_video(lid)
+    dump_image(lid)
 
     _current["id"] = lid
     _current["name"] = name
@@ -223,60 +314,67 @@ def next_shard(base_dir: str) -> str:
 
 
 def _create_dirs(lib_path: str, lid: str):
-    import json as _json
-    from components.tagger import TAG_EN
-
-    # 视频目录
-    vtree = {}
-    if os.path.exists(_VIDEO_TMPL):
-        with open(_VIDEO_TMPL, encoding="utf-8") as f:
-            vtree = _json.load(f).get("tag_tree", {})
+    """创建基础目录。桶目录懒创建（入库时 assign_bucket 自动建）。"""
     if lib_path:
-        for lv1, types in vtree.items():
-            for lv2, methods in types.items():
-                for lv3 in methods:
-                    for lv4 in ("短", "长"):
-                        os.makedirs(os.path.join(lib_path, "视频", lv1, lv2, lv3, lv4, "a"),
-                                    exist_ok=True)
+        os.makedirs(os.path.join(lib_path, "video"), exist_ok=True)
+        os.makedirs(os.path.join(lib_path, "image"), exist_ok=True)
 
-    # 图集目录
-    itree = {}
-    if os.path.exists(_IMAGE_TMPL):
-        with open(_IMAGE_TMPL, encoding="utf-8") as f:
-            itree = _json.load(f).get("tag_tree", {})
-    if lib_path:
-        _create_tag_dirs(os.path.join(lib_path, "图集"), itree)
-
-    # thumbs
     if lid:
-        thumb = os.path.join(DATA_DIR, lid, "thumbs")
-        for lv1, types in vtree.items():
-            for lv2, methods in types.items():
-                for lv3 in methods:
-                    for lv4 in ("短", "长"):
-                        en = "/".join(TAG_EN.get(t, t) for t in (lv1, lv2, lv3, lv4))
-                        os.makedirs(os.path.join(thumb, "video", en, "a"), exist_ok=True)
-        for lv1, lv2_dict in itree.items():
-            for lv2, lv3_dict in lv2_dict.items():
-                for lv3, lv4_val in lv3_dict.items():
-                    if isinstance(lv4_val, dict) and lv4_val:
-                        for lv4 in lv4_val:
-                            en = "/".join(TAG_EN.get(t, t) for t in (lv1, lv2, lv3, lv4))
-                            os.makedirs(os.path.join(thumb, "image", en, "a"), exist_ok=True)
-                    else:
-                        en = "/".join(TAG_EN.get(t, t) for t in (lv1, lv2, lv3))
-                        os.makedirs(os.path.join(thumb, "image", en, "a"), exist_ok=True)
+        os.makedirs(os.path.join(DATA_DIR, lid, "thumbs", "video"), exist_ok=True)
+        os.makedirs(os.path.join(DATA_DIR, lid, "thumbs", "image"), exist_ok=True)
+
+    _seed_tags(lid)
 
 
-def _create_tag_dirs(base: str, tree: dict):
-    for lv1, lv2_dict in tree.items():
-        for lv2, lv3_dict in lv2_dict.items():
-            for lv3, lv4_val in lv3_dict.items():
-                if isinstance(lv4_val, dict) and lv4_val:
-                    for lv4 in lv4_val:
-                        os.makedirs(os.path.join(base, lv1, lv2, lv3, lv4, "a"), exist_ok=True)
-                else:
-                    os.makedirs(os.path.join(base, lv1, lv2, lv3, "a"), exist_ok=True)
+def _seed_tags(lid: str):
+    """在新库中写入预设标签（只执行一次）。"""
+    import sqlite3
+    fp = os.path.join(DATA_DIR, lid, "video.db")
+    if not os.path.exists(fp):
+        return
+    conn = sqlite3.connect(fp)
+    existing = conn.execute("SELECT COUNT(*) FROM tag").fetchone()[0]
+    if existing > 0:
+        conn.close()
+        return
+
+    # 预设标签: (name, slug, color, icon)
+    seeds = [
+        ("喜欢", "like", "#00b894", "❤️"),
+        ("无感", "neutral", "#636e72", "😐"),
+        ("不喜欢", "dislike", "#e17055", "👎"),
+        ("垃圾", "trash", "#d63031", "🗑️"),
+        ("真人", "real", "#60a5fa", "🎬"),
+        ("2D", "2d", "#a29bfe", "✏️"),
+        ("3D", "3d", "#fdcb6e", "🧊"),
+        ("AI制作", "ai", "#e17055", "🤖"),
+        ("传统CG", "cg", "#00b894", "🖥️"),
+        ("实拍", "live", "#0984e3", "📹"),
+        ("后期特效", "vfx", "#6c5ce7", "✨"),
+        ("VAM", "vam", "#fd79a8", "🎮"),
+        ("漫画", "manga", "#e9a040", "📖"),
+        ("写真", "photo", "#ff7675", "📸"),
+        ("cosplay", "cosplay", "#a29bfe", "🎭"),
+    ]
+    conn.executemany(
+        "INSERT OR IGNORE INTO tag(name, slug, color, icon) VALUES(?,?,?,?)",
+        seeds)
+    conn.commit()
+
+    # 同步到 image.db
+    conn.close()
+    img_fp = os.path.join(DATA_DIR, lid, "image.db")
+    if os.path.exists(img_fp):
+        conn2 = sqlite3.connect(img_fp)
+        existing2 = conn2.execute("SELECT COUNT(*) FROM tag").fetchone()[0]
+        if existing2 == 0:
+            conn2.executemany(
+                "INSERT OR IGNORE INTO tag(name, slug, color, icon) VALUES(?,?,?,?)",
+                seeds)
+            conn2.commit()
+        conn2.close()
+
+    _log.info("预设标签已写入")
 
 
 # ═══════════════════════════════════════ 自动加载 ═══

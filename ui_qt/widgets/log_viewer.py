@@ -1,11 +1,12 @@
 """日志查看器 — QWidget 实现，替代 ui/components/log_viewer.py"""
 
 from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout,
-                                QTextEdit, QComboBox, QPushButton, QLabel)
+                                QTextEdit, QPushButton, QLabel)
 from PySide6.QtCore import QTimer
 from PySide6.QtGui import QFont, QTextCharFormat, QColor, QTextCursor
 from log.handler import read_logs
 from ui_qt.styles import C
+from ui_qt.widgets.controls import StyledComboBox
 
 LEVEL_COLORS = {
     "INFO": "#00b894", "WARNING": "#e9a040",
@@ -33,7 +34,7 @@ class LogViewer(QWidget):
         title.setStyleSheet(f"color: #8899aa; font-weight: bold; font-size: 13px;")
         toolbar.addWidget(title)
 
-        self._filter = QComboBox()
+        self._filter = StyledComboBox()
         self._filter.addItems(["all", "info", "warning", "error"])
         self._filter.setCurrentText("all")
         self._filter.setFixedWidth(100)

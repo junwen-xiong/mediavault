@@ -1,336 +1,184 @@
 <!DOCTYPE html>
-<html lang="zh" data-theme="{{ web_theme }}" data-bg="{{ web_bg }}"{% if web_bg_style %} style="{{ web_bg_style }}"{% endif %}>
+<html lang="zh" data-theme="dark">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>{{ album.name }} — MediaVault</title>
-<link rel="stylesheet" href="/static/theme.css">
 <style>
-:root {
-    --bg: #060b14; --surface: #0b1120; --card: #111827;
-    --border: #1e2d45; --text: #cdd6e0; --text-dim: #8899b0; --text-muted: #596880;
-    --amber: #e9a040;
-}
+:root { --bg:#020510; --card:#0a1222; --border:#1a2840; --text:#dde4f0; --text-dim:#8899b0; --accent:#ff4088; }
 * { margin:0; padding:0; box-sizing:border-box; }
-body { font-family: -apple-system, 'Microsoft YaHei', sans-serif; background-color: #000; color: var(--text); min-height: 100vh; }
+body { font-family: -apple-system, 'Microsoft YaHei', sans-serif; background:#000; color:var(--text); min-height:100vh; }
+.topbar { position:fixed; top:0; left:0; right:0; z-index:100; background:rgba(2,5,16,.92); backdrop-filter:blur(12px); border-bottom:1px solid rgba(255,64,136,0.2); padding:0 16px; display:flex; align-items:center; height:48px; gap:12px; transition:transform .3s; }
+.topbar.hidden { transform:translateY(-100%); }
+.topbar a { color:var(--accent); text-decoration:none; font-size:13px; }
+.topbar .fn { font-size:14px; font-weight:500; flex:1; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.topbar .info { font-size:11px; color:var(--text-dim); }
+.topbar button { background:rgba(255,64,136,0.15); border:1px solid rgba(255,64,136,0.3); color:var(--accent); padding:5px 10px; border-radius:6px; font-size:12px; cursor:pointer; }
+.topbar button:hover { background:rgba(255,64,136,0.25); }
+.topbar button.active { background:rgba(255,64,136,0.3); border-color:var(--accent); }
+.album-tags { display:flex; gap:3px; flex-wrap:wrap; }
+.tag-mini { font-size:10px; padding:2px 6px; border-radius:4px; border:1px solid; white-space:nowrap; text-decoration:none; }
+.tag-mini:hover { opacity:.8; }
+#speedSlider { width:60px; accent-color:var(--accent); cursor:pointer; }
 
-.topbar {
-    position: sticky; top: 0; z-index: 100;
-    background: rgba(6,11,20,.95); backdrop-filter: blur(12px);
-    border-bottom: 1px solid var(--border); padding: 0 20px;
+/* 主图区 */
+.viewer { display:flex; align-items:center; justify-content:center; height:100vh; cursor:pointer; position:relative; }
+.viewer img { max-width:100%; max-height:100vh; object-fit:contain; }
+.viewer .placeholder { font-size:72px; color:#1a2840; }
+
+/* 导航 */
+.nav-arrow { position:fixed; top:50%; transform:translateY(-50%); z-index:50; background:rgba(255,64,136,0.2); border:1px solid rgba(255,64,136,0.4); color:var(--accent); width:48px; height:80px; border-radius:8px; font-size:24px; cursor:pointer; display:flex; align-items:center; justify-content:center; transition:all .2s; }
+.nav-arrow:hover { background:rgba(255,64,136,0.4); }
+.nav-prev { left:12px; }
+.nav-next { right:12px; }
+
+/* 缩略图条 */
+.thumb-strip { position:fixed; bottom:0; left:0; right:0; z-index:50; background:rgba(2,5,16,.9); border-top:1px solid rgba(255,64,136,0.15); padding:8px; display:flex; gap:4px; overflow-x:auto; transition:transform .3s; }
+.thumb-strip.hidden { transform:translateY(100%); }
+.thumb-strip img { height:56px; border-radius:4px; cursor:pointer; border:2px solid transparent; opacity:.5; transition:all .2s; }
+.thumb-strip img:hover { opacity:.8; border-color:rgba(255,64,136,0.4); }
+.thumb-strip img.active { opacity:1; border-color:var(--accent); }
+
+/* 全屏隐藏 */
+body.fs-mode .topbar { background:rgba(0,0,0,.9); }
+body.fs-mode .nav-arrow { opacity:0; transition:opacity .3s; }
+body.fs-mode:hover .nav-arrow { opacity:1; }
+body.fs-mode .thumb-strip { opacity:0; transition:opacity .3s; }
+body.fs-mode:hover .thumb-strip { opacity:1; }
+
+@media (max-width:640px) {
+    .nav-arrow { width:36px; height:56px; font-size:18px; }
+    .topbar { height:40px; font-size:11px; }
+    .topbar button { padding:3px 7px; font-size:10px; }
 }
-.topbar-inner { max-width: 100%; margin: 0 auto; display: flex; align-items: center; height: 48px; gap: 10px; }
-.topbar a { color: var(--amber); text-decoration: none; font-size: 13px; display: flex; align-items: center; gap: 4px; white-space: nowrap; }
-.topbar a:hover { opacity: .8; }
-.topbar .fn { font-size: 14px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex:1; color: var(--text); }
-.topbar .info { font-size: 11px; color: var(--text-muted); white-space: nowrap; }
-
-.gallery { max-width: 900px; margin: 0 auto; }
-.gallery img { width: 100%; display: block; }
-#loadStatus { text-align:center; padding:16px; font-size:12px; color:var(--text-muted); }
-
-/* 沉浸模式 */
-body.immersive .topbar { position: fixed; top: -60px; transition: top .3s; background: rgba(0,0,0,.85); border: none; }
-body.immersive .topbar.show { top: 0; }
-body.immersive .gallery { max-width: 100%; }
-body.immersive #loadStatus { display: none; }
-body.immersive { cursor: none; }
-body.immersive.show-cursor { cursor: default; }
 </style>
 </head>
 <body>
 
-<div class="topbar">
-    <div class="topbar-inner">
-        <a href="/albums{% if tag1 %}?tag1={{ tag1 }}{% endif %}">← 图集</a>
-        <span class="fn" id="titleBar">{{ album.name }}</span>
-        <span class="info" id="pageInfo">{{ album.image_count }} 张</span>
-        <input type="range" id="speedSlider" min="1" max="100" value="20" oninput="changeSpeed(this.value)"
-            style="width:60px;accent-color:var(--amber);cursor:pointer;vertical-align:middle;">
-        <span id="speedLabel" style="font-size:10px;color:var(--text-muted);min-width:22px;">20</span>
-        <button onclick="toggleImmersive()" style="background:var(--card);border:1px solid var(--border);color:var(--text-dim);padding:4px 8px;border-radius:6px;font-size:14px;cursor:pointer;line-height:1;" title="沉浸模式">⛶</button>
-        <button id="autoPlayBtn" onclick="toggleAutoPlay()" style="background:var(--card);border:1px solid var(--border);color:var(--text-dim);padding:4px 10px;border-radius:6px;font-size:12px;cursor:pointer;white-space:nowrap;">▶ 自动播放</button>
-    </div>
+<div class="topbar" id="topbar">
+    <a href="/image{% if tags %}?tags={{ tags }}{% endif %}">← 图集</a>
+    <span class="fn">{{ album.name }}</span>
+    {% if album.tags_list %}
+    <span class="album-tags">
+        {% for tn in album.tags_list %}
+        {% set ti = tag_map.get(tn, {}) %}
+        <a href="/image?tags={{ tn }}" class="tag-mini" style="border-color:{{ ti.get('color','#596880') }};color:{{ ti.get('color','#cdd6e0') }};text-decoration:none;">{{ tn }}</a>
+        {% endfor %}
+    </span>
+    {% endif %}
+    <span class="info" id="pageInfo">0 / {{ album.image_count }}</span>
+    <input type="range" id="speedSlider" min="1" max="60" value="5" oninput="setSpeed(this.value)" title="自动播放间隔(秒)">
+    <span style="font-size:10px;color:var(--text-dim);min-width:24px;" id="speedLabel">5s</span>
+    <button id="autoBtn" onclick="toggleAuto()">▶ 播放</button>
+    <button onclick="toggleFullscreen()">⛶ 全屏</button>
 </div>
 
-<div class="gallery" id="gallery"></div>
-<div id="loadStatus">加载中...</div>
+<div class="viewer" id="viewer" onclick="toggleUI()">
+    <span class="placeholder">🖼</span>
+</div>
+
+<div class="nav-arrow nav-prev" onclick="event.stopPropagation();prev()">‹</div>
+<div class="nav-arrow nav-next" onclick="event.stopPropagation();next()">›</div>
+
+<div class="thumb-strip" id="thumbs"></div>
 
 <script>
 (function(){
-    var gallery = document.getElementById('gallery');
-    var status  = document.getElementById('loadStatus');
-    var info    = document.getElementById('pageInfo');
-    var titleBar = document.getElementById('titleBar');
+    var images = [{% for img in images %}'/album_img/{{ album.id }}/{{ loop.index0 }}'{% if not loop.last %},{% endif %}{% endfor %}];
+    var total = images.length;
+    var current = 0;
+    var autoTimer = null;
+    var autoSec = 5;
+    var fsMode = false;
 
-    // ── 扁平化图片池 ──
-    var pool = [];       // [{url, albumName, albumTotal}]
-    var cache = [];      // 已加载的 Image 对象
-    var displayed = 0;   // 已插入 DOM 的数量
-    var CACHE_WIN = 20;
+    var viewer = document.getElementById('viewer');
+    var thumbs = document.getElementById('thumbs');
+    var pageInfo = document.getElementById('pageInfo');
+    var autoBtn = document.getElementById('autoBtn');
 
-    // ── 图集标记 ──
-    var albumList = [{
-        aid: '{{ album.id }}', name: '{{ album.name }}', total: {{ album.image_count }},
-        urls: [{% for img in images %}'/album_img/{{ album.id }}/{{ loop.index0 }}'{% if not loop.last %},{% endif %}{% endfor %}]
-    }];
-    var albumIdx = 0;        // 当前取到第几个图集
-    var albumPos = 0;        // 当前图集已取到第几张
-    var lastFetchedAid = '{{ album.id }}';
-    var fetchExhausted = false;
-    var poolSegments = [0];  // 每个图集在 pool 中的起始索引
+    // 预加载
+    var loaded = {};
+    function preload(idx) {
+        if (loaded[idx] || idx < 0 || idx >= total) return;
+        var img = new Image();
+        img.src = images[idx];
+        loaded[idx] = img;
+    }
 
-    // ── 初始化：第一个图集入池 ──
-    albumList[0].urls.forEach(function(u) {
-        pool.push({url: u, albumName: albumList[0].name, albumTotal: albumList[0].total});
+    function show(idx) {
+        if (idx < 0) idx = total - 1;
+        if (idx >= total) idx = 0;
+        current = idx;
+        viewer.innerHTML = '';
+        if (loaded[idx] && loaded[idx].complete) {
+            viewer.appendChild(loaded[idx]);
+        } else {
+            var img = new Image();
+            img.src = images[idx];
+            loaded[idx] = img;
+            viewer.appendChild(img);
+        }
+        pageInfo.textContent = (idx + 1) + ' / ' + total;
+        // 更新缩略图高亮
+        var ts = thumbs.querySelectorAll('img');
+        ts.forEach(function(t, i) { t.classList.toggle('active', i === idx); });
+        // 预加载前后
+        preload(idx + 1); preload(idx + 2); preload(idx - 1);
+        // 滚动缩略图到当前
+        if (ts[idx]) ts[idx].scrollIntoView({inline:'center',block:'nearest',behavior:'smooth'});
+    }
+
+    // 缩略图条
+    images.forEach(function(url, i) {
+        var t = new Image();
+        t.src = url;
+        t.onclick = function(e) { e.stopPropagation(); show(i); };
+        if (i === 0) t.classList.add('active');
+        thumbs.appendChild(t);
     });
 
-    function fillCache() {
-        var need = CACHE_WIN - cache.length;
-        if (need <= 0) return;
+    // 初始加载
+    preload(0); preload(1); preload(2);
+    show(0);
 
-        // 从当前图集取
-        var cur = albumList[albumIdx];
-        while (need > 0 && albumPos < cur.urls.length) {
-            cache.push({url: cur.urls[albumPos], idx: poolSegments[albumIdx] + albumPos});
-            albumPos++; need--;
-        }
-
-        // 当前图集取完 → 切下一个
-        while (need > 0 && albumIdx + 1 < albumList.length) {
-            albumIdx++;
-            albumPos = 0;
-            poolSegments.push(pool.length);
-            cur = albumList[albumIdx];
-            cur.urls.forEach(function(u) {
-                pool.push({url: u, albumName: cur.name, albumTotal: cur.total});
-            });
-            while (need > 0 && albumPos < cur.urls.length) {
-                cache.push({url: cur.urls[albumPos], idx: poolSegments[albumIdx] + albumPos});
-                albumPos++; need--;
-            }
-        }
-
-        // 加载
-        cache.forEach(function(entry) {
-            if (entry.img) return;
-            var img = new Image();
-            entry.img = img;
-            img.onload = insertReady;
-            img.onerror = insertReady;
-            img.src = entry.url;
-        });
-    }
-
-    function insertReady() {
-        while (displayed < cache.length) {
-            var entry = cache[displayed];
-            if (!entry.img || !entry.img.complete) break;
-            if (entry.img.naturalWidth > 0) {
-                gallery.appendChild(entry.img);
-            }
-            displayed++;
-        }
-        updateStatus();
-        // 缓存快用完了 → 补货
-        if (cache.length - displayed <= 10) {
-            cache.splice(0, displayed);
-            displayed = 0;
-            fillCache();
-            // 预拉下一个图集
-            if (albumIdx + 1 >= albumList.length && !fetchExhausted) fetchNext();
-        }
-    }
-
-    function updateStatus() {
-        var loaded = 0;
-        for (var i = 0; i < cache.length; i++) {
-            if (cache[i].img && cache[i].img.complete) loaded++;
-        }
-        // 根据当前显示位置判断在哪个图集
-        var pos = poolSegments[0];
-        var seg = 0;
-        for (var s = poolSegments.length - 1; s >= 0; s--) {
-            if (displayed > 0 && cache[0] && cache[0].idx >= poolSegments[s]) {
-                seg = s; pos = poolSegments[s]; break;
-            }
-        }
-        var alb = albumList[Math.min(seg, albumList.length - 1)];
-        var curInAlbum = cache.length > 0 ? Math.max(0, cache[0].idx - pos + displayed) : 0;
-        status.textContent = alb.name + ' · ' + curInAlbum + ' / ' + alb.total + ' 张 · 缓存 ' + loaded;
-    }
-
-    // ── 拉下一个图集 ──
-    function fetchNext() {
-        if (fetchExhausted) return;
-        fetch('/api/next_album?after=' + lastFetchedAid + '{% if tag1 %}&tag1={{ tag1 }}{% endif %}')
-        .then(function(r) { return r.json(); })
-        .then(function(data) {
-            if (!data.aid) { fetchExhausted = true; return; }
-            lastFetchedAid = data.aid;
-            var alb = {
-                aid: data.aid, name: data.name, total: data.image_count,
-                urls: data.images.map(function(_, i) { return '/album_img/' + data.aid + '/' + i; })
-            };
-            albumList.push(alb);
-            fillCache();
-        });
-    }
-
-    // ── 标题追踪 ──
-    var _lastAlbum = '';
-    function updateTitleByScroll() {
-        var viewMid = window.scrollY + window.innerHeight / 2;
-        var imgs = gallery.querySelectorAll('img');
-        var best = 0;
-        for (var i = 0; i < imgs.length; i++) {
-            if (imgs[i].offsetTop <= viewMid) best = i;
-        }
-        if (best < pool.length) {
-            var name = pool[best].albumName;
-            var total = pool[best].albumTotal;
-            if (name !== _lastAlbum) {
-                _lastAlbum = name;
-                titleBar.textContent = name;
-                info.textContent = total + ' 张';
-                document.title = name + ' — MediaVault';
-            }
-        }
-    }
-
-    // ── 自动播放 ──
-    var autoPlaying = false, autoTimer = null;
-    window._sp = 20;
-    window.changeSpeed = function(val) {
-        window._sp = parseInt(val);
-        document.getElementById('speedLabel').textContent = val;
-    };
-    window.toggleAutoPlay = function() {
-        autoPlaying = !autoPlaying;
-        var btn = document.getElementById('autoPlayBtn');
-        if (autoPlaying) {
-            btn.textContent = '⏸ 停止';
-            btn.style.borderColor = 'var(--amber)';
-            btn.style.color = 'var(--amber)';
-            autoTimer = setInterval(function() {
-                window.scrollBy(0, window._sp);
-                updateTitleByScroll();
-                // 到底且数据全耗尽才停
-                var atBottom = window.innerHeight + window.scrollY >= document.body.scrollHeight - 5;
-                if (atBottom && fetchExhausted && displayed >= cache.length) {
-                    var allDone = true;
-                    for (var i = 0; i < cache.length; i++) {
-                        if (!cache[i].img || !cache[i].img.complete) { allDone = false; break; }
-                    }
-                    if (allDone) {
-                        clearInterval(autoTimer);
-                        autoPlaying = false;
-                        btn.textContent = '▶ 自动播放';
-                        btn.style.borderColor = 'var(--border)';
-                        btn.style.color = 'var(--text-dim)';
-                        status.textContent = '全部播放完毕';
-                    }
-                }
-            }, 33);
-        } else {
-            btn.textContent = '▶ 自动播放';
-            btn.style.borderColor = 'var(--border)';
-            btn.style.color = 'var(--text-dim)';
-            clearInterval(autoTimer);
-        }
-    };
-
-    // ── 滚动事件 ──
-    var ticking = false, _cleanDist = 0;
-    window.addEventListener('scroll', function() {
-        if (!ticking) {
-            requestAnimationFrame(function() {
-                updateTitleByScroll();
-                // 每滚 2000px 清一次上方远处图片
-                _cleanDist += Math.abs(window.scrollY - (_cleanDist || window.scrollY));
-                if (_cleanDist > 2000) {
-                    _cleanDist = 0;
-                    var imgs = gallery.querySelectorAll('img');
-                    var limit = window.scrollY - window.innerHeight * 3;
-                    for (var i = 0; i < imgs.length && imgs[i].offsetTop < limit; i++) {
-                        imgs[i].remove();
-                    }
-                }
-                ticking = false;
-            });
-            ticking = true;
-        }
-    }, {passive: true});
+    window.prev = function() { show(current - 1); resetAuto(); };
+    window.next = function() { show(current + 1); resetAuto(); };
 
     // 键盘
     document.addEventListener('keydown', function(e) {
-        if (e.key === '+' || e.key === '=') {
-            e.preventDefault();
-            var s = document.getElementById('speedSlider');
-            s.value = Math.min(100, parseInt(s.value) + 5);
-            changeSpeed(s.value);
-        }
-        if (e.key === '-') {
-            e.preventDefault();
-            var s = document.getElementById('speedSlider');
-            s.value = Math.max(1, parseInt(s.value) - 5);
-            changeSpeed(s.value);
-        }
+        if (e.key === 'ArrowLeft') { prev(); e.preventDefault(); }
+        else if (e.key === 'ArrowRight') { next(); e.preventDefault(); }
+        else if (e.key === ' ') { e.preventDefault(); toggleAuto(); }
+        else if (e.key === 'f' || e.key === 'F') { toggleFullscreen(); }
     });
 
-    // URL 带 auto=1 → 自动开始
-    if (window.location.search.indexOf('auto=1') >= 0) {
-        setTimeout(function() { toggleAutoPlay(); }, 1500);
-    }
+    // 自动播放
+    function resetAuto() { if (autoTimer) { clearInterval(autoTimer); startAuto(); } }
+    function startAuto() { autoTimer = setInterval(next, autoSec * 1000); }
+    window.toggleAuto = function() {
+        if (autoTimer) { clearInterval(autoTimer); autoTimer = null; autoBtn.textContent = '▶ 播放'; autoBtn.classList.remove('active'); }
+        else { startAuto(); autoBtn.textContent = '⏸ 暂停'; autoBtn.classList.add('active'); }
+    };
+    window.setSpeed = function(s) { autoSec = parseInt(s); document.getElementById('speedLabel').textContent = s + 's'; resetAuto(); };
 
-    // ── 沉浸模式 ──
-    var immersive = false, _immTimer;
-    window.toggleImmersive = function() {
-        immersive = !immersive;
-        document.body.classList.toggle('immersive', immersive);
-        if (immersive) {
-            document.body.classList.add('show-cursor');
-            bindImmersive();
+    // UI 切换
+    window.toggleUI = function() {
+        var t = document.getElementById('topbar');
+        var th = document.getElementById('thumbs');
+        t.classList.toggle('hidden'); th.classList.toggle('hidden');
+    };
+    window.toggleFullscreen = function() {
+        if (!document.fullscreenElement) {
+            document.documentElement.requestFullscreen();
+            document.body.classList.add('fs-mode');
         } else {
-            document.body.classList.remove('show-cursor');
-            document.querySelector('.topbar').classList.remove('show');
+            document.exitFullscreen();
+            document.body.classList.remove('fs-mode');
         }
     };
-    function bindImmersive() {
-        document.addEventListener('mousemove', onImmMouse);
-        document.addEventListener('touchstart', onImmMouse);
-        document.addEventListener('keydown', onImmKey);
-    }
-    function onImmMouse() {
-        if (!immersive) return;
-        var t = document.querySelector('.topbar');
-        t.classList.add('show');
-        document.body.classList.add('show-cursor');
-        clearTimeout(_immTimer);
-        _immTimer = setTimeout(function() {
-            t.classList.remove('show');
-            document.body.classList.remove('show-cursor');
-        }, 2000);
-    }
-    function onImmKey(e) {
-        if (e.key === 'Escape' && immersive) toggleImmersive();
-    }
-
-    // ── 离开页面时退出沉浸 ──
-    var _origBefore = window.onbeforeunload;
-    window.addEventListener('beforeunload', function() {
-        if (immersive) document.body.classList.remove('immersive');
+    document.addEventListener('fullscreenchange', function() {
+        document.body.classList.toggle('fs-mode', !!document.fullscreenElement);
     });
-
-    // 离开清理
-    window.addEventListener('beforeunload', function() {
-        clearInterval(autoTimer);
-        cache.forEach(function(e) { if (e.img) e.img.src = ''; });
-    });
-
-    // ── 启动 ──
-    fillCache();
-    fetchNext();
 })();
 </script>
 </body>

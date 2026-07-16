@@ -1,50 +1,92 @@
-"""标签树编辑器 — 在设置中使用，让用户自定义 4 级标签体系
+"""标签树编辑器 v2 — 支持新格式标签树（slug/color/icon/children）
 
-支持操作:
-  - 添加一级标签(喜好级)
-  - 添加二级标签(类型级)
-  - 添加三级标签(子类级)
-  - 删除标签(含子标签)
+功能:
+  - 增/删/重命名标签（任意深度）
+  - 上下移动调整同级顺序
+  - 颜色选择（12色预设调色板）
+  - slug 编辑（自动生成 + 手动修改）
+  - emoji 图标输入
+  - 路径预览
+  - 标签使用统计
+  - 展开/折叠全部
+  - 保存到 config.json
 
-标签树存储在 config.json 的 tag_tree 字段，格式:
-  {"喜欢": {"3D": {"漫画":true, "写真":true}, "2D":{}, "真人":{}}, ...}
-
-UI 布局:
-  ┌─ 标签树配置 ────────────────────────────────┐
-  │  [喜欢] [✕]                                   │
-  │    [3D] [✕]  → 漫画 写真 [+添加] [✕]          │
-  │    [2D] [✕]  → [+添加子标签] [✕]              │
-  │    [+添加]                                     │
-  │  [无感] [✕]                                    │
-  │  ...                                          │
-  │  [+添加一级标签]                                │
-  │  [保存] [状态]                                  │
-  └───────────────────────────────────────────────┘
+标签树格式:
+  {"喜欢": {"slug":"like","color":"#00b894","icon":"❤️","children":{
+    "3D": {"slug":"3d","color":"#60a5fa","icon":"🧊","children":{...}}
+  }}}
 """
 
 from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout,
                                 QPushButton, QLabel, QLineEdit,
-                                QScrollArea)
-from PySide6.QtCore import Signal
+                                QScrollArea, QFrame, QDialog,
+                                QGridLayout, QSizePolicy)
+from PySide6.QtCore import Signal, Qt
+from PySide6.QtGui import QFont
 from ui_qt.styles import C
-from components.tagger import add_tag, delete_tag
+from components.tagger import (add_tag, delete_tag, rename_tag, move_tag,
+                                update_tag_meta, children_nodes, tag_usage_stats,
+                                _auto_slug, is_leaf)
+
+# 预设调色板
+COLOR_PALETTE = [
+    "#e17055", "#d63031", "#fd79a8", "#e84393",
+    "#6c5ce7", "#0984e3", "#60a5fa", "#00b894",
+    "#55efc4", "#fdcb6e", "#e9a040", "#ff7675",
+    "#a29bfe", "#74b9ff", "#636e72", "#b2bec3",
+]
+
+
+class ColorPickerPopup(QDialog):
+    """简易颜色选择弹窗"""
+    color_selected = Signal(str)
+
+    def __init__(self, current_color: str, parent=None):
+        super().__init__(parent, Qt.Popup | Qt.FramelessWindowHint)
+        self.setFixedSize(220, 150)
+        self.setStyleSheet(f"background-color:#1a1f2e;border:1px solid {C['border']};border-radius:8px;")
+
+        layout = QGridLayout(self)
+        layout.setContentsMargins(8, 8, 8, 8)
+        layout.setSpacing(4)
+
+        for i, clr in enumerate(COLOR_PALETTE):
+            btn = QPushButton()
+            btn.setFixedSize(28, 28)
+            btn.setStyleSheet(f"""
+                QPushButton {{
+                    background-color: {clr};
+                    border: 2px solid {'white' if clr == current_color else 'transparent'};
+                    border-radius: 14px;
+                }}
+                QPushButton:hover {{ border: 2px solid #8899aa; }}
+            """)
+            btn.clicked.connect(lambda checked, c=clr: self._pick(c))
+            layout.addWidget(btn, i // 8, i % 8)
+
+    def _pick(self, color: str):
+        self.color_selected.emit(color)
+        self.accept()
 
 
 class TagTreeEditor(QWidget):
-    """可编辑的标签树控件"""
+    """可编辑的标签树控件 v2"""
 
     tree_saved = Signal()
 
     def __init__(self, parent=None):
         super().__init__(parent)
         self._tree: dict = {}
-        self._pending_adds: dict = {}  # (parent_path) -> QLineEdit
+        self._stats: dict = {}
+        self._expanded: set = set()  # 已展开的节点路径
+        self._editing_path: tuple | None = None  # 正在重命名的节点
 
         self._build_ui()
 
     def load_tree(self, tree: dict):
         """加载标签树并渲染"""
         self._tree = tree
+        self._load_stats()
         self._render()
 
     def get_tree(self) -> dict:
@@ -56,6 +98,26 @@ class TagTreeEditor(QWidget):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(4)
+
+        # 顶部工具栏
+        toolbar = QHBoxLayout()
+        self._expand_btn = QPushButton("⊕ 展开全部")
+        self._expand_btn.setStyleSheet(self._toolbar_btn_style())
+        self._expand_btn.clicked.connect(self._expand_all)
+        toolbar.addWidget(self._expand_btn)
+
+        self._collapse_btn = QPushButton("⊖ 折叠全部")
+        self._collapse_btn.setStyleSheet(self._toolbar_btn_style())
+        self._collapse_btn.clicked.connect(self._collapse_all)
+        toolbar.addWidget(self._collapse_btn)
+
+        toolbar.addStretch()
+
+        self._path_label = QLabel("路径预览")
+        self._path_label.setStyleSheet("color: #5a6a7e; font-size: 11px;")
+        toolbar.addWidget(self._path_label)
+
+        layout.addLayout(toolbar)
 
         # 滚动区域
         self._scroll = QScrollArea()
@@ -73,7 +135,7 @@ class TagTreeEditor(QWidget):
         self._content_layout = QVBoxLayout(self._content)
         self._content_layout.setContentsMargins(12, 12, 12, 12)
         self._content_layout.setSpacing(6)
-        self._content_layout.setAlignment(5)  # AlignTop
+        self._content_layout.setAlignment(Qt.AlignTop)
 
         self._scroll.setWidget(self._content)
         layout.addWidget(self._scroll, 1)
@@ -84,18 +146,20 @@ class TagTreeEditor(QWidget):
         self._clear_content()
 
         if not self._tree:
-            self._content_layout.addWidget(QLabel("暂无标签，请添加"))
+            empty = QLabel("暂无标签，请添加")
+            empty.setStyleSheet("color: #5a6a7e; font-size: 12px; padding: 12px;")
+            self._content_layout.addWidget(empty)
 
-        # 按层级渲染：lv1 → lv2 → lv3
-        for lv1 in list(self._tree.keys()):
-            lv1_block = self._build_lv1_block(lv1)
-            self._content_layout.addWidget(lv1_block)
+        # 渲染一级标签
+        for name, node in self._tree.items():
+            block = self._build_node_block(name, node, (), 0)
+            self._content_layout.addWidget(block)
 
         # 添加一级标签按钮
-        add_lv1_btn = QPushButton("＋ 添加一级标签")
-        add_lv1_btn.setStyleSheet(self._add_btn_style())
-        add_lv1_btn.clicked.connect(lambda: self._show_add_input(()))
-        self._content_layout.addWidget(add_lv1_btn)
+        add_root = QPushButton("＋ 添加一级标签")
+        add_root.setStyleSheet(self._add_btn_style())
+        add_root.clicked.connect(lambda: self._show_add_input(()))
+        self._content_layout.addWidget(add_root)
 
         self._content_layout.addStretch()
 
@@ -104,209 +168,325 @@ class TagTreeEditor(QWidget):
             item = self._content_layout.takeAt(0)
             if item.widget():
                 item.widget().deleteLater()
-        self._pending_adds.clear()
 
-    # ── 一级标签块 ────────────────────────────
+    # ── 节点块 ────────────────────────────────
 
-    def _build_lv1_block(self, lv1: str) -> QWidget:
-        """构建一级标签行: [标签名] [✕删除]"""
+    def _build_node_block(self, name: str, node: dict, parent_path: tuple,
+                          depth: int) -> QWidget:
+        """构建一个标签节点块（含元数据头部 + 子节点列表）。"""
+        path = parent_path + (name,)
+        slug = node.get("slug", "")
+        color = node.get("color", "")
+        icon = node.get("icon", "")
+        children = node.get("children", {})
+        is_expanded = path in self._expanded or depth < 1
+
         block = QWidget()
+        border_color = color if color else C['border']
         block.setStyleSheet(
             f"background-color: {C['card']}; border-radius: 6px; "
-            f"border-left: 3px solid {C['accent']};")
+            f"border-left: 3px solid {border_color}; "
+            f"margin-left: {depth * 12}px;")
         block_layout = QVBoxLayout(block)
-        block_layout.setContentsMargins(10, 6, 10, 6)
-        block_layout.setSpacing(4)
+        block_layout.setContentsMargins(8, 4, 8, 4)
+        block_layout.setSpacing(2)
 
-        # 一级标签头
+        # ── 头部行 ──
         header = QHBoxLayout()
+        header.setSpacing(4)
 
-        lv1_btn = QPushButton(lv1)
-        lv1_btn.setStyleSheet(self._tag_style(C['accent']))
-        header.addWidget(lv1_btn)
+        # 展开/折叠按钮
+        if children:
+            toggle = QPushButton("▾" if is_expanded else "▸")
+            toggle.setFixedSize(18, 18)
+            toggle.setStyleSheet(
+                "QPushButton { background: transparent; border: none; "
+                "color: #667788; font-size: 10px; }"
+                "QPushButton:hover { color: #cdd6e0; }")
+            toggle.clicked.connect(lambda: self._toggle_expand(path))
+            header.addWidget(toggle)
+        else:
+            spacer = QWidget()
+            spacer.setFixedWidth(18)
+            header.addWidget(spacer)
 
-        del_btn = QPushButton("✕")
-        del_btn.setFixedSize(22, 22)
-        del_btn.setToolTip(f"删除「{lv1}」及其所有子标签")
-        del_btn.setStyleSheet(self._del_btn_style())
-        del_btn.clicked.connect(lambda: self._delete_lv1(lv1))
-        header.addWidget(del_btn)
+        # 颜色圆点
+        color_dot = QPushButton()
+        color_dot.setFixedSize(12, 12)
+        dot_color = color or "#636e72"
+        color_dot.setStyleSheet(
+            f"QPushButton {{ background-color: {dot_color}; "
+            f"border-radius: 6px; border: none; }}")
+        color_dot.setToolTip("点击更换颜色")
+        color_dot.clicked.connect(lambda: self._pick_color(path, color, dot_color))
+        header.addWidget(color_dot)
+
+        # 图标
+        if icon:
+            icon_label = QLabel(icon)
+            icon_label.setFixedWidth(20)
+            icon_label.setStyleSheet("background:transparent; font-size:13px;")
+            header.addWidget(icon_label)
+
+        # 标签名（可双击重命名）
+        if self._editing_path == path:
+            name_edit = QLineEdit(name)
+            name_edit.setStyleSheet(f"""
+                QLineEdit {{
+                    background-color: #0a0f18; color: white;
+                    border: 1px solid {C['accent']}; border-radius: 4px;
+                    padding: 2px 6px; font-size: 13px; font-weight: 600;
+                }}
+            """)
+            name_edit.setFixedWidth(120)
+            name_edit.returnPressed.connect(
+                lambda edit=name_edit, p=path: self._do_rename(p, edit))
+            # 失焦时取消编辑
+            name_edit.focusOutEvent_original = name_edit.focusOutEvent
+            def _on_focus_out(event, p=path, edit=name_edit):
+                self._editing_path = None
+                self._render()
+            name_edit.focusOutEvent = _on_focus_out
+            header.addWidget(name_edit)
+        else:
+            usage = self._stats.get(name, {}).get("total", 0)
+            usage_text = f" ({usage})" if usage > 0 else ""
+            name_btn = QPushButton(f"{name}{usage_text}")
+            name_btn.setStyleSheet(self._name_btn_style(color, depth))
+            name_btn.setCursor(Qt.PointingHandCursor)
+            name_btn.clicked.connect(lambda: self._start_rename(path))
+            header.addWidget(name_btn)
+
+        # slug 显示
+        if depth > 0 and slug:
+            slug_label = QLabel(f"/{slug}")
+            slug_label.setStyleSheet(
+                "color: #5a6a7e; font-size: 10px; background:transparent;")
+            header.addWidget(slug_label)
 
         header.addStretch()
+
+        # 元数据编辑按钮（小图标）
+        edit_btn = QPushButton("✎")
+        edit_btn.setFixedSize(22, 22)
+        edit_btn.setToolTip("编辑元数据（slug/图标）")
+        edit_btn.setStyleSheet(self._icon_btn_style())
+        edit_btn.clicked.connect(lambda: self._edit_metadata(path))
+        header.addWidget(edit_btn)
+
+        # 上移
+        up_btn = QPushButton("▲")
+        up_btn.setFixedSize(22, 22)
+        up_btn.setToolTip("上移")
+        up_btn.setStyleSheet(self._icon_btn_style())
+        up_btn.clicked.connect(lambda: self._move_tag(path, -1))
+        header.addWidget(up_btn)
+
+        # 下移
+        down_btn = QPushButton("▼")
+        down_btn.setFixedSize(22, 22)
+        down_btn.setToolTip("下移")
+        down_btn.setStyleSheet(self._icon_btn_style())
+        down_btn.clicked.connect(lambda: self._move_tag(path, 1))
+        header.addWidget(down_btn)
+
+        # 删除
+        del_btn = QPushButton("✕")
+        del_btn.setFixedSize(22, 22)
+        del_btn.setToolTip(f"删除「{name}」及其子标签")
+        del_btn.setStyleSheet(
+            "QPushButton { background: transparent; border: none; "
+            "color: #5a6a7e; font-size: 12px; }"
+            "QPushButton:hover { color: #e94560; }")
+        del_btn.clicked.connect(lambda: self._delete_tag(path))
+        header.addWidget(del_btn)
+
         block_layout.addLayout(header)
 
-        # 二级标签
-        lv2_dict = self._tree.get(lv1, {})
-        lv2_layout = QVBoxLayout()
-        lv2_layout.setContentsMargins(24, 2, 0, 2)
-        lv2_layout.setSpacing(3)
+        # ── 子节点 ──
+        if children and is_expanded:
+            child_container = QWidget()
+            child_container.setStyleSheet("background-color: transparent;")
+            child_layout = QVBoxLayout(child_container)
+            child_layout.setContentsMargins(0, 2, 0, 2)
+            child_layout.setSpacing(3)
 
-        for lv2 in list(lv2_dict.keys()):
-            lv2_row = self._build_lv2_row(lv1, lv2)
-            lv2_layout.addWidget(lv2_row)
+            for child_name, child_node in children.items():
+                child_block = self._build_node_block(child_name, child_node, path, depth + 1)
+                child_layout.addWidget(child_block)
 
-        # 添加二级标签
-        add_lv2_btn = QPushButton("＋ 添加子类型")
-        add_lv2_btn.setStyleSheet(self._add_btn_style())
-        add_lv2_btn.clicked.connect(lambda: self._show_add_input((lv1,)))
-        lv2_layout.addWidget(add_lv2_btn)
+            # 添加子标签
+            add_child = QPushButton(f"＋ 添加子标签")
+            add_child.setStyleSheet(self._add_btn_style())
+            add_child.clicked.connect(lambda p=path: self._show_add_input(p))
+            child_layout.addWidget(add_child)
 
-        block_layout.addLayout(lv2_layout)
+            block_layout.addWidget(child_container)
+
         return block
 
-    # ── 二级标签行 ─────────────────────────────
+    # ── 操作 ──────────────────────────────────
 
-    def _build_lv2_row(self, lv1: str, lv2: str) -> QWidget:
-        """构建二级标签行: [标签名] → lv3标签1 lv3标签2 [+添加] [✕删除]"""
-        row = QWidget()
-        row.setStyleSheet("background-color: transparent;")
-        row_layout = QHBoxLayout(row)
-        row_layout.setContentsMargins(0, 2, 0, 2)
-        row_layout.setSpacing(6)
+    def _start_rename(self, path: tuple):
+        self._editing_path = path
+        self._render()
 
-        lv2_btn = QPushButton(lv2)
-        lv2_btn.setStyleSheet(self._tag_style("#00b894"))
-        row_layout.addWidget(lv2_btn)
+    def _do_rename(self, path: tuple, edit: QLineEdit):
+        new_name = edit.text().strip()
+        self._editing_path = None
+        if new_name and path[-1] != new_name:
+            rename_tag(self._tree, path, new_name)
+        self._render()
 
-        # 三级标签列表
-        lv3_dict = self._tree.get(lv1, {}).get(lv2, {})
-        for lv3 in list(lv3_dict.keys()):
-            lv3_chip = QLabel(lv3)
-            lv3_chip.setStyleSheet(
-                f"color: #e9a040; font-size: 11px; "
-                f"background-color: rgba(233,160,64,0.1); "
-                f"border-radius: 4px; padding: 2px 6px;")
-            row_layout.addWidget(lv3_chip)
+    def _delete_tag(self, path: tuple):
+        delete_tag(self._tree, path)
+        self._render()
 
-            lv3_del = QPushButton("✕")
-            lv3_del.setFixedSize(16, 16)
-            lv3_del.setToolTip(f"删除「{lv3}」")
-            lv3_del.setStyleSheet(
-                "QPushButton { background: transparent; border: none; "
-                "color: #5a6a7e; font-size: 9px; }"
-                "QPushButton:hover { color: #e94560; }")
-            lv3_del.clicked.connect(
-                lambda checked, l1=lv1, l2=lv2, l3=lv3: self._delete_lv3(l1, l2, l3))
-            row_layout.addWidget(lv3_del)
+    def _move_tag(self, path: tuple, direction: int):
+        move_tag(self._tree, path, direction)
+        self._render()
 
-        # 添加三级标签
-        add_lv3_btn = QPushButton("＋")
-        add_lv3_btn.setFixedSize(24, 24)
-        add_lv3_btn.setToolTip(f"在 {lv2} 下添加子分类")
-        add_lv3_btn.setStyleSheet(self._add_btn_style())
-        add_lv3_btn.clicked.connect(lambda: self._show_add_input((lv1, lv2)))
-        row_layout.addWidget(add_lv3_btn)
+    def _toggle_expand(self, path: tuple):
+        if path in self._expanded:
+            self._expanded.discard(path)
+        else:
+            self._expanded.add(path)
+        self._render()
 
-        row_layout.addStretch()
+    def _expand_all(self):
+        def _add_all(nodes: dict, path_prefix: tuple):
+            for name, node in nodes.items():
+                p = path_prefix + (name,)
+                if node.get("children"):
+                    self._expanded.add(p)
+                    _add_all(node["children"], p)
+        _add_all(self._tree, ())
+        self._render()
 
-        # 删除二级标签
-        del_lv2_btn = QPushButton("✕")
-        del_lv2_btn.setFixedSize(20, 20)
-        del_lv2_btn.setToolTip(f"删除「{lv2}」及其子标签")
-        del_lv2_btn.setStyleSheet(self._del_btn_style())
-        del_lv2_btn.clicked.connect(lambda: self._delete_lv2(lv1, lv2))
-        row_layout.addWidget(del_lv2_btn)
+    def _collapse_all(self):
+        self._expanded.clear()
+        self._render()
 
-        return row
+    def _pick_color(self, path: tuple, current_color: str, source_btn):
+        popup = ColorPickerPopup(current_color, source_btn)
+        popup.color_selected.connect(lambda c: self._apply_color(path, c))
+        # 定位弹窗在按钮下方
+        pos = source_btn.mapToGlobal(source_btn.rect().bottomLeft())
+        popup.move(pos)
+        popup.exec()
 
-    # ── 添加标签弹窗 ───────────────────────────
+    def _apply_color(self, path: tuple, color: str):
+        update_tag_meta(self._tree, path, color=color)
+        self._render()
 
-    def _show_add_input(self, parent_path: tuple):
-        """在指定路径下显示添加输入框"""
-        key = parent_path
-
-        # 如果已经有输入框在等待，先清理
-        if key in self._pending_adds:
-            self._pending_adds[key].deleteLater()
-            del self._pending_adds[key]
+    def _edit_metadata(self, path: tuple):
+        """弹出元数据编辑弹窗（slug + icon）。"""
+        node = self._get_node(path)
+        if not node:
             return
-
-        level_names = {0: "一级标签", 1: "二级标签", 2: "三级标签"}
-        level = len(parent_path)
-        hint = level_names.get(level, "标签")
-
-        row = QWidget()
-        row_layout = QHBoxLayout(row)
-        row_layout.setContentsMargins(0, 4, 0, 4)
-        row_layout.setSpacing(4)
-
-        inp = QLineEdit()
-        inp.setPlaceholderText(f"输入{ hint }名称后回车")
-        inp.setFixedWidth(160)
-        inp.setStyleSheet(f"""
-            QLineEdit {{
-                background-color: #0a0f18; color: white;
-                border: 1px solid {C['accent']}; border-radius: 4px;
-                padding: 4px 8px; font-size: 12px;
-            }}
+        dlg = QDialog(self)
+        dlg.setWindowTitle("编辑元数据")
+        dlg.setFixedSize(320, 180)
+        dlg.setStyleSheet(f"""
+            QDialog {{ background-color: #121826; border: 1px solid {C['border']}; border-radius: 10px; }}
+            QLabel {{ color: #8899aa; font-size: 12px; }}
+            QLineEdit {{ background-color: #0a0f18; color: white; border: 1px solid {C['border']}; border-radius: 4px; padding: 4px 8px; font-size: 13px; }}
         """)
-        inp.returnPressed.connect(lambda: self._do_add(parent_path, inp, row))
-        row_layout.addWidget(inp)
+
+        layout = QVBoxLayout(dlg)
+        layout.setContentsMargins(16, 16, 16, 16)
+        layout.setSpacing(8)
+
+        # Slug
+        layout.addWidget(QLabel("Slug（路径用，英文/拼音）："))
+        slug_inp = QLineEdit(node.get("slug", ""))
+        layout.addWidget(slug_inp)
+
+        # Icon
+        layout.addWidget(QLabel("图标（emoji）："))
+        icon_inp = QLineEdit(node.get("icon", ""))
+        icon_inp.setPlaceholderText("如 🤖")
+        layout.addWidget(icon_inp)
+
+        # 按钮
+        btn_layout = QHBoxLayout()
+        ok_btn = QPushButton("确定")
+        ok_btn.setStyleSheet(f"""
+            QPushButton {{ background-color: {C['accent']}; color: #000;
+            border: none; border-radius: 4px; padding: 6px 20px; font-weight: 600; }}
+            QPushButton:hover {{ background-color: #00d4a0; }}
+        """)
+        ok_btn.clicked.connect(dlg.accept)
+        btn_layout.addWidget(ok_btn)
 
         cancel_btn = QPushButton("取消")
         cancel_btn.setStyleSheet("""
-            QPushButton { background: transparent; color: #5a6a7e;
-            border: none; font-size: 11px; }
-            QPushButton:hover { color: #e94560; }
+            QPushButton { background: transparent; color: #8899aa; border: 1px solid #2a3a4a;
+            border-radius: 4px; padding: 6px 20px; }
+            QPushButton:hover { color: #cdd6e0; }
         """)
-        cancel_btn.clicked.connect(lambda: self._cancel_add(key, row))
-        row_layout.addWidget(cancel_btn)
-        row_layout.addStretch()
+        cancel_btn.clicked.connect(dlg.reject)
+        btn_layout.addWidget(cancel_btn)
+        layout.addLayout(btn_layout)
 
-        # 插入到合适位置
-        self._pending_adds[key] = inp
+        if dlg.exec() == QDialog.DialogCode.Accepted:
+            update_tag_meta(self._tree, path,
+                            slug=slug_inp.text().strip(),
+                            icon=icon_inp.text().strip())
+            self._render()
 
-        # 找到插入位置：一级加在末尾，二级加在对应lv1块内
-        if level == 0:
-            # 一级：插在最后一个 lv1 块和 "+添加一级标签" 按钮之前
-            idx = self._content_layout.count() - 2  # 减去 stretch 和 add_lv1 btn
-            if idx < 0:
-                idx = 0
-            self._content_layout.insertWidget(idx, row)
-        else:
-            self._content_layout.addWidget(row)  # 简化：加在末尾
-            self._render()  # 重新渲染让输入框出现在正确位置
+    def _show_add_input(self, parent_path: tuple):
+        """在指定路径下内联添加标签。"""
+        name, ok = _get_text_input(self, f"添加{'子' if parent_path else '一级'}标签", "标签名")
+        if ok and name.strip():
+            slug = _auto_slug(name.strip())
+            add_tag(self._tree, parent_path, name.strip(), slug=slug)
+            # 自动展开父路径
+            if parent_path:
+                self._expanded.add(parent_path)
+            self._render()
 
-        inp.setFocus()
+    # ── 辅助 ──────────────────────────────────
 
-    def _cancel_add(self, key: tuple, row: QWidget):
-        self._pending_adds.pop(key, None)
-        row.deleteLater()
+    def _get_node(self, path: tuple) -> dict | None:
+        node = self._tree
+        for name in path:
+            if name not in node:
+                return None
+            node = node[name]
+        return node
 
-    def _do_add(self, parent_path: tuple, inp: QLineEdit, row: QWidget):
-        name = inp.text().strip()
-        if not name:
-            return
-        add_tag(self._tree, parent_path, name)
-        self._pending_adds.pop(parent_path, None)
-        row.deleteLater()
-        self._render()
-
-    # ── 删除操作 ──────────────────────────────
-
-    def _delete_lv1(self, lv1: str):
-        delete_tag(self._tree, (lv1,))
-        self._render()
-
-    def _delete_lv2(self, lv1: str, lv2: str):
-        delete_tag(self._tree, (lv1, lv2))
-        self._render()
-
-    def _delete_lv3(self, lv1: str, lv2: str, lv3: str):
-        delete_tag(self._tree, (lv1, lv2, lv3))
-        self._render()
+    def _load_stats(self):
+        try:
+            self._stats = tag_usage_stats()
+        except Exception:
+            self._stats = {}
 
     # ── 样式 ──────────────────────────────────
 
-    def _tag_style(self, color: str) -> str:
+    def _toolbar_btn_style(self) -> str:
+        return """
+            QPushButton {
+                background-color: rgba(255,255,255,0.03);
+                color: #8899aa; font-size: 11px;
+                border: 1px solid #2a3a4a; border-radius: 4px;
+                padding: 4px 10px;
+            }
+            QPushButton:hover {
+                color: #cdd6e0; border-color: #4a5a6a;
+            }
+        """
+
+    def _name_btn_style(self, color: str, depth: int) -> str:
+        text_color = color if color else ("#cdd6e0" if depth == 0 else "#e9a040")
+        font_size = 13 if depth == 0 else 12
         return f"""
             QPushButton {{
-                background-color: rgba(0,0,0,0.2);
-                color: {color}; font-weight: 600; font-size: 13px;
-                border: none; border-radius: 4px;
-                padding: 4px 12px;
+                background-color: transparent;
+                color: {text_color}; font-weight: 600; font-size: {font_size}px;
+                border: none; padding: 2px 4px; text-align: left;
             }}
-            QPushButton:hover {{ background-color: rgba(255,255,255,0.05); }}
+            QPushButton:hover {{ background-color: rgba(255,255,255,0.05); border-radius: 4px; }}
         """
 
     def _add_btn_style(self) -> str:
@@ -318,14 +498,54 @@ class TagTreeEditor(QWidget):
                 padding: 2px 8px;
             }
             QPushButton:hover {
-                color: #00b894;
-                border-color: #00b894;
+                color: #00b894; border-color: #00b894;
             }
         """
 
-    def _del_btn_style(self) -> str:
+    def _icon_btn_style(self) -> str:
         return """
             QPushButton { background: transparent; border: none;
-            color: #5a6a7e; font-size: 12px; }
-            QPushButton:hover { color: #e94560; }
+            color: #5a6a7e; font-size: 10px; }
+            QPushButton:hover { color: #8899aa; }
         """
+
+
+def _get_text_input(parent: QWidget, title: str, label: str) -> tuple[str, bool]:
+    """简易文本输入弹窗。返回 (text, ok)"""
+    dlg = QDialog(parent)
+    dlg.setWindowTitle(title)
+    dlg.setFixedSize(280, 120)
+    dlg.setStyleSheet(f"""
+        QDialog {{ background-color: #121826; border: 1px solid {C['border']}; border-radius: 10px; }}
+        QLabel {{ color: #8899aa; font-size: 12px; }}
+        QLineEdit {{ background-color: #0a0f18; color: white; border: 1px solid {C['border']}; border-radius: 4px; padding: 6px 10px; font-size: 14px; }}
+    """)
+
+    layout = QVBoxLayout(dlg)
+    layout.setContentsMargins(16, 16, 16, 16)
+    layout.setSpacing(8)
+    layout.addWidget(QLabel(label))
+    inp = QLineEdit()
+    layout.addWidget(inp)
+
+    btn_layout = QHBoxLayout()
+    ok_btn = QPushButton("确定")
+    ok_btn.setStyleSheet(f"""
+        QPushButton {{ background-color: {C['accent']}; color: #000;
+        border: none; border-radius: 4px; padding: 6px 16px; font-weight: 600; }}
+    """)
+    ok_btn.clicked.connect(dlg.accept)
+    btn_layout.addWidget(ok_btn)
+
+    cancel_btn = QPushButton("取消")
+    cancel_btn.setStyleSheet("""
+        QPushButton { background: transparent; color: #8899aa; border: 1px solid #2a3a4a; border-radius: 4px; padding: 6px 16px; }
+    """)
+    cancel_btn.clicked.connect(dlg.reject)
+    btn_layout.addWidget(cancel_btn)
+    layout.addLayout(btn_layout)
+
+    inp.setFocus()
+    if dlg.exec() == QDialog.DialogCode.Accepted:
+        return inp.text(), True
+    return "", False

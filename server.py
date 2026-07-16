@@ -53,10 +53,12 @@ import uvicorn
 BASE = os.path.dirname(__file__)
 sys.path.insert(0, BASE)
 
-from components.database.video import _connect, get_one, retag_one, update_one, stats as db_stats
+from components.database.video import _connect, get_one, find
 from components.database.image import _connect as _img_connect, find_albums
 from components import library
-from components.tagger import load_tree as _load_tag_tree
+from components.tagger import (tag_list, tag_search, tag_get,
+                                set_tags_for_video, get_tags_for_video,
+                                set_tags_for_album, get_tags_for_album)
 import sqlite3 as _sqlite3
 
 # ── 收藏数据库（跨库通用，按 hash 记录）──
@@ -349,25 +351,22 @@ def _db_connect():
 
 
 def _get_media(vid: str) -> Optional[dict]:
-    """根据 ID 查询单条媒体记录。
+    """根据 ID 查询单条媒体记录（标签已附加为 tags 列表）。
 
     Args:
-        vid: 媒体记录 ID（字符串形式的整数）。
+        vid: 媒体记录 ID。
 
     Returns:
-        媒体记录字典，或 None（未找到）。
+        媒体记录字典（含 tags 列表），或 None。
     """
-    conn = _db_connect()
-    row = conn.execute("SELECT * FROM videos WHERE id=?", (vid,)).fetchone()
-    conn.close()
-    return dict(row) if row else None
+    return get_one(vid)
 
 
 def _enrich_media(r: dict, fav_hashes: set = None) -> dict:
     """给数据库原始行补充前端展示所需的派生字段。
 
     补充字段:
-      - tags_list: 标签列表（已解析的 JSON）
+      - tags_list: 标签列表（扁平多对多，从 get_one 或 tagger 获取）
       - tags_str:  标签字符串（斜杠分隔的纯文本）
       - filename:  文件名（不含路径）
       - file_exists: 文件是否仍然存在于磁盘
@@ -379,13 +378,23 @@ def _enrich_media(r: dict, fav_hashes: set = None) -> dict:
       - is_image:  是否为图片文件
 
     Args:
-        r: 数据库查询返回的原始字典（包含 row_factory 字段）。
+        r: 数据库查询返回的原始字典（get_one 已附带 tags 列表）。
         fav_hashes: 可选，预加载的收藏 hash 集合，避免逐条查库。
 
     Returns:
         扩充后的字典（修改原字典并返回，但调用方不应依赖此行为）。
     """
-    tags = json.loads(r.get("tags", "[]")) if r.get("tags") else []
+    # 处理标签——get_one 已附带 tags 列表，否则按 md5 查询
+    tags = r.get("tags")
+    if tags is None or isinstance(tags, str):
+        if r.get("md5"):
+            try:
+                tag_dicts = get_tags_for_video(r["md5"])
+                tags = [t["name"] for t in tag_dicts]
+            except Exception:
+                tags = []
+        else:
+            tags = []
     r["tags_list"] = tags
     r["tags_str"] = "/".join(tags) if tags else "未分类"
     r["filename"] = os.path.basename(r["path"])
@@ -423,49 +432,52 @@ def _enrich_media(r: dict, fav_hashes: set = None) -> dict:
 # tag 排序使用 CASE 表达式自定义优先级：喜欢→无感→不喜欢→未分类
 
 _SORT_OPTIONS = {
-    "tag": (
-        "CASE tag1 WHEN '喜欢' THEN 0 WHEN '无感' THEN 1 "
-        "WHEN '不喜欢' THEN 2 ELSE 3 END, tag2, tag3, tag4, id DESC"
-    ),
-    "newest":  "id DESC",
-    "name":    "path ASC",
-    "duration":"duration_min ASC",
-    "size":    "file_size DESC",
+    "newest":  "videos.id DESC",
+    "name":    "videos.path ASC",
+    "duration":"videos.duration_min ASC",
+    "size":    "videos.file_size DESC",
 }
 
 
 def _get_tag_info() -> dict:
-    """加载标签树 + 各分类计数，一次调用返回模板所需全部标签数据。"""
-    tag_tree = _load_tag_tree()
-    all_tag1 = list(tag_tree.keys())
-    t2_set, t3_set = set(), set()
-    for types in tag_tree.values():
-        for t, methods in types.items():
-            t2_set.add(t)
-            for m in methods:
-                t3_set.add(m)
-    all_tag2 = sorted(t2_set)
-    all_tag3 = sorted(t3_set)
-
-    count_like = count_neutral = count_dislike = count_all = 0
+    """返回模板所需全部标签数据 + 随机推荐。"""
+    import random
+    all_tags = tag_list()
+    tag_map = {t["name"]: t for t in all_tags}
+    count_all = 0
     try:
         conn = _db_connect()
-        cr = conn.execute("SELECT tag1, COUNT(*) FROM videos GROUP BY tag1").fetchall()
+        count_all = conn.execute("SELECT COUNT(*) FROM videos").fetchone()[0]
         conn.close()
-        for row in cr:
-            if row[0] == "喜欢": count_like = row[1]
-            elif row[0] == "无感": count_neutral = row[1]
-            elif row[0] == "不喜欢": count_dislike = row[1]
-            count_all += row[1]
     except Exception:
         pass
 
+    # 随机推荐: 3个有内容的标签, 各8条视频
+    recs = []
+    used = [t for t in all_tags if t.get("count", 0) > 0 and t["name"] not in ("无感","不喜欢","垃圾")]
+    random.shuffle(used)
+    for t in used[:8]:  # 多取几个，避免空的
+        if len(recs) >= 3: break
+        try:
+            conn = _db_connect()
+            rows = conn.execute("""
+                SELECT v.* FROM videos v
+                JOIN video_tag vt ON v.md5 = vt.video_md5
+                JOIN tag tg ON vt.tag_id = tg.id
+                WHERE tg.name = ? ORDER BY RANDOM() LIMIT 8
+            """, (t["name"],)).fetchall()
+            conn.close()
+            if not rows: continue
+            favs = _all_favs()
+            recs.append({"tag": t, "videos": [_enrich_media(dict(r), favs) for r in rows]})
+        except Exception:
+            pass
+
     return {
-        "tag_tree": tag_tree,
-        "all_tag1": all_tag1, "all_tag2": all_tag2,
-        "all_tag3": all_tag3, "all_tag4": ["短", "长"],
-        "count_all": count_all, "count_like": count_like,
-        "count_neutral": count_neutral, "count_dislike": count_dislike,
+        "all_tags": all_tags,
+        "tag_map": tag_map,
+        "count_all": count_all,
+        "recs": recs,
     }
 
 
@@ -514,55 +526,46 @@ async def home_page(request: Request):
 # 页面路由：图集列表
 # ═══════════════════════════════════════════════════════════════
 
-@app.get("/albums", response_class=HTMLResponse)
+@app.get("/image", response_class=HTMLResponse)
 async def albums_page(
     request: Request,
     page: int = Query(1, ge=1),
     search: str = Query(""),
-    tag1: str = Query(""),
-    tag2: str = Query(""),
-    tag3: str = Query(""),
-    tag4: str = Query(""),
+    tags: str = Query(""),
     sort: str = Query("newest"),
 ):
     """图集列表——分页浏览 albums 表。"""
     if not _check_auth(request):
         return RedirectResponse("/login", status_code=302)
 
-    tag_tree = _load_tag_tree()
-    albums, total = find_albums(page, PAGE_SIZE, search, tag1, tag2, tag3, tag4, sort)
+    tag_names = [t.strip() for t in tags.split(",") if t.strip()] or None
+    albums, total = find_albums(page, PAGE_SIZE, search, tag_names, sort)
     total_pages = max(1, (total + PAGE_SIZE - 1) // PAGE_SIZE)
 
-    # enrich
+    # enrich + 标签
+    from components.tagger import get_tags_for_album
     for a in albums:
         a["has_cover"] = bool(a.get("cover") and os.path.exists(a["cover"]))
         try:
             a["size_mb"] = f"{a['file_size']/1024/1024:.1f}MB" if a.get("file_size") else "?"
         except Exception:
             a["size_mb"] = "?"
+        # 附加标签
+        try:
+            a["tags_list"] = [t["name"] for t in get_tags_for_album(a.get("fingerprint", ""))]
+        except Exception:
+            a["tags_list"] = []
+        a["filename"] = a.get("name", "")
+        a["thumb_url"] = f"/album_thumb/{a['id']}" if a.get("cover") and os.path.exists(a["cover"]) else ""
 
-    # tag counts
-    count_all = total
-    count_like = count_neutral = count_dislike = 0
-    try:
-        ic = _img_connect()
-        for row in ic.execute("SELECT tag1, COUNT(*) FROM albums GROUP BY tag1").fetchall():
-            if row[0] == "喜欢": count_like = row[1]
-            elif row[0] == "无感": count_neutral = row[1]
-            elif row[0] == "不喜欢": count_dislike = row[1]
-        ic.close()
-    except Exception:
-        pass
+    tag_info = _get_tag_info()
 
     return templates.TemplateResponse(request, "albums.html", {
         "request": request,
         "albums": albums, "total": total,
         "page": page, "total_pages": total_pages,
-        "search": search, "tag1": tag1, "tag2": tag2, "tag3": tag3, "tag4": tag4,
-        "sort": sort,
-        "tag_tree": tag_tree,
-        "count_all": count_all, "count_like": count_like,
-        "count_neutral": count_neutral, "count_dislike": count_dislike,
+        "search": search, "tags": tags, "sort": sort,
+        **tag_info,
         "has_login": bool(_server_password),
         **_theme_vars,
     })
@@ -577,84 +580,78 @@ async def index(
     request: Request,
     page: int = Query(1, ge=1),
     search: str = Query(""),
-    tag1: str = Query(""),
-    tag2: str = Query(""),
-    tag3: str = Query(""),
-    tag4: str = Query(""),
+    tags: str = Query(""),
     media_type: str = Query(""),
-    sort: str = Query("tag"),
+    sort: str = Query("newest"),
     mode: str = Query("search"),
-    fav: str = Query(""),  # "search"=文件名搜索 / "tag"=标签筛选
+    fav: str = Query(""),
+    dur_min: str = Query(""),
+    dur_max: str = Query(""),
 ):
-    """媒体库首页——媒体卡片网格列表。
-
-    支持以下筛选/排序组合:
-      - mode: "search"=文件名搜索模式 / "tag"=标签筛选模式（仿 V2 设计）
-      - search: 按路径关键词模糊搜索
-      - tag1/tag2/tag3/tag4: 四级标签精确筛选
-      - media_type: video 或 image，按扩展名过滤
-      - sort: 排序方式
-
-    参数传递到 _render_index 后统一构建 SQL 查询。
-    认证失败时自动跳转 /login。
-    """
+    """媒体库首页——媒体卡片网格列表。"""
     if not _check_auth(request):
         return RedirectResponse("/login", status_code=302)
 
     try:
-        return _render_index(request, page, search, tag1, tag2, tag3, tag4, media_type, sort, mode, fav)
+        return _render_index(request, page, search, tags, media_type, sort, mode, fav, dur_min, dur_max)
     except Exception:
         log.error(f"index page error: {traceback.format_exc()}")
         raise
 
 
-def _render_index(request, page, search, tag1, tag2, tag3, tag4, media_type, sort, mode, fav):
-    """构建首页数据并渲染模板。
-
-    核心流程:
-      1. 动态拼接 SQL WHERE 子句
-      2. 先 COUNT(*) 获取总数计算分页
-      3. 再 SELECT + ORDER BY + LIMIT/OFFSET 获取当前页数据
-      4. _enrich_media 补充展示字段
-      5. 读取标签树配置供前端筛选下拉框使用
-
-    Args:
-        request: FastAPI 请求对象。
-        page: 当前页码（从 1 开始）。
-        search: 搜索关键词。
-        tag1/tag2/tag3: 标签筛选值（空字符串或"全部"时不筛选）。
-        media_type: 媒体类型筛选（"" / "video" / "image"）。
-        sort: 排序键名。
-
-    Returns:
-        TemplateResponse: 渲染后的 index.html。
-    """
+def _render_index(request, page, search, tags, media_type, sort, mode, fav,
+                  dur_min="", dur_max=""):
+    """构建首页数据并渲染模板。"""
     conn = _db_connect()
     sql = "SELECT * FROM videos WHERE 1=1"
+    count_sql = "SELECT COUNT(*) FROM videos WHERE 1=1"
     params = []
+    count_params = []
 
-    # 标签筛选——仅当筛选值非空且非"全部"时加入 AND 条件
-    for col, val in [("tag1", tag1), ("tag2", tag2), ("tag3", tag3), ("tag4", tag4)]:
-        if val and val != "全部":
-            sql += f" AND {col}=?"
-            params.append(val)
+    # 时长筛选
+    if dur_min:
+        sql += " AND duration_min >= ?"; params.append(float(dur_min))
+        count_sql += " AND duration_min >= ?"; count_params.append(float(dur_min))
+    if dur_max:
+        sql += " AND duration_min <= ?"; params.append(float(dur_max))
+        count_sql += " AND duration_min <= ?"; count_params.append(float(dur_max))
 
-    # 搜索筛选——使用 LIKE 模糊匹配文件路径
+    # 标签筛选 — 多标签 AND 逻辑
+    tag_list = [t.strip() for t in tags.split(",") if t.strip()]
+    if tag_list:
+        join_clause = (" JOIN video_tag vt ON videos.md5 = vt.video_md5"
+                       " JOIN tag t ON vt.tag_id = t.id")
+        sql = f"SELECT videos.* FROM videos{join_clause} WHERE 1=1"
+        count_sql = f"SELECT COUNT(DISTINCT videos.md5) FROM videos{join_clause} WHERE 1=1"
+        placeholders = ",".join("?" for _ in tag_list)
+        sql += f" AND t.name IN ({placeholders})"
+        count_sql += f" AND t.name IN ({placeholders})"
+        params.extend(tag_list)
+        count_params.extend(tag_list)
+        sql += f" GROUP BY videos.md5 HAVING COUNT(DISTINCT t.name) = ?"
+        count_sql = (f"SELECT COUNT(*) FROM ({count_sql}"
+                     f" GROUP BY videos.md5 HAVING COUNT(DISTINCT t.name) = ?)")
+        params.append(len(tag_list))
+        count_params.append(len(tag_list))
+
+    # 搜索筛选
     if search:
-        sql += " AND path LIKE ?"
+        sql += " AND videos.path LIKE ?"
+        count_sql += " AND videos.path LIKE ?"
         params.append(f"%{search}%")
+        count_params.append(f"%{search}%")
 
     # 媒体类型筛选——按扩展名列表批量 LIKE
     if media_type == "video":
-        ext_conds = " OR ".join(["path LIKE ?"] * len(VIDEO_MIME))
+        ext_conds = " OR ".join(["videos.path LIKE ?"] * len(VIDEO_MIME))
         sql += f" AND ({ext_conds})"
         params.extend([f"%{e}" for e in VIDEO_MIME])
     elif media_type == "image":
-        ext_conds = " OR ".join(["path LIKE ?"] * len(IMAGE_MIME))
+        ext_conds = " OR ".join(["videos.path LIKE ?"] * len(IMAGE_MIME))
         sql += f" AND ({ext_conds})"
         params.extend([f"%{e}" for e in IMAGE_MIME])
 
-    order_clause = _SORT_OPTIONS.get(sort, _SORT_OPTIONS["tag"])
+    order_clause = _SORT_OPTIONS.get(sort, _SORT_OPTIONS["newest"])
 
     # 预加载收藏 hash 集合——一次查库，同时用于筛选和展示，避免逐条 _is_fav() 的 N+1 问题
     fav_hashes = _all_favs()
@@ -663,19 +660,26 @@ def _render_index(request, page, search, tag1, tag2, tag3, tag4, media_type, sor
     if fav == "1":
         if not fav_hashes:
             conn.close()
-            media_list, total, total_pages = [], 0, 1
+            tag_info = _get_tag_info()
+            return templates.TemplateResponse(request, "index.html", {
+                "request": request, "media_list": [], "total": 0,
+                "page": 1, "total_pages": 1, "search": search, "tags": tags,
+                "dur_min": "", "dur_max": "",
+                "media_type": media_type, "sort": sort, "mode": mode, "fav": fav,
+                **tag_info, "lib_path": library.current()["path"],
+                "has_login": bool(_server_password), **_theme_vars,
+            })
         else:
-            # SQLite 默认参数上限 999，超限时用临时表 JOIN
             _SQLITE_MAX_VARS = 900
             if len(fav_hashes) <= _SQLITE_MAX_VARS:
                 placeholders = ",".join(["?"] * len(fav_hashes))
-                sql += f" AND hash IN ({placeholders})"
+                sql += f" AND videos.md5 IN ({placeholders})"
                 params.extend(fav_hashes)
             else:
                 conn.execute("CREATE TEMP TABLE IF NOT EXISTS _fav_hashes (h TEXT PRIMARY KEY)")
                 conn.execute("DELETE FROM _fav_hashes")
                 conn.executemany("INSERT INTO _fav_hashes VALUES (?)", [(h,) for h in fav_hashes])
-                sql += " AND hash IN (SELECT h FROM _fav_hashes)"
+                sql += " AND videos.md5 IN (SELECT h FROM _fav_hashes)"
 
     # 分页查询：先 COUNT 求总数，再分页查询
     if fav != "1" or fav_hashes:
@@ -704,7 +708,8 @@ def _render_index(request, page, search, tag1, tag2, tag3, tag4, media_type, sor
         "page": page,
         "total_pages": total_pages,
         "search": search,
-        "tag1": tag1, "tag2": tag2, "tag3": tag3, "tag4": tag4,
+        "tags": tags,
+        "dur_min": dur_min, "dur_max": dur_max,
         "media_type": media_type, "sort": sort, "mode": mode, "fav": fav,
         **tag_info,
         "lib_path": library.current()["path"],
@@ -721,11 +726,8 @@ def _render_index(request, page, search, tag1, tag2, tag3, tag4, media_type, sor
 async def video_page(
     request: Request,
     vid: str,
-    sort: str = Query("tag"),
-    tag1: str = Query(""),
-    tag2: str = Query(""),
-    tag3: str = Query(""),
-    tag4: str = Query(""),
+    sort: str = Query("newest"),
+    tags: str = Query(""),
     search: str = Query(""),
 ):
     """视频详情页——播放器 + 元数据 + 自动连播。
@@ -735,7 +737,7 @@ async def video_page(
 
     Args:
         vid: 视频记录 ID。
-        sort/tag1/tag2/tag3/search: 当前列表的筛选排序条件，
+        sort/tags/search: 当前列表的筛选排序条件，
             用于定位当前视频在整个列表中的位置和计算下一个视频。
     """
     if not _check_auth(request):
@@ -751,18 +753,24 @@ async def video_page(
     prev_vid = ""
     next_vid = ""
     pos_info = None
-    order_clause = _SORT_OPTIONS.get(sort, _SORT_OPTIONS["tag"])
     conn = _db_connect()
-    sql = "SELECT id, path FROM videos WHERE 1=1"
     params = []
-    for col, val in [("tag1", tag1), ("tag2", tag2), ("tag3", tag3), ("tag4", tag4)]:
-        if val and val != "全部":
-            sql += f" AND {col}=?"
-            params.append(val)
+    tag_names = [t.strip() for t in tags.split(",") if t.strip()]
+    if tag_names:
+        ph = ",".join("?" * len(tag_names))
+        sql = ("SELECT videos.id, videos.path FROM videos"
+               " JOIN video_tag vt ON videos.md5 = vt.video_md5"
+               " JOIN tag t ON vt.tag_id = t.id"
+               f" WHERE t.name IN ({ph})"
+               f" GROUP BY videos.md5 HAVING COUNT(DISTINCT t.name) = ?")
+        params.extend(tag_names + [len(tag_names)])
+    else:
+        sql = "SELECT videos.id, videos.path FROM videos WHERE 1=1"
     if search:
-        sql += " AND path LIKE ?"
+        sql += " AND videos.path LIKE ?"
         params.append(f"%{search}%")
 
+    order_clause = _SORT_OPTIONS.get(sort, _SORT_OPTIONS["newest"])
     all_rows = conn.execute(f"{sql} ORDER BY {order_clause}", params).fetchall()
     conn.close()
     all_ids = [r[0] for r in all_rows]
@@ -796,32 +804,36 @@ async def video_page(
         except Exception:
             pass
 
-    # ── 分类推荐：按 tag1 三个大类各取 8 条 ──
+    # ── 基于当前视频标签的推荐（3个标签，每标签8条）──
+    import random as _random
+    video_tags = r.get("tags_list", [])
     cat_recs = {}
-    for cat in ["喜欢", "无感", "不喜欢"]:
+
+    # 当前视频标签随机选3个，不足则补热门标签
+    _random.shuffle(video_tags)
+    rec_tags = video_tags[:3]
+    if len(rec_tags) < 3:
+        from components.tagger import tag_list as _tl
+        all_t = [t for t in _tl() if t.get("count", 0) > 0 and t["name"] not in rec_tags]
+        _random.shuffle(all_t)
+        rec_tags += [t["name"] for t in all_t[:3 - len(rec_tags)]]
+
+    for tag_name in rec_tags:
         try:
             conn2 = _db_connect()
             rows2 = conn2.execute(
-                "SELECT * FROM videos WHERE tag1=? AND id != ? ORDER BY RANDOM() LIMIT 8",
-                (cat, vid)
+                "SELECT v.* FROM videos v"
+                " JOIN video_tag vt ON v.md5 = vt.video_md5"
+                " JOIN tag t ON vt.tag_id = t.id"
+                " WHERE t.name = ? AND v.id != ?"
+                " ORDER BY RANDOM() LIMIT 8",
+                (tag_name, vid)
             ).fetchall()
             conn2.close()
-            cat_recs[cat] = [_enrich_media(dict(r2)) for r2 in rows2]
+            if rows2:
+                cat_recs[tag_name] = [_enrich_media(dict(r2)) for r2 in rows2]
         except Exception:
-            cat_recs[cat] = []
-
-    # ── 随机推荐：跨分类各取 4 条 ──
-    recs = []
-    try:
-        conn3 = _db_connect()
-        rows3 = conn3.execute(
-            "SELECT * FROM videos WHERE id != ? ORDER BY RANDOM() LIMIT 12",
-            (vid,)
-        ).fetchall()
-        conn3.close()
-        recs = [_enrich_media(dict(r3)) for r3 in rows3]
-    except Exception:
-        pass
+            pass
 
     return templates.TemplateResponse(request, "detail.html", {
         "request": request,
@@ -831,19 +843,17 @@ async def video_page(
         "pos_info": pos_info,
         "playlist": playlist,
         "cat_recs": cat_recs,
-        "recs": recs,
         "sort": sort,
-        "tag1": tag1,
-        "tag2": tag2,
-        "tag3": tag3,
+        "tags": tags,
         "search": search,
+        **_get_tag_info(),
         **_theme_vars,
     })
 
 
-@app.get("/image/{vid}", response_class=HTMLResponse)
+@app.get("/image_file/{vid}", response_class=HTMLResponse)
 async def image_page(request: Request, vid: str):
-    """图片详情页——直接显示大图。
+    """单张图片详情页——直接显示大图。
 
     使用 image_detail.html 模板，全屏展示图片。
     如果文件已从磁盘删除，回退到 detail.html 模板。
@@ -861,10 +871,10 @@ async def image_page(request: Request, vid: str):
     r = _enrich_media(r)
     if not r["file_exists"]:
         return templates.TemplateResponse(request, "detail.html", {
-            "request": request, "media": r, **_theme_vars,
+            "request": request, "media": r, **_get_tag_info(), **_theme_vars,
         })
     return templates.TemplateResponse(request, "image_detail.html", {
-        "request": request, "media": r, **_theme_vars,
+        "request": request, "media": r, **_get_tag_info(), **_theme_vars,
     })
 
 
@@ -1011,8 +1021,8 @@ async def thumb(vid: str):
     return Response(content=svg, media_type="image/svg+xml")
 
 
-@app.get("/albums/{aid}", response_class=HTMLResponse)
-async def album_detail(request: Request, aid: str, tag1: str = Query("")):
+@app.get("/image/{aid}", response_class=HTMLResponse)
+async def album_detail(request: Request, aid: str, tags: str = Query("")):
     """图集详情页——纵向展示图集内所有图片。"""
     if not _check_auth(request):
         return RedirectResponse("/login", status_code=302)
@@ -1030,6 +1040,12 @@ async def album_detail(request: Request, aid: str, tag1: str = Query("")):
             return templates.TemplateResponse(request, "404.html",
                 {"request": request, **_theme_vars}, status_code=404)
         album = dict(r)
+        # 附加标签
+        try:
+            from components.tagger import get_tags_for_album
+            album["tags_list"] = [t["name"] for t in get_tags_for_album(album.get("fingerprint", ""))]
+        except Exception:
+            album["tags_list"] = []
         # 扫描目录下图片
         import glob as _glob
         img_exts = ("*.jpg", "*.jpeg", "*.png", "*.webp", "*.bmp", "*.gif")
@@ -1038,7 +1054,7 @@ async def album_detail(request: Request, aid: str, tag1: str = Query("")):
             images.extend(sorted(_glob.glob(os.path.join(album["path"], ext))))
         return templates.TemplateResponse(request, "album_detail.html", {
             "request": request, "album": album, "images": images,
-            "tag1": tag1, "next_aid": next_aid, **_theme_vars,
+            "tags": tags, "next_aid": next_aid, **_get_tag_info(), **_theme_vars,
         })
     except Exception:
         log.error(f"album_detail: {traceback.format_exc()}")
@@ -1046,15 +1062,23 @@ async def album_detail(request: Request, aid: str, tag1: str = Query("")):
 
 
 @app.get("/api/next_album")
-async def api_next_album(after: str = Query(""), tag1: str = Query("")):
+async def api_next_album(after: str = Query(""), tags: str = Query("")):
     """返回下一个图集的基本信息 + 图片列表（供无限滚动预加载）。"""
     try:
         ic = _img_connect()
         sql = "SELECT * FROM albums WHERE id > ?"
         params = [after]
-        if tag1:
-            sql += " AND tag1=?"
-            params.append(tag1)
+        tag_names = [t.strip() for t in tags.split(",") if t.strip()]
+        if tag_names:
+            ph = ",".join("?" * len(tag_names))
+            sql += (" AND fingerprint IN ("
+                    " SELECT at2.album_fingerprint FROM album_tag at2"
+                    " JOIN tag t ON at2.tag_id = t.id"
+                    f" WHERE t.name IN ({ph})"
+                    " GROUP BY at2.album_fingerprint"
+                    f" HAVING COUNT(DISTINCT t.name) = ?"
+                    ")")
+            params.extend(tag_names + [len(tag_names)])
         r = ic.execute(sql + " ORDER BY id LIMIT 1", params).fetchone()
         ic.close()
         if not r:
@@ -1156,9 +1180,8 @@ async def api_list(
     page: int = Query(1, ge=1),
     limit: int = Query(50, le=200),
     search: str = Query(""),
-    tag1: str = Query(""),
-    tag2: str = Query(""),
-    tag3: str = Query(""),
+    tags: str = Query(""),
+    sort: str = Query("newest"),
 ):
     """JSON API — 媒体列表（支持分页和筛选）。
 
@@ -1176,40 +1199,22 @@ async def api_list(
         page: 页码（从 1 开始）。
         limit: 每页条数（最大 200）。
         search: 路径模糊搜索关键词。
-        tag1/tag2/tag3: 标签筛选。
+        tags: 逗号分隔的标签名列表（AND 逻辑）。
+        sort: 排序方式。
     """
-    conn = _db_connect()
-    sql = "SELECT * FROM videos WHERE 1=1"
-    params = []
-    for col, val in [("tag1", tag1), ("tag2", tag2), ("tag3", tag3)]:
-        if val:
-            sql += f" AND {col}=?"
-            params.append(val)
-    if search:
-        sql += " AND path LIKE ?"
-        params.append(f"%{search}%")
-
-    total = conn.execute(f"SELECT COUNT(*) FROM ({sql})", params).fetchone()[0]
-    offset = (page - 1) * limit
-    rows = conn.execute(
-        sql + " ORDER BY id DESC LIMIT ? OFFSET ?",
-        params + [limit, offset]
-    ).fetchall()
-    conn.close()
-
+    tag_list = [t.strip() for t in tags.split(",") if t.strip()] or None
+    items, total = find(page, limit, search, tag_list, sort)
     return {
         "total": total,
         "page": page,
         "limit": limit,
-        "items": [_enrich_media(dict(r)) for r in rows],
+        "items": [_enrich_media(r) for r in items],
     }
 
 
 @app.get("/api/media/{vid}")
-async def api_detail(vid: str, sort: str = Query("tag"),
-                     tag1: str = Query(""), tag2: str = Query(""),
-                     tag3: str = Query(""), tag4: str = Query(""),
-                     search: str = Query("")):
+async def api_detail(vid: str, sort: str = Query("newest"),
+                     tags: str = Query(""), search: str = Query("")):
     """JSON API — 单条媒体详情，含下一个视频 ID（支持筛选参数）。"""
     r = get_one(vid)
     if not r:
@@ -1217,17 +1222,23 @@ async def api_detail(vid: str, sort: str = Query("tag"),
     r = _enrich_media(dict(r))
     # 找上一个/下一个视频（支持筛选参数，和 video_page 保持一致）
     try:
-        order_clause = _SORT_OPTIONS.get(sort, _SORT_OPTIONS["tag"])
         conn = _db_connect()
-        sql = "SELECT id FROM videos WHERE 1=1"
         params = []
-        for col, val in [("tag1", tag1), ("tag2", tag2), ("tag3", tag3), ("tag4", tag4)]:
-            if val and val != "全部":
-                sql += f" AND {col}=?"
-                params.append(val)
+        tag_names = [t.strip() for t in tags.split(",") if t.strip()]
+        if tag_names:
+            ph = ",".join("?" * len(tag_names))
+            sql = ("SELECT v.id FROM videos v"
+                   " JOIN video_tag vt ON v.md5 = vt.video_md5"
+                   " JOIN tag t ON vt.tag_id = t.id"
+                   f" WHERE t.name IN ({ph})"
+                   f" GROUP BY v.md5 HAVING COUNT(DISTINCT t.name) = ?")
+            params.extend(tag_names + [len(tag_names)])
+        else:
+            sql = "SELECT id FROM videos WHERE 1=1"
         if search:
-            sql += " AND path LIKE ?"
+            sql += " AND videos.path LIKE ?" if not tag_names else " AND v.path LIKE ?"
             params.append(f"%{search}%")
+        order_clause = _SORT_OPTIONS.get(sort, _SORT_OPTIONS["newest"])
         ids = [row[0] for row in conn.execute(f"{sql} ORDER BY {order_clause}", params).fetchall()]
         conn.close()
         for i, vid_id in enumerate(ids):
@@ -1246,12 +1257,15 @@ async def api_detail(vid: str, sort: str = Query("tag"),
 
 @app.post("/api/media/{vid}/retag")
 async def api_retag(vid: str, request: Request):
-    """改标签：移文件 + 移封面 + 更新数据库。"""
+    """改标签：更新视频的标签（扁平多对多，不移动文件）。"""
     try:
         body = await request.json()
         tags = body.get("tags", [])
-        ok = retag_one(vid, tags)
-        return {"ok": ok}
+        r = get_one(vid)
+        if not r:
+            return {"ok": False, "error": "视频不存在"}
+        set_tags_for_video(r["md5"], tags)
+        return {"ok": True}
     except Exception as e:
         log.error("retag failed: %s", e)
         return {"ok": False, "error": str(e)}
@@ -1267,53 +1281,48 @@ async def api_favorite(hash_val: str):
         return {"ok": False, "error": str(e)}
 
 
-@app.get("/api/tag_tree")
-async def api_tag_tree():
-    """JSON API — 标签树配置。"""
+@app.get("/api/tags")
+async def api_tags():
+    """JSON API — 所有标签列表（含使用计数）。"""
     try:
-        cur = library.current()
-        cid = cur.get("id", "")
-        if not cid:
-            return {"tag_tree": {}}
-        cfg_path = os.path.join(library.DATA_DIR, cid, "config.json")
-        tag_tree = {}
-        if os.path.exists(cfg_path):
-            with open(cfg_path, encoding="utf-8") as f:
-                tag_tree = json.load(f).get("tag_tree", {})
-        return {"tag_tree": tag_tree}
+        all_tags = tag_list()
+        return {"tags": all_tags}
     except Exception as e:
-        log.error("tag_tree API: %s", e)
-        return {"tag_tree": {}, "error": str(e)}
+        log.error("tags API: %s", e)
+        return {"tags": [], "error": str(e)}
 
 
 @app.get("/api/stats")
 async def api_stats():
     """JSON API — 媒体库统计信息。
 
-    返回总数、按标签分组计数和库路径。
-    "by_tags" 按数量降序排列，便于前端生成统计图表。
+    返回总数、按标签计数和库路径。
+    "by_tags" 是每个标签及其在视频中的使用次数（降序）。
 
     Returns:
         {
           "total": 100,
-          "by_tags": [{"tag1": ..., "tag2": ..., "tag3": ..., "count": ...}],
+          "by_tags": [{"name": "喜欢", "count": 50}, ...],
           "library_path": "..."
         }
     """
     conn = _db_connect()
     total = conn.execute("SELECT COUNT(*) FROM videos").fetchone()[0]
 
-    # 按标签组合分组统计
-    rows = conn.execute(
-        "SELECT tag1, tag2, tag3, COUNT(*) as cnt FROM videos "
-        "GROUP BY tag1, tag2, tag3 ORDER BY cnt DESC"
-    ).fetchall()
+    # 按标签统计视频数量（扁平多对多）
+    rows = conn.execute("""
+        SELECT t.name, COUNT(DISTINCT vt.video_md5) as cnt
+        FROM tag t
+        JOIN video_tag vt ON t.id = vt.tag_id
+        GROUP BY t.name
+        ORDER BY cnt DESC
+    """).fetchall()
     conn.close()
 
     return {
         "total": total,
         "by_tags": [
-            {"tag1": r[0], "tag2": r[1], "tag3": r[2], "count": r[3]}
+            {"name": r[0], "count": r[1]}
             for r in rows
         ],
         "library_path": lib_path,
@@ -1355,7 +1364,7 @@ h1 {{ color:#e94560; }} pre {{ background:#0d1220; padding:16px; border-radius:8
 @app.exception_handler(404)
 async def not_found(request: Request, exc):
     """404 页面未找到处理器——渲染 404.html 模板。"""
-    return templates.TemplateResponse(request, "404.html", {"request": request},
+    return templates.TemplateResponse(request, "404.html", {"request": request, **_theme_vars},
                                       status_code=404)
 
 

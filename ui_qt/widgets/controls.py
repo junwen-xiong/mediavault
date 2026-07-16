@@ -8,37 +8,43 @@ from ui_qt.styles import C
 # 公共基础样式（不覆盖全局 QSS，只补平台差异）
 _COMBO_STYLE = f"""
     QComboBox {{
-        background-color: {C['card']}; color: {C['text']};
+        background-color: #0a0f18; color: #cdd6e0;
         border: 1px solid {C['border']}; border-radius: 4px;
-        padding: 3px 6px; font-size: 12px;
+        padding: 4px 8px; font-size: 13px;
     }}
-    QComboBox:hover {{ border-color: {C['muted']}; }}
-    QComboBox::drop-down {{ border: none; width: 18px; }}
+    QComboBox:hover {{ border-color: {C['accent']}; }}
+    QComboBox::drop-down {{ border: none; width: 20px; }}
+    QComboBox::down-arrow {{ image: none; border: none; }}
     QComboBox QAbstractItemView {{
-        background-color: {C['card']}; color: {C['text']};
+        background-color: #121826; color: #cdd6e0;
         border: 1px solid {C['border']}; border-radius: 4px;
-        selection-background-color: rgba(0,184,148,0.25);
-        selection-color: {C['white']}; outline: none;
-        padding: 3px; font-size: 12px;
+        selection-background-color: rgba(0,184,148,0.3);
+        selection-color: #ffffff;
+        outline: none; padding: 4px; font-size: 13px;
+    }}
+    QComboBox QAbstractItemView::item {{
+        padding: 5px 8px; min-height: 20px;
+    }}
+    QComboBox QAbstractItemView::item:hover {{
+        background-color: rgba(255,255,255,0.05);
     }}
 """
 
 _LINE_STYLE = f"""
     QLineEdit {{
-        background-color: {C['card']}; color: {C['text']};
+        background-color: #0a0f18; color: #cdd6e0;
         border: 1px solid {C['border']}; border-radius: 4px;
-        padding: 4px 8px; font-size: 12px;
+        padding: 5px 10px; font-size: 13px;
     }}
     QLineEdit:focus {{ border-color: {C['accent']}; }}
 """
 
 
 class StyledComboBox(QComboBox):
-    """统一深色主题下拉框，所有页面共用"""
+    """统一深色主题下拉框"""
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setStyleSheet(_COMBO_STYLE)
-        self.view().setStyleSheet("")  # 清掉 view 继承的局部样式，走 QSS
 
 
 class StyledLineEdit(QLineEdit):

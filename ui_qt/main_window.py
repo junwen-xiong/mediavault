@@ -3,11 +3,12 @@
 import os, json, traceback
 from PySide6.QtWidgets import (QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
                                 QStackedWidget, QLabel, QPushButton, QFrame,
-                                QComboBox, QScrollArea)
+                                QScrollArea)
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QMouseEvent
 from ui_qt.styles import C
 from ui_qt.title_bar import TitleBar
+from ui_qt.widgets.controls import StyledComboBox
 
 PREFS = os.path.join(os.path.dirname(os.path.dirname(__file__)), "data", "prefs.json")
 
@@ -33,7 +34,7 @@ NAV_ITEMS = [
     ("manage",    "视频管理","📂", C["manage"], "浏览搜索编辑标签"),
     ("album_manage", "图集管理","🖼", C["manage"], "浏览搜索编辑图集"),
     ("database",  "数据库", "🗄️", C["danger"], "查看记录修复库"),
-    ("preprocess","预处理", "🔧", C["warn"],   "解压去重重命名"),
+    ("preprocess","预处理", "🔧", C["warn"],   "标签管理/解压去重"),
     ("server",    "服务",   "🌐", C["server"], "启动 Web 服务"),
 ]
 
@@ -160,6 +161,12 @@ class MainWindow(QMainWindow):
 
         self._build()
         self._switch("import")
+
+        # 无库则窗口显示后自动引导创建（避免阻塞 show）
+        from PySide6.QtCore import QTimer
+        from components import library
+        if not library.list_all():
+            QTimer.singleShot(300, self._auto_create_library)
 
         import sys
         if sys.platform == 'win32':
@@ -294,21 +301,8 @@ class MainWindow(QMainWindow):
         libs = library.list_all()
         cur = library.current()
 
-        self._lib_dd = QComboBox()
-        self._lib_dd.setStyleSheet(f"""
-            QComboBox {{
-                font-size: 11px; padding: 5px 10px;
-                background-color: {C['card']}; border: 1px solid {C['border']};
-                border-radius: 6px; color: {C['text']};
-            }}
-            QComboBox:hover {{ border-color: {C['muted']}; }}
-            QComboBox::drop-down {{ border: none; width: 20px; }}
-            QComboBox QAbstractItemView {{
-                background-color: {C['card']}; border: 1px solid {C['border']};
-                border-radius: 6px; padding: 4px; color: {C['text']};
-                selection-background-color: rgba(0,184,148,0.15);
-            }}
-        """)
+        self._lib_dd = StyledComboBox()
+        self._lib_dd.setMinimumWidth(220)
         for lib in libs:
             self._lib_dd.addItem(f"  📁 {lib['id']} — {lib['name']}", lib["id"])
         if cur["id"]:
@@ -320,23 +314,9 @@ class MainWindow(QMainWindow):
 
         # 类型切换：视频 / 图集
         from components.library import current_type, switch_type
-        self._type_dd = QComboBox()
+        self._type_dd = StyledComboBox()
         self._type_dd.addItems(["🎬 视频", "🖼 图集"])
         self._type_dd.setCurrentIndex(0 if current_type() == "video" else 1)
-        self._type_dd.setStyleSheet(f"""
-            QComboBox {{
-                font-size: 11px; padding: 5px 10px;
-                background-color: {C['card']}; border: 1px solid {C['border']};
-                border-radius: 6px; color: {C['text']};
-            }}
-            QComboBox:hover {{ border-color: {C['muted']}; }}
-            QComboBox::drop-down {{ border: none; width: 20px; }}
-            QComboBox QAbstractItemView {{
-                background-color: {C['card']}; border: 1px solid {C['border']};
-                border-radius: 6px; padding: 4px; color: {C['text']};
-                selection-background-color: rgba(0,184,148,0.15);
-            }}
-        """)
         self._type_dd.currentIndexChanged.connect(self._on_type_change)
         layout.addWidget(self._type_dd)
         layout.addSpacing(14)
@@ -437,7 +417,7 @@ class MainWindow(QMainWindow):
         from ui_qt.preprocess.password import PasswordPage
         from ui_qt.preprocess.archive import ArchivePage
         from ui_qt.preprocess.junk import JunkPage
-        from ui_qt.preprocess.renamer import RenamerPage
+        from ui_qt.preprocess.tag_manage import TagManagePage
 
         wrap = QWidget()
         layout = QVBoxLayout(wrap)
@@ -468,9 +448,46 @@ class MainWindow(QMainWindow):
         tabs.addTab(PasswordPage(), "🔑 密码管理")
         tabs.addTab(ArchivePage(), "📦 解压")
         tabs.addTab(JunkPage(), "🗑 去垃圾")
-        tabs.addTab(RenamerPage(), "✏ 重命名")
+        tabs.addTab(TagManagePage(), "🏷 标签管理")
         layout.addWidget(tabs)
         return wrap
+
+    def _auto_create_library(self):
+        """无库时自动弹窗引导创建"""
+        from PySide6.QtWidgets import QFileDialog, QMessageBox
+        msg = QMessageBox(self)
+        msg.setWindowTitle("欢迎使用 MediaVault")
+        msg.setText("未检测到任何媒体库。\n\n请选择媒体文件存放目录。")
+        msg.setIcon(QMessageBox.Information)
+        msg.setStandardButtons(QMessageBox.Ok | QMessageBox.Cancel)
+        if msg.exec() != QMessageBox.Ok:
+            return
+
+        d = QFileDialog.getExistingDirectory(self, "选择媒体存放目录")
+        if not d:
+            return
+
+        from components import library
+        name = os.path.basename(d.rstrip("/\\"))
+        library.create(name, d)
+
+        # 如果目录已有文件，提示可以修复入库
+        video_dir = os.path.join(d, "video")
+        image_dir = os.path.join(d, "image")
+        has_files = (os.path.isdir(video_dir) and os.listdir(video_dir)) or \
+                    (os.path.isdir(image_dir) and os.listdir(image_dir))
+        if has_files:
+            reply = QMessageBox.question(
+                self, "发现已有文件",
+                f"目录中已有文件，是否立即扫描入库？",
+                QMessageBox.Yes | QMessageBox.No, QMessageBox.Yes)
+            if reply == QMessageBox.Yes:
+                self._switch("manage")  # 切到管理页触发修复
+
+        QMessageBox.information(self, "库已创建",
+                                f"库「{name}」已创建成功！\n\n"
+                                f"存储路径: {d}\n"
+                                f"现在可以开始导入媒体文件了。")
 
     def _on_type_change(self, index: int):
         from components.library import switch_type

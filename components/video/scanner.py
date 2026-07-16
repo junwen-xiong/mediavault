@@ -2,7 +2,6 @@
 import os, re, tempfile, shutil, logging
 _log = logging.getLogger("video_scanner")
 from components.config import VIDEO_EXT
-from components.tagger import to_path as tags_to_en_path
 from components.hashing import file_hash, quick_hash, HASH_CHUNK, QUICK_SIZE
 
 
@@ -22,18 +21,28 @@ def scan_videos(root: str) -> list[str]:
     return result
 
 
-def thumb_path_for(video_path: str, tags: list[str], library_root: str = "") -> str:
-    from components.library import DATA_DIR, current_id, next_shard
-    fn = os.path.basename(video_path)
-    name_noext = os.path.splitext(fn)[0]
-    padded = list(tags)
-    defaults = ["未知", "未知", "未知", "未知"]
-    for i in range(4):
-        if len(padded) <= i: padded.append(defaults[i])
-    en_path = tags_to_en_path(padded[:4])
-    base = os.path.join(DATA_DIR, current_id(), "thumbs", "video", en_path)
-    shard = next_shard(base)
-    return os.path.join(shard, f"{name_noext}.jpg")
+def thumb_path_for(md5: str, filename: str) -> str:
+    """根据MD5计算缩略图路径（桶目录存储）。"""
+    from components.library import DATA_DIR, current_id
+    from components.storage import thumb_bucket_dir
+    name_noext = os.path.splitext(filename)[0]
+    bucket_dir = thumb_bucket_dir(DATA_DIR, current_id(), "video", md5)
+    return os.path.join(bucket_dir, f"{name_noext}.jpg")
+
+
+def get_video_resolution(video_path: str) -> tuple[int, int]:
+    """获取视频分辨率 (width, height)。失败返回 (0, 0)。"""
+    try:
+        import cv2
+        cap = cv2.VideoCapture(video_path)
+        if not cap.isOpened():
+            return 0, 0
+        w = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
+        h = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
+        cap.release()
+        return w, h
+    except Exception:
+        return 0, 0
 
 
 def check_video_valid(video_path: str) -> tuple[bool, str]:

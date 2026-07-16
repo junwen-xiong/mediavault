@@ -26,8 +26,8 @@ body.fs-mode { background: #000; overflow: hidden; }
 }
 body.fs-mode .topbar { display: none; }
 .topbar-inner { max-width: 100%; margin: 0 auto; display: flex; align-items: center; height: 48px; gap: 12px; }
-.topbar a { color: var(--green); text-decoration: none; font-size: 13px; display: flex; align-items: center; gap: 4px; white-space: nowrap; }
-.topbar a:hover { opacity: .8; }
+.topbar a { color: #ff80a8; text-decoration: none; font-size: 13px; display: flex; align-items: center; gap: 4px; white-space: nowrap; }
+.topbar a:hover { color: #ff4088; }
 .topbar .fn { font-size: 14px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex:1; }
 
 /* ── 全屏控制栏 (仅全屏显示) ── */
@@ -100,11 +100,12 @@ body.fs-mode .container { display: none; }
 
 /* ── 操作栏 ── */
 .actions { display: flex; gap: 8px; margin-bottom: 20px; flex-wrap: wrap; align-items: center; }
-.btn { padding: 8px 18px; border-radius: var(--radius-sm); font-size: 13px; font-weight: 500; text-decoration: none; border: none; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; transition: all .2s; background: transparent; }
-.btn-primary { background: var(--green); color: #000; }
-.btn-primary:hover { opacity: .85; }
-.btn-outline { border: 1px solid var(--border); color: var(--text); }
-.btn-outline:hover { border-color: var(--border-hover); background: var(--card); }
+.btn { padding: 8px 18px; border-radius: 8px; font-size: 13px; font-weight: 500; text-decoration: none; border: none; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; transition: all .2s; background: transparent; }
+.btn-primary { background: rgba(255,64,136,0.3); color: #ff80a8; border: 1px solid #ff4088; }
+.btn-primary:hover { background: rgba(255,64,136,0.5); color: #ffb0c8; box-shadow: 0 0 12px rgba(255,64,136,0.2); }
+.btn-outline { border: 1px solid rgba(255,64,136,0.2); color: #b08898; background: rgba(255,64,136,0.06); }
+.btn-outline:hover { border-color: #ff4088; color: #ff80a8; background: rgba(255,64,136,0.12); }
+select { color-scheme: dark; }
 
 /* 自动播放下一个倒计时蒙层 */
 .overlay {
@@ -114,7 +115,7 @@ body.fs-mode .container { display: none; }
     box-shadow: 0 12px 48px rgba(0,0,0,.6);
 }
 .overlay .title { font-size: 13px; color: var(--text-dim); margin-bottom: 8px; }
-.overlay .count { font-size: 48px; font-weight: 700; color: var(--green); line-height: 1; }
+.overlay .count { font-size: 48px; font-weight: 700; color: #ff4088; line-height: 1; }
 .overlay .btns { margin-top: 14px; display: flex; gap: 8px; justify-content: center; }
 .overlay .btns button { padding: 7px 16px; border-radius: 6px; font-size: 13px; cursor: pointer; }
 .overlay .btn-skip { border: 1px solid var(--border); background: transparent; color: var(--text); }
@@ -152,6 +153,13 @@ body.fs-mode .container { display: none; }
 .cat-card .cc-meta { font-size: 10px; color: var(--text-dim); display: flex; justify-content: space-between; margin-top: 3px; }
 .cat-empty { color: var(--text-muted); font-size: 12px; padding: 12px 0; }
 
+/* ── 标签迷你芯片 ── */
+.tag-mini {
+    display: inline-block; padding: 1px 7px; border-radius: 8px;
+    font-size: 10px; border: 1px solid; background: rgba(255,255,255,.04);
+    line-height: 1.6; margin: 1px;
+}
+
 /* ── 底部快捷键提示栏 ── */
 .kbd-hint { text-align: center; font-size: 11px; color: var(--text-muted); margin-top: 16px; padding: 8px; }
 .kbd-hint kbd { background: var(--card); border: 1px solid var(--border); border-radius: 3px; padding: 1px 6px; font-size: 10px; margin: 0 2px; }
@@ -176,7 +184,7 @@ body.fs-mode .container { display: none; }
 <div class="topbar">
     <div class="topbar-inner">
         <a href="/">← 主页</a>
-        <a href="/video?sort={{ sort }}&tag1={{ tag1 }}&tag2={{ tag2 }}&tag3={{ tag3 }}&search={{ search }}">📋 列表</a>
+        <a href="/video?sort={{ sort }}&tags={{ tags }}&search={{ search }}">📋 列表</a>
         <span class="fn">{{ media.filename }}</span>
         {% if pos_info %}
         <span style="font-size:11px;color:var(--text-muted);white-space:nowrap;">{{ pos_info.pos }}/{{ pos_info.total }}</span>
@@ -263,86 +271,121 @@ body.fs-mode .container { display: none; }
     </script>
 
     <div class="info-grid">
-        <div class="info-card"><div class="label">分类</div><div class="value tags">{{ media.tags_str or '未分类' }}</div></div>
+        <div class="info-card"><div class="label">分类</div><div class="value tags" id="detailTagDisplay">{% for tn in media.tags_list %}<span class="tag-mini" style="border-color:{{ tag_map.get(tn,{}).get('color','#596880') }};color:{{ tag_map.get(tn,{}).get('color','#cdd6e0') }}">{{ tag_map.get(tn,{}).get('icon','') }} {{ tn }}</span>{% else %}未分类{% endfor %}</div></div>
         <div class="info-card"><div class="label">时长</div><div class="value">{{ media.duration_str }}</div></div>
         <div class="info-card"><div class="label">大小</div><div class="value">{{ media.size_mb }}</div></div>
         <div class="info-card"><div class="label">入库时间</div><div class="value">{{ media.added_at or '未知' }}</div></div>
     </div>
 
-    <!-- 标签编辑 -->
-    <div style="margin-top:12px;background:#111827;border:1px solid #1e2d45;border-radius:8px;padding:12px;">
+    <!-- 标签编辑 — 扁平多对多（搜索 + 芯片） -->
+    <div style="margin-top:12px;background:#111827;border:1px solid #1e2d45;border-radius:8px;padding:12px;position:relative;">
         <div style="font-size:12px;color:#8899aa;margin-bottom:8px;">🏷 改标签</div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
-            <select id="et1" style="background:#0a0f1a;border:1px solid #1e2d45;color:#cdd6e0;padding:5px 8px;border-radius:6px;font-size:13px;min-width:100px;"></select>
-            <select id="et2" style="background:#0a0f1a;border:1px solid #1e2d45;color:#cdd6e0;padding:5px 8px;border-radius:6px;font-size:13px;min-width:100px;"></select>
-            <select id="et3" style="background:#0a0f1a;border:1px solid #1e2d45;color:#cdd6e0;padding:5px 8px;border-radius:6px;font-size:13px;min-width:130px;"></select>
+            <div id="dtagChips" style="display:flex;gap:4px;flex-wrap:wrap;align-items:center;"></div>
+            <div style="position:relative;flex:1;min-width:130px;">
+                <input type="text" id="dtagSearch" placeholder="搜索添加标签..."
+                       style="width:100%;background:#0a0f1a;border:1px solid #1e2d45;color:#cdd6e0;padding:5px 8px;border-radius:6px;font-size:13px;outline:none;box-sizing:border-box;">
+                <div id="dtagSuggest" style="display:none;position:absolute;top:100%;left:0;right:0;z-index:50;background:#0b1120;border:1px solid #1e2d45;border-radius:6px;margin-top:2px;max-height:200px;overflow-y:auto;"></div>
+            </div>
             <button type="button" onclick="doRetag();return false;" style="background:#00b894;color:#000;border:none;padding:6px 16px;border-radius:6px;cursor:pointer;font-size:12px;font-weight:600;">保存</button>
             <span id="retagMsg" style="font-size:11px;"></span>
         </div>
     </div>
     <script>
     var currentTags = {{ media.tags_list | tojson }};
-    var tagTree = {};
-    fetch('/api/tag_tree').then(r=>r.json()).then(d=>{
-        tagTree = d.tag_tree;
-        buildTagEditor();
-    });
-    function buildTagEditor(){
-        var lv1=document.getElementById('et1'), lv2=document.getElementById('et2'), lv3=document.getElementById('et3');
-        lv1.innerHTML = Object.keys(tagTree).map(function(k){return '<option value="'+k+'" '+(k==currentTags[0]?'selected':'')+'>'+k+'</option>';}).join('');
-        lv1.value = currentTags[0]||'';
-        function cascadeL2(){
-            // lv1 变了 → 重建 lv2 + lv3
-            var v1=lv1.value, t2=tagTree[v1]||{}, keys2=Object.keys(t2);
-            lv2.innerHTML = keys2.map(function(k){return '<option value="'+k+'" '+(k==currentTags[1]?'selected':'')+'>'+k+'</option>';}).join('');
-            if(keys2.indexOf(currentTags[1])>=0) lv2.value=currentTags[1]; else if(keys2.length) lv2.value=keys2[0];
-            cascadeL3();
+    var allTags = {{ all_tags | tojson }};
+    (function(){
+        var container = document.getElementById('dtagChips');
+        var search = document.getElementById('dtagSearch');
+        var suggest = document.getElementById('dtagSuggest');
+
+        function renderChips() {
+            container.innerHTML = '';
+            currentTags.forEach(function(t) {
+                var info = allTags.find(function(a) { return a.name === t; }) || {};
+                var chip = document.createElement('span');
+                chip.style.cssText = 'display:inline-flex;align-items:center;gap:3px;background:'+(info.color||'#1e2d45')+'22;border:1px solid '+(info.color||'#1e2d45')+'66;color:'+(info.color||'#cdd6e0')+';border-radius:12px;padding:3px 10px;font-size:12px;';
+                chip.innerHTML = (info.icon||'')+' '+t+' <span style="cursor:pointer;margin-left:2px;opacity:.6;" onclick="removeDtag(\''+t+'\')">&times;</span>';
+                container.appendChild(chip);
+            });
         }
-        function cascadeL3(){
-            // lv2 变了 → 只重建 lv3（lv2 不重建，保住用户的选择）
-            var v1=lv1.value, v2=lv2.value;
-            var t2=tagTree[v1]||{}, t3=(t2[v2]||{}), keys3=Object.keys(t3);
-            lv3.innerHTML = keys3.map(function(k){return '<option value="'+k+'" '+(k==currentTags[2]?'selected':'')+'>'+k+'</option>';}).join('');
-            if(keys3.indexOf(currentTags[2])>=0) lv3.value=currentTags[2]; else if(keys3.length) lv3.value=keys3[0];
-        }
-        lv1.onchange=cascadeL2; lv2.onchange=cascadeL3;
-        cascadeL2();
-    }
+
+        window.removeDtag = function(name) {
+            currentTags = currentTags.filter(function(t) { return t !== name; });
+            renderChips();
+        };
+
+        search.addEventListener('input', function() {
+            var q = search.value.toLowerCase().trim();
+            if (!q) { suggest.style.display = 'none'; return; }
+            var matches = allTags.filter(function(t) {
+                return t.name.toLowerCase().indexOf(q) >= 0 && currentTags.indexOf(t.name) < 0;
+            }).slice(0, 20);
+            if (matches.length === 0) { suggest.style.display = 'none'; return; }
+            suggest.innerHTML = matches.map(function(t) {
+                return '<div style="padding:6px 10px;cursor:pointer;font-size:13px;border-bottom:1px solid #1e2d45;display:flex;align-items:center;gap:6px;" onclick="addDtag(\''+t.name+'\')">'+(t.icon||'🏷')+' '+t.name+' <span style="color:#596880;font-size:11px;">('+t.count+')</span></div>';
+            }).join('');
+            suggest.style.display = 'block';
+        });
+
+        search.addEventListener('blur', function() {
+            setTimeout(function() { suggest.style.display = 'none'; }, 200);
+        });
+        search.addEventListener('focus', function() {
+            if (search.value.trim()) search.dispatchEvent(new Event('input'));
+        });
+
+        window.addDtag = function(name) {
+            if (currentTags.indexOf(name) < 0) currentTags.push(name);
+            search.value = '';
+            suggest.style.display = 'none';
+            renderChips();
+        };
+
+        search.addEventListener('keydown', function(e) {
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                var first = suggest.querySelector('div');
+                if (first) first.click();
+            }
+        });
+
+        renderChips();
+    })();
+
     function doRetag(){
-        var t1=document.getElementById('et1').value,t2=document.getElementById('et2').value,t3=document.getElementById('et3').value;
-        var tags=[t1,t2,t3];
-        fetch('/api/media/{{ media.id }}/retag',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({tags:tags})})
-        .then(r=>r.json()).then(d=>{
+        fetch('/api/media/{{ media.id }}/retag',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({tags:currentTags})})
+        .then(function(r){return r.json();}).then(function(d){
             var m=document.getElementById('retagMsg');
             if(d.ok){
                 m.style.color='#00b894';m.textContent='已保存';
-                var tagEls=document.querySelectorAll('.tags');
-                for(var i=0;i<tagEls.length;i++) tagEls[i].textContent = tags.join('/');
-                currentTags = tags;
-            }else{m.style.color='#e94560';m.textContent='失败: '+d.error;}
+                // 更新页面上所有标签显示
+                var displayEl = document.getElementById('detailTagDisplay');
+                if (displayEl) {
+                    var info = {};
+                    allTags.forEach(function(t){ info[t.name] = t; });
+                    displayEl.innerHTML = currentTags.map(function(tn){
+                        var ti = info[tn] || {};
+                        return '<span class="tag-mini" style="border-color:'+(ti.color||'#596880')+';color:'+(ti.color||'#cdd6e0')+'">'+(ti.icon||'')+' '+tn+'</span>';
+                    }).join('') || '未分类';
+                }
+            }else{m.style.color='#e94560';m.textContent='失败: '+(d.error||'未知错误');}
         });
     }
     </script>
 
     {% if cat_recs %}
-    <!-- ═══════════════ 分类板块 ═══════════════ -->
-    {% set cat_config = [
-        ('like', '❤️ 喜欢', '喜欢'),
-        ('neutral', '😐 无感', '无感'),
-        ('dislike', '👎 不喜欢', '不喜欢'),
-    ] %}
-    {% for cls, label, cat_name in cat_config %}
+    <!-- ═══════════════ 标签推荐 ═══════════════ -->
+    {% for tag_name, videos in cat_recs.items() %}
+    {% set ti = tag_map.get(tag_name, {}) %}
     <div class="cat-section">
-        <h3 class="cat-title {{ cls }}">
-            {{ label }}
-            {% if media.tags_list and media.tags_list[0] == cat_name %}
-            <span class="badge-tag {{ cls }}">当前分类</span>
-            {% endif %}
+        <h3 class="cat-title" style="color:{{ ti.get('color','#ff4088') }};border-left-color:{{ ti.get('color','#ff4088') }};">
+            🎲 {{ tag_name }} <span style="font-size:11px;color:var(--text-muted);font-weight:400;">同类推荐</span>
         </h3>
-        {% if cat_recs.get(cat_name) %}
+        {% if videos %}
         <div class="cat-row">
-            {% for m in cat_recs[cat_name] %}
-            <a href="/video/{{ m.id }}?sort={{ sort }}&tag1={{ tag1 }}&tag2={{ tag2 }}&tag3={{ tag3 }}&search={{ search }}"
+            {% for m in videos %}
+            <a href="/video/{{ m.id }}?sort={{ sort }}&tags={{ tag_name }}&search={{ search }}"
                class="cat-card">
                 <div class="cc-thumb">
                     {% if m.thumb_url %}
@@ -366,45 +409,17 @@ body.fs-mode .container { display: none; }
         {% endif %}
     </div>
     {% endfor %}
-    {% endif %}
-
-    {% if recs %}
-    <div class="cat-section">
-        <h3 class="cat-title" style="color:var(--blue);border-left-color:var(--blue);">🎲 随机推荐</h3>
-        <div class="cat-row">
-            {% for m in recs %}
-            <a href="/video/{{ m.id }}?sort={{ sort }}&tag1={{ tag1 }}&tag2={{ tag2 }}&tag3={{ tag3 }}&search={{ search }}"
-               class="cat-card">
-                <div class="cc-thumb">
-                    {% if m.thumb_url %}
-                    <img src="{{ m.thumb_url }}" loading="lazy">
-                    {% else %}
-                    <span style="font-size:26px;opacity:.3;">🎬</span>
-                    {% endif %}
-                </div>
-                <div class="cc-info">
-                    <div class="cc-fn" title="{{ m.filename }}">{{ m.filename }}</div>
-                    <div class="cc-meta">
-                        <span>{{ m.duration_str }}</span>
-                        <span>{{ m.size_mb }}</span>
-                    </div>
-                </div>
-            </a>
-            {% endfor %}
-        </div>
-    </div>
-    {% endif %}
-
     <div class="kbd-hint">
         快捷键：<kbd>F</kbd> 全屏 · <kbd>P</kbd> 播放列表 · <kbd>←</kbd> 上一个 · <kbd>→</kbd> 下一个 · <kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> 倍速 · <kbd>Esc</kbd> 退出全屏
     </div>
 </div>
 {% endif %}
+{% endif %}
 
 <!-- ═══════════════ 核心 JS ═══════════════ -->
 <script>
 var _prev='{{ prev_vid }}',_next='{{ next_vid }}',_cur='{{ media.id }}',
-    _sort='{{ sort }}',_t1='{{ tag1 }}',_t2='{{ tag2 }}',_t3='{{ tag3 }}',_kw='{{ search }}';
+    _sort='{{ sort }}',_tags='{{ tags }}',_kw='{{ search }}';
 var _busy=false, _speeds=[0.5,1,1.5,2], _speedIdx=1;
 var _fsMouseTimer, _plOpen=false;
 
@@ -472,7 +487,7 @@ function togglePlaylist(){
 function jumpTo(vid){
     if(_busy) return;
     _busy=true;
-    var url='/api/media/'+vid+'?sort='+_sort+'&tag1='+_t1+'&tag2='+_t2+'&tag3='+_t3+'&search='+_kw;
+    var url='/api/media/'+vid+'?sort='+_sort+'&tags='+_tags+'&search='+_kw;
     fetch(url).then(function(r){if(!r.ok)throw new Error('HTTP '+r.status);return r.json();})
     .then(function(m){
         _prev=m.prev_vid||''; _next=m.next_vid||''; _cur=m.id;
@@ -483,8 +498,13 @@ function jumpTo(vid){
         var fn=document.querySelector('.topbar .fn');
         if(fn) fn.textContent=m.filename;
         document.title=m.filename+' — MediaVault';
-        // 更新标签
-        document.querySelectorAll('.tags').forEach(function(e){e.textContent=m.tags_str;});
+        // 更新标签 — 用芯片样式
+        var tagInfo = {};
+        allTags.forEach(function(t){ tagInfo[t.name] = t; });
+        document.getElementById('detailTagDisplay').innerHTML = (m.tags_list||[]).map(function(tn){
+            var ti = tagInfo[tn] || {};
+            return '<span class="tag-mini" style="border-color:'+(ti.color||'#596880')+';color:'+(ti.color||'#cdd6e0')+'">'+(ti.icon||'')+' '+tn+'</span>';
+        }).join('') || '未分类';
         var fb=document.getElementById('favBtn');
         if(fb){favOn=m.is_fav;fb.textContent=favOn?'❤️':'🤍';fb.style.color=favOn?'#e94560':'#596880';}
         // 更新 prev/next 按钮
@@ -492,7 +512,7 @@ function jumpTo(vid){
         if(pb) pb.style.display=_prev?'':'none';
         if(nb) nb.style.display=_next?'':'none';
         // 更新 URL
-        history.replaceState({},'','/video/'+m.id+'?sort='+_sort+'&tag1='+_t1+'&tag2='+_t2+'&tag3='+_t3+'&search='+_kw);
+        history.replaceState({},'','/video/'+m.id+'?sort='+_sort+'&tags='+_tags+'&search='+_kw);
         // 更新播放列表高亮
         document.querySelectorAll('#playlist .pl-item').forEach(function(el){
             el.classList.toggle('cur', el.dataset.vid===m.id);

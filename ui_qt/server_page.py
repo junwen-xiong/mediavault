@@ -2,8 +2,9 @@
 
 import os, sys, subprocess, shutil
 from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout,
-                                QLabel, QPushButton, QFrame, QComboBox,
+                                QLabel, QPushButton, QFrame,
                                 QFileDialog, QMessageBox)
+from ui_qt.widgets.controls import StyledComboBox
 from PySide6.QtCore import Qt
 from ui_qt.styles import C
 from components.config import load_prefs, save_pref
@@ -92,20 +93,9 @@ class ServerPage(QWidget):
         theme_label.setStyleSheet(f"color: {C['muted']}; font-size: 12px; min-width: 40px;")
         theme_row.addWidget(theme_label)
 
-        self._theme_combo = QComboBox()
+        self._theme_combo = StyledComboBox()
         self._theme_combo.addItems(["暗夜黑", "深海蓝", "墨绿", "暖棕", "浅灰"])
-        self._theme_combo.setStyleSheet(f"""
-            QComboBox {{
-                background-color: {C['bg']}; border: 1px solid {C['border']};
-                color: {C['text']}; padding: 6px 10px; border-radius: 6px;
-                font-size: 12px; min-width: 120px;
-            }}
-            QComboBox:hover {{ border-color: {C['accent']}; }}
-            QComboBox QAbstractItemView {{
-                background-color: {C['card']}; color: {C['text']};
-                border: 1px solid {C['border']}; selection-background-color: {C['accent']};
-            }}
-        """)
+        self._theme_combo.setMinimumWidth(120)
         theme_row.addWidget(self._theme_combo)
         theme_row.addStretch()
         skin_layout.addLayout(theme_row)
@@ -116,9 +106,8 @@ class ServerPage(QWidget):
         bg_label.setStyleSheet(f"color: {C['muted']}; font-size: 12px; min-width: 40px;")
         bg_row.addWidget(bg_label)
 
-        self._bg_combo = QComboBox()
+        self._bg_combo = StyledComboBox()
         self._bg_combo.addItems(["无", "渐变", "网点", "网格", "自定义图片"])
-        self._bg_combo.setStyleSheet(self._theme_combo.styleSheet())
         bg_row.addWidget(self._bg_combo)
         bg_row.addStretch()
         skin_layout.addLayout(bg_row)
@@ -150,9 +139,8 @@ class ServerPage(QWidget):
         fit_label = QLabel("缩放")
         fit_label.setStyleSheet(f"color: {C['muted']}; font-size: 12px; min-width: 40px;")
         fit_row.addWidget(fit_label)
-        self._fit_combo = QComboBox()
+        self._fit_combo = StyledComboBox()
         self._fit_combo.addItems(["cover (裁剪填充)", "contain (完整显示)", "auto (原始大小)"])
-        self._fit_combo.setStyleSheet(self._theme_combo.styleSheet())
         fit_row.addWidget(self._fit_combo)
         fit_row.addStretch()
         skin_layout.addLayout(fit_row)
@@ -162,9 +150,8 @@ class ServerPage(QWidget):
         op_label = QLabel("透明度")
         op_label.setStyleSheet(f"color: {C['muted']}; font-size: 12px; min-width: 40px;")
         op_row.addWidget(op_label)
-        self._opacity_combo = QComboBox()
+        self._opacity_combo = StyledComboBox()
         self._opacity_combo.addItems(["10%", "15%", "20%", "25%", "30%", "40%", "50%"])
-        self._opacity_combo.setStyleSheet(self._theme_combo.styleSheet())
         op_row.addWidget(self._opacity_combo)
         op_row.addStretch()
         skin_layout.addLayout(op_row)

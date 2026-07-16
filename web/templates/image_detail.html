@@ -28,14 +28,23 @@
         .info-item { background: var(--card); padding: 10px 12px; border-radius: 8px; }
         .info-item .label { font-size: 10px; color: var(--muted); text-transform: uppercase; margin-bottom: 2px; }
         .info-item .value { font-size: 13px; }
+        .tag-mini {
+            display: inline-block; padding: 1px 7px; border-radius: 8px;
+            font-size: 10px; border: 1px solid; background: rgba(255,255,255,.04);
+            line-height: 1.6; margin: 1px;
+        }
     </style>
 </head>
 <body>
 <div class="container">
     <nav><a href="/">← 返回列表</a></nav>
     <h1>{{ media.filename }}</h1>
-    <div class="meta">
-        <span class="tags">{{ media.tags_str or '未分类' }}</span>
+    <div class="meta" id="imgMetaTags">
+        <span>
+        {% for tn in media.tags_list %}
+        <span class="tag-mini" style="border-color:{{ tag_map.get(tn,{}).get('color','#596880') }};color:{{ tag_map.get(tn,{}).get('color','#cdd6e0') }}">{{ tag_map.get(tn,{}).get('icon','') }} {{ tn }}</span>
+        {% else %}未分类{% endfor %}
+        </span>
         &nbsp;·&nbsp; {{ media.size_mb }}
         &nbsp;·&nbsp; {{ media.added_at or '未知' }}
     </div>
@@ -50,7 +59,7 @@
     </div>
 
     <div class="info-grid">
-        <div class="info-item"><div class="label">分类</div><div class="value tags">{{ media.tags_str or '未分类' }}</div></div>
+        <div class="info-item"><div class="label">分类</div><div class="value tags">{% for tn in media.tags_list %}<span class="tag-mini" style="border-color:{{ tag_map.get(tn,{}).get('color','#596880') }};color:{{ tag_map.get(tn,{}).get('color','#cdd6e0') }}">{{ tag_map.get(tn,{}).get('icon','') }} {{ tn }}</span>{% else %}未分类{% endfor %}</div></div>
         <div class="info-item"><div class="label">大小</div><div class="value">{{ media.size_mb }}</div></div>
         <div class="info-item"><div class="label">分辨率</div><div class="value">{{ media.resolution or '未知' }}</div></div>
         <div class="info-item"><div class="label">入库时间</div><div class="value">{{ media.added_at or '未知' }}</div></div>

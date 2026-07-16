@@ -26,10 +26,11 @@
 import os, shutil, logging
 
 from components.video.scanner import capture_thumb, thumb_path_for, get_video_duration, check_video_valid
-from components.hashing import file_hash, quick_hash
+from components.hashing import file_hash
 from components.database.video import add_one, hashes_exist, _connect
-from components.tagger import duration_tag as _dur_tag, load_duration
-from components.library import next_shard
+from components.tagger import duration_tag as _dur_tag, load_duration, set_tags_for_video
+from components.storage import assign_bucket
+from components.backup import dump_video
 
 _log = logging.getLogger("ingest")
 
@@ -90,8 +91,9 @@ def ingest_files(
                         "match": None, "error": f"视频损坏: {err_msg}"})
             continue
 
-        # ── ② 计算哈希 ──
-        fh = file_hash(fp)
+        # ── ② 哈希（优先用扫描时预计算的）──
+        fh = f.get("md5", "") or file_hash(fp)
+        qh = f.get("qh", "")
         if not fh:
             _log.error("[%d/%d] 哈希失败: %s", done, total, fn)
             error += 1
@@ -99,8 +101,6 @@ def ingest_files(
                 on_file(done, total, {"status": "error", "filename": fn,
                         "match": None, "error": "文件哈希计算失败"})
             continue
-        qh = quick_hash(fp)
-
         # ── ③ 库内查重 ──
         db_existing = hashes_exist([fh])
         if db_existing:
@@ -124,31 +124,25 @@ def ingest_files(
             continue
         seen_hashes[fh] = fn
 
-        # ── ⑤ 时长 + tag4（先算，截图需要完整的4级标签路径）──
+        # ── ⑤ 时长 + 横竖屏 ──
         dur = get_video_duration(fp)
-        if dur:
-            prod = tags[2] if len(tags) > 2 else "default"
-            dur_tag = _dur_tag(dur, prod)
-            if len(tags) > 3: tags[3] = dur_tag
-            else: tags.append(dur_tag)
+        from components.video.scanner import get_video_resolution
+        w, h = get_video_resolution(fp)
+        if w > 0 and h > 0:
+            orientation = "横屏" if w >= h else "竖屏"
+            if orientation not in tags:
+                tags.append(orientation)
 
-        # ── ⑥ 截图（tag4 已就位，路径正确）──
-        tp = thumb_path_for(fp, tags)
-        if not os.path.exists(tp):
-            capture_thumb(fp, tp)
-        thumb_val = tp if os.path.exists(tp) else ""
-
-        # ── ⑦ 迁移文件 ──
+        # ── ⑥ 迁移到桶目录 ──
+        video_base = os.path.join(library, "video") if library else ""
+        bucket_dir = assign_bucket(video_base) if video_base else None
         new_path = fp
-        if tags and library:
-            base_dir = os.path.join(library, "视频", *tags)
-            shard_dir = next_shard(base_dir)           # 自动分片 a/b/c/...
+        if bucket_dir:
             fn_noext, ext = os.path.splitext(fn)
-            dst = os.path.join(shard_dir, fn)
+            dst = os.path.join(bucket_dir, fn)
             try:
-                os.makedirs(shard_dir, exist_ok=True)
                 if os.path.exists(dst):
-                    dst = os.path.join(shard_dir, f"{fn_noext}_副本{ext}")
+                    dst = os.path.join(bucket_dir, f"{fn_noext}_副本{ext}")
                 if os.path.normpath(fp) != os.path.normpath(dst):
                     shutil.move(fp, dst)
                 new_path = dst
@@ -161,6 +155,16 @@ def ingest_files(
                             "match": None, "error": f"文件移动失败: {e}"})
                 continue
 
+        # ── ⑦ 缩略图（优先用预览时生成的临时图）──
+        tp = thumb_path_for(fh, fn)
+        existing_thumb = f.get("thumb", "")
+        if existing_thumb and os.path.exists(existing_thumb) and not os.path.exists(tp):
+            os.makedirs(os.path.dirname(tp), exist_ok=True)
+            shutil.move(existing_thumb, tp)
+        if not os.path.exists(tp):
+            capture_thumb(new_path, tp)
+        thumb_val = tp if os.path.exists(tp) else ""
+
         # ── ⑧ 写入数据库 ──
         try:
             sz = os.path.getsize(new_path)
@@ -168,9 +172,8 @@ def ingest_files(
             sz = 0
 
         vid = add_one(
-            path=new_path, hash_val=fh,
-            quick_hash=qh, file_size=sz, duration_min=dur,
-            tags=tags, thumb=thumb_val,
+            path=new_path, md5_val=fh, quick_hash=f.get("qh", qh),
+            file_size=sz, duration_min=dur, thumb=thumb_val,
         )
         if vid is None:
             _log.warning("[%d/%d] 入库失败(重复): %s", done, total, fn)
@@ -180,11 +183,12 @@ def ingest_files(
                         "match": "DB UNIQUE约束", "error": "写入时发现重复"})
             continue
 
+        # 写入标签
+        set_tags_for_video(fh, tags)
+
         # ── ⑨ 成功 ──
         ok += 1
-        # 从目标路径反推分片字母
-        shard_letter = os.path.basename(os.path.dirname(new_path)) if new_path != fp else "?"
-        tag_path = f"{tags_str(tags)}/{shard_letter}"
+        tag_path = "/".join(tags)
         _log.info("[%d/%d] ✅ %s → %s", done, total, fn, tag_path)
         if on_file:
             on_file(done, total, {"status": "ok", "filename": fn,
@@ -195,15 +199,23 @@ def ingest_files(
               "moved": moved, "total": total}
     _log.info("入库完成: 成功%d 重复%d 无效%d 错误%d 移动%d / 共%d",
               ok, dup, invalid, error, moved, total)
+
+    # 导出备份
+    try:
+        from components.library import current_id
+        dump_video(current_id())
+    except Exception:
+        pass
+
     return result
 
 
-def _find_dup_info(hash_val: str) -> str:
-    """查库中与该 hash 重复的文件名，用于报告。"""
+def _find_dup_info(md5_val: str) -> str:
+    """查库中与该 md5 重复的文件名，用于报告。"""
     try:
         conn = _connect()
         row = conn.execute(
-            "SELECT path FROM videos WHERE hash=?", (hash_val,)
+            "SELECT path FROM videos WHERE md5=?", (md5_val,)
         ).fetchone()
         conn.close()
         if row:

@@ -13,13 +13,14 @@ import json
 import subprocess
 
 from PySide6.QtWidgets import (
-    QWidget, QVBoxLayout, QHBoxLayout, QComboBox, QListWidget,
+    QWidget, QVBoxLayout, QHBoxLayout, QListWidget,
     QListWidgetItem, QLineEdit, QPushButton, QLabel, QProgressBar,
     QFileDialog, QScrollArea, QFrame, QCheckBox,
 )
 from PySide6.QtCore import Qt
 from ui_qt.styles import C
 from ui_qt.worker import LongWorker
+from ui_qt.widgets.controls import StyledComboBox
 from components.config import save_pref, get_pref, pick_dir
 
 PWD_FILE = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))),
@@ -81,7 +82,7 @@ class ArchivePage(QWidget):
         tool_row.setSpacing(8)
         tool_label = QLabel("工具:")
         tool_label.setStyleSheet(f"color: {C['text']}; font-size: 13px;")
-        self.tool_dd = QComboBox()
+        self.tool_dd = StyledComboBox()
         self.tool_dd.setMinimumWidth(300)
         for p in _ARCHIVERS:
             self.tool_dd.addItem(p)
@@ -130,7 +131,7 @@ class ArchivePage(QWidget):
         self.pwd_input.setEchoMode(QLineEdit.Password)
         self.pwd_input.setMaximumWidth(180)
 
-        self.pwd_dd = QComboBox()
+        self.pwd_dd = StyledComboBox()
         self.pwd_dd.setMaximumWidth(140)
         self.pwd_dd.setPlaceholderText("密码库")
         for p in self._pwds:

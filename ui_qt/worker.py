@@ -36,9 +36,11 @@ class _TaskRunnable(QRunnable):
     def run(self):
         try:
             result = self._fn()
-            self.signals.done.emit(self._index, result)
+            try: self.signals.done.emit(self._index, result)
+            except RuntimeError: pass
         except Exception as e:
-            self.signals.done.emit(self._index, e)
+            try: self.signals.done.emit(self._index, e)
+            except RuntimeError: pass
 
 
 class BatchRunner(QObject):
@@ -150,15 +152,19 @@ class LongWorker(QThread):
             nonlocal last_emit
             now = _time.monotonic()
             if now - last_emit > 0.05 or done >= total:
-                self.signals.progress.emit(done, total, msg)
+                try: self.signals.progress.emit(done, total, msg)
+                except RuntimeError: pass
                 last_emit = now
 
         try:
             result = self._task(report)
-            self.signals.finished.emit(result)
+            try: self.signals.finished.emit(result)
+            except RuntimeError: pass
         except Exception as e:
-            self.signals.error.emit(str(e))
-            self.signals.finished.emit(e)
+            try: self.signals.error.emit(str(e))
+            except RuntimeError: pass
+            try: self.signals.finished.emit(e)
+            except RuntimeError: pass
 
 
 # ═══════════════════════════════════════════════════════════════

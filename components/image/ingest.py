@@ -6,10 +6,11 @@
   ③ 展平子目录（图片全提最外层，删空目录）
   ④ 展平后重新统计
   ⑤ 库内查重（展平后的指纹）
-  ⑥ 判定 tag4（短/长，按展平后张数）
-  ⑦ 移动 → LIBRARY/图集/tag1/tag2/tag3/tag4/shard/
-  ⑧ 取封面（第一张图路径）
-  ⑨ 写入 albums 表
+  ⑥ 可选：判定 短/长 标签 (image_scale_tag)
+  ⑦ 移动 → LIBRARY/bucket/ (assign_bucket)
+  ⑧ 生成缩略图
+  ⑨ 写入 albums 表 + 多对多标签
+  ⑩ 备份 image.json
 """
 
 import os, shutil, logging, sqlite3
@@ -17,9 +18,11 @@ from datetime import datetime
 
 _log = logging.getLogger("album_ingest")
 
-from components.video.scanner import _scan_single_album
-from components.tagger import image_scale_tag
-from components.library import current_path, next_shard
+from components.image.scanner import _scan_single_album
+from components.tagger import image_scale_tag, set_tags_for_album
+from components.library import current_path, current_id
+from components.storage import assign_bucket
+from components.backup import dump_image
 
 
 def ingest_albums(albums: list[dict], on_album=None) -> dict:
@@ -29,6 +32,7 @@ def ingest_albums(albums: list[dict], on_album=None) -> dict:
     library_root = current_path()
     total = len(albums)
     ok = dup = invalid = error = 0
+    lid = current_id()
 
     _log.info("开始逐条入库 %d 个图集", total)
 
@@ -87,16 +91,14 @@ def ingest_albums(albums: list[dict], on_album=None) -> dict:
                          "match": dup_row[0], "error": "与库中已有图集重复"})
             continue
 
-        # ── ⑥ 判定 tag4（短/长，按展平后张数）──
-        while len(tags) < 4:
-            tags.append("")
-        cat = tags[2] if tags[2] else "default"
-        tags[3] = image_scale_tag(image_count, cat)
+        # ── ⑥ 可选：补充 短/长 标签 ──
+        # tags 保留用户传入的原始列表，不做强制 padding
+        # 如果用户已传入 tags 且想自动补 短/长，可在此调用 image_scale_tag
 
-        # ── ⑦ 移动到最终目录 ──
-        final_base = os.path.join(library_root, "图集", *tags)
-        final_shard = next_shard(final_base)
-        new_path = os.path.join(final_shard, name)
+        # ── ⑦ 移动到编号桶目录 ──
+        image_base = os.path.join(library_root, "image") if library_root else ""
+        bucket_dir = assign_bucket(image_base) if image_base else library_root
+        new_path = os.path.join(bucket_dir, name)
 
         if os.path.exists(new_path):
             suffix = 1
@@ -105,7 +107,7 @@ def ingest_albums(albums: list[dict], on_album=None) -> dict:
             new_path = f"{new_path}_{suffix}"
 
         try:
-            os.makedirs(final_shard, exist_ok=True)
+            os.makedirs(bucket_dir, exist_ok=True)
             if os.path.normpath(folder_path) != os.path.normpath(new_path):
                 shutil.move(folder_path, new_path)
         except OSError as e:
@@ -116,9 +118,9 @@ def ingest_albums(albums: list[dict], on_album=None) -> dict:
             continue
 
         # ── ⑧ 生成缩略图 ──
-        from components.video.scanner import album_thumb_path, generate_album_thumb, generate_album_thumbs
+        from components.image.scanner import album_thumb_path, generate_album_thumb, generate_album_thumbs
         first = _find_first_image(new_path)
-        thumb_dst = album_thumb_path(new_path, tags)
+        thumb_dst = album_thumb_path(new_path, fingerprint)
         cover_val = ""
         if first and generate_album_thumb(first, thumb_dst):
             cover_val = thumb_dst
@@ -126,22 +128,24 @@ def ingest_albums(albums: list[dict], on_album=None) -> dict:
         thumb_ok, _ = generate_album_thumbs(new_path, width=480)
         _log.info("缩略图 %s: %d/%d", name, thumb_ok, image_count)
 
-        # ── ⑨ 写入数据库 ──
-        import json as _json
-        tj = _json.dumps(tags, ensure_ascii=False)
+        # ── ⑨ 写入数据库（新 schema：无 tags/tag1~4 列，多对多标签）──
         try:
             conn = sqlite3.connect(_img_db_path("image"))
+            conn.execute("PRAGMA foreign_keys=ON")
             conn.execute(
                 "INSERT INTO albums(id, name, path, fingerprint, "
-                "image_count, file_size, tags, tag1, tag2, tag3, tag4, cover, added_at) "
-                "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                "image_count, file_size, cover, added_at) "
+                "VALUES(?,?,?,?,?,?,?,?)",
                 (_gen_id(), name, new_path, fingerprint,
                  image_count, total_size,
-                 tj, tags[0], tags[1], tags[2], tags[3],
                  cover_val,
                  datetime.now().strftime("%Y-%m-%d %H:%M")))
             conn.commit()
             conn.close()
+
+            # 多对多标签
+            if tags:
+                set_tags_for_album(fingerprint, tags)
         except Exception as e:
             error += 1
             if on_album:
@@ -153,7 +157,13 @@ def ingest_albums(albums: list[dict], on_album=None) -> dict:
         if on_album:
             on_album(done, total, {"status": "ok", "name": name,
                      "match": None, "error": None,
-                     "tags": "/".join(tags)})
+                     "tags": "/".join(tags) if tags else ""})
+
+    # ── ⑩ 入库完成，备份到 image.json ──
+    try:
+        dump_image(lid)
+    except Exception as e:
+        _log.warning("image.json 备份失败: %s", e)
 
     result = {"ok": ok, "dup": dup, "invalid": invalid, "error": error, "total": total}
     _log.info("图集入库完成: 成功%d 重复%d 无效%d 错误%d / 共%d",

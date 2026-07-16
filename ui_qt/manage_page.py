@@ -32,7 +32,7 @@ _log = logging.getLogger("manage")
 
 from components.database.video import _connect, find
 from components import library
-from components.tagger import load_tree, load_duration
+from components.tagger import load_duration, merge_tags, tag_list
 from components.video.scanner import get_video_duration
 from ui_qt.styles import C
 from ui_qt.widgets.page_nav import PageNav
@@ -147,6 +147,11 @@ class ManagePage(QWidget):
         batch_btn.clicked.connect(self._batch_edit_tags)
         action_row.addWidget(batch_btn)
 
+        merge_btn = QPushButton("合并标签")
+        merge_btn.setToolTip("将一个标签合并到另一个标签（所有文件中的旧标签替换为新标签）")
+        merge_btn.clicked.connect(self._merge_tags)
+        action_row.addWidget(merge_btn)
+
         action_row.addStretch()
         main_layout.addLayout(action_row)
 
@@ -188,8 +193,13 @@ class ManagePage(QWidget):
 
     def _init_config(self):
         """加载标签树和时长配置，填充筛选下拉框。"""
-        self._tag_tree = load_tree()
+        from components import library
+        self._tag_tree = {}
         self._dur_config = load_duration()
+
+        if not library.current_id():
+            return
+
         tree = self._tag_tree
 
         # 填充第一级下拉
@@ -202,13 +212,8 @@ class ManagePage(QWidget):
         self.ft_lv1.blockSignals(False)
 
         # 收集所有二级和三级标签（跨一级标签去重）
-        all_types: set[str] = set()
-        all_methods: set[str] = set()
-        for types in tree.values():
-            for t, methods in types.items():
-                all_types.add(t)
-                for m in methods:
-                    all_methods.add(m)
+        all_types = [t["name"] for t in tag_list() if t.get("count", 0) > 0]
+        all_methods = []
 
         # 填充第二级下拉
         self.ft_lv2.blockSignals(True)
@@ -232,6 +237,12 @@ class ManagePage(QWidget):
 
     def _start_async_load(self):
         """启动后台线程加载数据，UI 立即响应"""
+        from components import library
+        if not library.current_id():
+            self.st.setText("请先创建或选择一个库")
+            self.st.setStyleSheet("color: #e9a040; font-size: 12px;")
+            return
+
         self.st.setText("加载中...")
         self.st.setStyleSheet("color: grey; font-size: 12px;")
 
@@ -245,6 +256,10 @@ class ManagePage(QWidget):
 
     def _reload(self):
         """静默后台重新加载（用于标签修改后刷新）"""
+        from components import library
+        if not library.current_id():
+            return
+
         class _Loader(QThread):
             loaded = QtSignal(list)
             def run(self): self.loaded.emit(find(page=1, limit=999999, sort="newest")[0])
@@ -264,15 +279,7 @@ class ManagePage(QWidget):
     # ── 筛选 ────────────────────────────────────────────────
 
     def _filtered(self) -> list[dict]:
-        """根据当前搜索/筛选条件过滤记录
-
-        两种模式:
-          - 「文件名」: 按文件名关键词（大小写不敏感）模糊匹配
-          - 「标签」: 按三个标签下拉框的值精确匹配数据库的 tag1/tag2/tag3 列
-
-        Returns:
-            list[dict]: 过滤后的记录列表
-        """
+        """根据当前搜索/筛选条件过滤记录（v3 扁平标签）。"""
         entries = self._entries
         mode = self.search_mode.currentText()
         if mode == "文件名":
@@ -283,15 +290,13 @@ class ManagePage(QWidget):
                     if kw in os.path.basename(e["path"]).lower()
                 ]
         else:
-            # 标签模式下逐层筛选
+            # 标签模式：选中标签 AND 匹配
             v1 = self.ft_lv1.currentText()
-            v2 = self.ft_lv2.currentText()
-            v3 = self.ft_lv3.currentText()
-            for lv, col in [(v1, "tag1"), (v2, "tag2"), (v3, "tag3")]:
-                if lv and lv != "全部":
-                    entries = [
-                        e for e in entries if (e.get(col) or "") == lv
-                    ]
+            if v1 and v1 != "全部":
+                entries = [
+                    e for e in entries
+                    if v1 in (e.get("tags") or [])
+                ]
         return entries
 
     def _on_search(self):
@@ -593,55 +598,12 @@ class ManagePage(QWidget):
         dlg.exec()
 
     def _apply_single_tag(self, entry: dict, picker: TagPicker, dlg: QDialog):
-        """保存单条标签修改：更新数据库 + 移动文件到新目录
-
-        Args:
-            entry: 视频记录 dict
-            picker: TagPicker 实例，通过 values() 获取新标签
-            dlg: 待关闭的 QDialog
-        """
+        """v3: 只更新标签关联"""
+        from components.tagger import set_tags_for_video
         new_tags = [v for v in picker.values() if v]
-
-        # 保留原有的时长标签（tag4）
-        old_tags = json.loads(entry.get("tags") or "[]")
-        if len(old_tags) > 3:
-            new_tags.append(old_tags[3])
-
-        # 更新数据库
-        conn = _connect()
-        conn.execute(
-            "UPDATE videos SET tags=?, tag1=?, tag2=?, tag3=? WHERE id=?",
-            (
-                json.dumps(new_tags, ensure_ascii=False),
-                new_tags[0] if len(new_tags) > 0 else "",
-                new_tags[1] if len(new_tags) > 1 else "",
-                new_tags[2] if len(new_tags) > 2 else "",
-                entry["id"],
-            ),
-        )
-        conn.commit()
-        conn.close()
-
-        # 将文件从原目录移动到新标签目录
-        old_path = entry["path"]
-        if old_path and os.path.exists(old_path) and new_tags:
-            dest_dir = os.path.join(self._root, "视频", *new_tags)
-            try:
-                os.makedirs(dest_dir, exist_ok=True)
-                fn = os.path.basename(old_path)
-                dst = os.path.join(dest_dir, fn)
-                if old_path != dst and not os.path.exists(dst):
-                    shutil.move(old_path, dst)
-                    conn2 = _connect()
-                    conn2.execute(
-                        "UPDATE videos SET path=? WHERE id=?",
-                        (dst, entry["id"]),
-                    )
-                    conn2.commit()
-                    conn2.close()
-            except OSError:
-                pass
-
+        md5_val = entry.get("md5", "")
+        if md5_val:
+            set_tags_for_video(md5_val, new_tags)
         dlg.accept()
         self._reload()
         self.st.setText("标签已更新")
@@ -675,7 +637,7 @@ class ManagePage(QWidget):
 
         dlg = QDialog(self)
         dlg.setWindowTitle(f"批量改标签 ({len(checked)}个)")
-        dlg.setMinimumWidth(520)
+        dlg.setMinimumWidth(350)
         dlg.setStyleSheet(f"""
             QDialog {{ background-color: {C['bg']}; }}
             QLabel {{ color: {C['text']}; font-size: 13px; }}
@@ -685,39 +647,8 @@ class ManagePage(QWidget):
         layout.setSpacing(16)
         layout.setContentsMargins(20, 20, 20, 16)
 
-        # 构建所有可选标签列表
-        lv1_keys = list(tree.keys())
-        all_types: set[str] = set()
-        all_methods: set[str] = set()
-        for types in tree.values():
-            for t, methods in types.items():
-                all_types.add(t)
-                for m in methods:
-                    all_methods.add(m)
-
-        # 标签下拉行（非级联，各自独立显示所有可选值）
-        picker_row = QHBoxLayout()
-        picker_row.setSpacing(8)
-
-        self._batch_lv1 = StyledComboBox()
-        self._batch_lv1.addItems(lv1_keys)
-        if lv1_keys:
-            self._batch_lv1.setCurrentText(lv1_keys[0])
-        self._batch_lv1.setMinimumWidth(140)
-        picker_row.addWidget(self._batch_lv1)
-
-        self._batch_lv2 = StyledComboBox()
-        self._batch_lv2.addItems(sorted(all_types))
-        self._batch_lv2.setMinimumWidth(140)
-        picker_row.addWidget(self._batch_lv2)
-
-        self._batch_lv3 = StyledComboBox()
-        self._batch_lv3.addItems(sorted(all_methods))
-        self._batch_lv3.setMinimumWidth(160)
-        picker_row.addWidget(self._batch_lv3)
-
-        picker_row.addStretch()
-        layout.addLayout(picker_row)
+        self._batch_picker = TagPicker([])
+        layout.addWidget(self._batch_picker)
 
         # 按钮行
         btn_layout = QHBoxLayout()
@@ -749,92 +680,100 @@ class ManagePage(QWidget):
         dlg.exec()
 
     def _apply_batch_tag(self, checked: list[dict], dlg: QDialog):
-        """应用批量标签修改
-
-        对每条勾选记录:
-          1. 重新检测视频时长并判定时长标签
-          2. 更新数据库
-          3. 移动文件到新标签目录
-
-        Args:
-            checked: 勾选的记录列表
-            dlg: 待关闭的 QDialog
-        """
-        new_tags = [
-            v for v in [
-                self._batch_lv1.currentText(),
-                self._batch_lv2.currentText(),
-                self._batch_lv3.currentText(),
-            ] if v
-        ]
-
-        conn = _connect()
-        dur_config = self._dur_config
-        moved = 0
-
+        """应用批量标签修改（v3：只更新标签关联，不移动文件）"""
+        from components.tagger import set_tags_for_video
+        new_tags = self._batch_picker.values()
+        updated = 0
         for entry in checked:
-            all_tags = list(new_tags)
-            old_tags = json.loads(entry.get("tags") or "[]")
-            # 保留原有的时长标签（tag4），后续可能被重新检测覆盖
-            if len(old_tags) > 3:
-                all_tags.append(old_tags[3])
-
-            # 重新检测视频时长并判定时长标签
-            old_path = entry["path"]
-            if old_path and os.path.exists(old_path):
-                try:
-                    dur_min = get_video_duration(old_path)
-                    if dur_min:
-                        prod = new_tags[2] if len(new_tags) > 2 else "default"
-                        threshold_str = dur_config.get(
-                            prod, dur_config.get("default", "3min")
-                        )
-                        try:
-                            threshold = float(str(threshold_str).replace("min", ""))
-                        except (ValueError, AttributeError):
-                            threshold = 3
-                        dur_tag = "短" if dur_min <= threshold else "长"
-                        if len(all_tags) > 3:
-                            all_tags[3] = dur_tag
-                        else:
-                            all_tags.append(dur_tag)
-                except Exception:
-                    pass
-
-            # 更新数据库
-            conn.execute(
-                "UPDATE videos SET tags=?, tag1=?, tag2=?, tag3=?, tag4=? WHERE id=?",
-                (
-                    json.dumps(all_tags, ensure_ascii=False),
-                    all_tags[0] if len(all_tags) > 0 else "",
-                    all_tags[1] if len(all_tags) > 1 else "",
-                    all_tags[2] if len(all_tags) > 2 else "",
-                    all_tags[3] if len(all_tags) > 3 else "",
-                    entry["id"],
-                ),
-            )
-
-            # 移动文件到新标签目录
-            if old_path and os.path.exists(old_path):
-                try:
-                    dest_dir = os.path.join(self._root, "视频", *all_tags)
-                    os.makedirs(dest_dir, exist_ok=True)
-                    fn = os.path.basename(old_path)
-                    dst = os.path.join(dest_dir, fn)
-                    if old_path != dst and not os.path.exists(dst):
-                        shutil.move(old_path, dst)
-                        conn.execute(
-                            "UPDATE videos SET path=? WHERE id=?",
-                            (dst, entry["id"]),
-                        )
-                        moved += 1
-                except OSError:
-                    pass
-
-        conn.commit()
-        conn.close()
+            md5_val = entry.get("md5", "")
+            if md5_val and new_tags:
+                set_tags_for_video(md5_val, new_tags)
+                updated += 1
         dlg.accept()
+        self.st.setText(f"已更新 {updated} 个视频")
+        self.st.setStyleSheet("color: green; font-size: 12px;")
+        self._reload()
 
-        self.st.setText(f"已更新 {len(checked)} 个视频 (移动{moved})")
+    def _merge_tags(self):
+        """合并标签弹窗：将旧标签替换为新标签（所有文件中）。"""
+        from components.tagger import tag_usage_stats
+
+        stats = tag_usage_stats()
+        tree = self._tag_tree
+
+        # 收集所有可合并标签名
+        all_names = sorted(stats.keys()) if stats else sorted(
+            [k for k in tree.keys()])
+
+        dlg = QDialog(self)
+        dlg.setWindowTitle("合并标签")
+        dlg.setFixedSize(400, 250)
+        dlg.setStyleSheet(f"""
+            QDialog {{ background-color: {C['bg']}; }}
+            QLabel {{ color: {C['text']}; font-size: 13px; }}
+        """)
+
+        layout = QVBoxLayout(dlg)
+        layout.setSpacing(12)
+        layout.setContentsMargins(20, 20, 20, 16)
+
+        layout.addWidget(QLabel("将旧标签合并到新标签（旧标签将从所有文件中移除）"))
+
+        # 旧标签
+        layout.addWidget(QLabel("旧标签（将被替换）："))
+        old_cb = StyledComboBox()
+        old_cb.addItems(all_names)
+        layout.addWidget(old_cb)
+
+        # 新标签
+        layout.addWidget(QLabel("新标签（替换为）："))
+        new_cb = StyledComboBox()
+        new_cb.addItems(all_names)
+        layout.addWidget(new_cb)
+
+        # 使用统计提示
+        hint = QLabel()
+        hint.setStyleSheet("color: #5a6a7e; font-size: 11px;")
+        layout.addWidget(hint)
+
+        def _update_hint():
+            old = old_cb.currentText()
+            new = new_cb.currentText()
+            old_count = stats.get(old, {}).get("total", 0)
+            new_count = stats.get(new, {}).get("total", 0)
+            hint.setText(f"「{old}」({old_count}个文件) → 「{new}」({new_count}个文件)")
+
+        old_cb.currentTextChanged.connect(_update_hint)
+        new_cb.currentTextChanged.connect(_update_hint)
+        if all_names:
+            _update_hint()
+
+        # 按钮
+        btn_layout = QHBoxLayout()
+        btn_layout.addStretch()
+
+        cancel_btn = QPushButton("取消")
+        cancel_btn.clicked.connect(dlg.reject)
+        btn_layout.addWidget(cancel_btn)
+
+        apply_btn = QPushButton("执行合并")
+        apply_btn.setStyleSheet(f"""
+            QPushButton {{ background-color: {C['accent']}; color: #000;
+            border: none; border-radius: 6px; padding: 6px 18px; font-weight: 600; }}
+            QPushButton:hover {{ background-color: #00d4a0; }}
+        """)
+        apply_btn.clicked.connect(
+            lambda: self._do_merge(old_cb.currentText(), new_cb.currentText(), dlg))
+        btn_layout.addWidget(apply_btn)
+
+        layout.addLayout(btn_layout)
+        dlg.exec()
+
+    def _do_merge(self, old_name: str, new_name: str, dlg: QDialog):
+        if not old_name or not new_name or old_name == new_name:
+            return
+        merge_tags(self._tag_tree, old_name, new_name)
+        dlg.accept()
+        self.st.setText(f"已合并: 「{old_name}」→「{new_name}」")
         self.st.setStyleSheet("color: green; font-size: 12px;")
         self._reload()

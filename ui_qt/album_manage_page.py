@@ -12,7 +12,8 @@ _log = logging.getLogger("album_manage")
 
 from components.database.image import _connect, find_albums, delete_albums_batch, update_album_tags
 from components import library
-from components.tagger import load_image_scale, image_scale_tag
+from components.tagger import (load_image_scale, image_scale_tag,
+                                tag_list, merge_tags)
 from ui_qt.styles import C
 from ui_qt.widgets.page_nav import PageNav
 from ui_qt.widgets.tag_picker import TagPicker
@@ -111,6 +112,11 @@ class AlbumManagePage(QWidget):
         batch_btn.clicked.connect(self._batch_edit_tags)
         action_row.addWidget(batch_btn)
 
+        merge_btn = QPushButton("合并标签")
+        merge_btn.setToolTip("将一个标签合并到另一个标签")
+        merge_btn.clicked.connect(self._merge_tags)
+        action_row.addWidget(merge_btn)
+
         repair_btn = QPushButton("修复库")
         repair_btn.clicked.connect(self._repair)
         action_row.addWidget(repair_btn)
@@ -181,13 +187,8 @@ class AlbumManagePage(QWidget):
         self.ft_lv1.setCurrentText("全部")
         self.ft_lv1.blockSignals(False)
 
-        all_types: set[str] = set()
-        all_sub: set[str] = set()
-        for types in tree.values():
-            for t, methods in types.items():
-                all_types.add(t)
-                for m in methods:
-                    all_sub.add(m)
+        all_types = [t["name"] for t in tag_list() if t.get("count", 0) > 0]
+        all_sub = []
 
         self.ft_lv2.blockSignals(True)
         self.ft_lv2.clear()
@@ -533,13 +534,8 @@ class AlbumManagePage(QWidget):
 
         # 标签下拉行（非级联，各自显示所有可选值）
         lv1_keys = list(tree.keys())
-        all_types: set[str] = set()
-        all_sub: set[str] = set()
-        for types in tree.values():
-            for t, methods in types.items():
-                all_types.add(t)
-                for m in methods:
-                    all_sub.add(m)
+        all_types = [t["name"] for t in tag_list() if t.get("count", 0) > 0]
+        all_sub = []
 
         picker_row = QHBoxLayout()
         picker_row.setSpacing(8)
@@ -610,6 +606,80 @@ class AlbumManagePage(QWidget):
 
         dlg.accept()
         self.st.setText(f"已更新 {len(checked)} 个图集")
+        self.st.setStyleSheet("color: green; font-size: 12px;")
+        self._reload()
+
+    def _merge_tags(self):
+        """合并标签弹窗（图集版）"""
+        from components.tagger import tag_usage_stats
+        from ui_qt.widgets.controls import StyledComboBox
+
+        stats = tag_usage_stats()
+        tree = self._tag_tree if hasattr(self, '_tag_tree') else _load_tag_tree()
+        all_names = sorted(stats.keys()) if stats else sorted(tree.keys())
+
+        dlg = QDialog(self)
+        dlg.setWindowTitle("合并标签")
+        dlg.setFixedSize(400, 250)
+        dlg.setStyleSheet(f"""
+            QDialog {{ background-color: {C['bg']}; }}
+            QLabel {{ color: {C['text']}; font-size: 13px; }}
+        """)
+
+        layout = QVBoxLayout(dlg)
+        layout.setSpacing(12)
+        layout.setContentsMargins(20, 20, 20, 16)
+
+        layout.addWidget(QLabel("将旧标签合并到新标签"))
+
+        layout.addWidget(QLabel("旧标签（将被替换）："))
+        old_cb = StyledComboBox()
+        old_cb.addItems(all_names)
+        layout.addWidget(old_cb)
+
+        layout.addWidget(QLabel("新标签（替换为）："))
+        new_cb = StyledComboBox()
+        new_cb.addItems(all_names)
+        layout.addWidget(new_cb)
+
+        hint = QLabel()
+        hint.setStyleSheet("color: #5a6a7e; font-size: 11px;")
+        layout.addWidget(hint)
+
+        def _update_hint():
+            o, n = old_cb.currentText(), new_cb.currentText()
+            hint.setText(
+                f"「{o}」({stats.get(o,{}).get('total',0)}个) → "
+                f"「{n}」({stats.get(n,{}).get('total',0)}个)")
+
+        old_cb.currentTextChanged.connect(_update_hint)
+        new_cb.currentTextChanged.connect(_update_hint)
+        if all_names:
+            _update_hint()
+
+        btn_layout = QHBoxLayout()
+        btn_layout.addStretch()
+        cancel_btn = QPushButton("取消")
+        cancel_btn.clicked.connect(dlg.reject)
+        btn_layout.addWidget(cancel_btn)
+        apply_btn = QPushButton("执行合并")
+        apply_btn.setStyleSheet(f"""
+            QPushButton {{ background-color: {C['accent']}; color: #000;
+            border: none; border-radius: 6px; padding: 6px 18px; font-weight: 600; }}
+        """)
+        apply_btn.clicked.connect(
+            lambda: self._do_merge(old_cb.currentText(), new_cb.currentText(), dlg))
+        btn_layout.addWidget(apply_btn)
+        layout.addLayout(btn_layout)
+        dlg.exec()
+
+    def _do_merge(self, old_name: str, new_name: str, dlg: QDialog):
+        if not old_name or not new_name or old_name == new_name:
+            return
+        merge_tags(self._tag_tree if hasattr(self, '_tag_tree') else {},
+                   old_name, new_name)
+        dlg.accept()
+        self.st.setText(f"已合并: 「{old_name}」→「{new_name}」")
         self.st.setStyleSheet("color: green; font-size: 12px;")
         self._reload()
 

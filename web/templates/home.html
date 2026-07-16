@@ -27,7 +27,11 @@ body {
     border-bottom: 1px solid var(--border); padding: 0 24px;
 }
 .topbar-inner { max-width: 1100px; margin: 0 auto; display: flex; align-items: center; justify-content: space-between; height: 52px; }
-.topbar .logo { font-size: 18px; font-weight: 700; color: var(--green); text-decoration: none; letter-spacing: -.5px; display: flex; align-items: center; gap: 6px; }
+.topbar .logo { font-size: 26px; font-weight: 800; letter-spacing: -.5px; white-space: nowrap; text-decoration: none; color: transparent; display: flex; align-items: center; gap: 6px;
+    background: linear-gradient(180deg, rgba(255,255,255,0.95) 0%, rgba(255,150,180,0.8) 40%, rgba(255,64,136,0.6) 100%);
+    -webkit-background-clip: text; background-clip: text;
+    filter: drop-shadow(0 2px 4px rgba(0,0,0,0.4)) drop-shadow(0 0 24px rgba(255,64,136,0.25));
+}
 .topbar .logo .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--green); }
 .topbar-actions { display: flex; gap: 6px; align-items: center; }
 .topbar-actions a {
@@ -129,8 +133,8 @@ body {
 .footer { text-align: center; margin-top: 48px; }
 .footer-stats { display: flex; gap: 32px; justify-content: center; flex-wrap: wrap; }
 .footer-stat { text-align: center; }
-.footer-stat .val { font-size: 22px; font-weight: 700; color: var(--text); }
-.footer-stat .lbl { font-size: 11px; color: var(--text-muted); margin-top: 2px; }
+.footer-stat .val { font-size: 36px; font-weight: 800; color: #ff4088; text-shadow: 0 0 20px rgba(255,64,136,0.3); }
+.footer-stat .lbl { font-size: 13px; color: #8899aa; margin-top: 4px; letter-spacing: 1px; }
 
 @media (max-width: 640px) {
     .entries { flex-direction: column; align-items: center; gap: 14px; }
@@ -147,7 +151,7 @@ body {
     <div class="topbar-inner">
         <a href="/" class="logo"><span class="dot"></span>MediaVault</a>
         <div class="topbar-actions">
-            <a href="/video" class="nav-video">📋 视频库</a>
+            <a href="/video" class="nav-video">📋 媒体库</a>
             {% if has_login %}<a href="/logout">登出</a>{% endif %}
         </div>
     </div>
@@ -155,39 +159,31 @@ body {
 
 <div class="main">
     <div class="hero">
-        <div class="hero-icon">🎬</div>
-        <h1>MediaVault</h1>
-        <div class="lib-name">{{ lib_path or '媒体管理库' }}</div>
         <div class="divider"></div>
     </div>
 
     <div class="entries">
         <!-- 视频 -->
         <a href="/video" class="entry entry-video">
-            <div class="icon">🎬</div>
-            <h2>视频</h2>
+            <h2>🎬 视频</h2>
             <span class="count">{{ video_count }} 个视频</span>
         </a>
 
         <!-- 图集 -->
-        {% if image_count %}
-        <a href="/albums" class="entry entry-image">
-            <div class="icon">🖼️</div>
-            <h2>图集</h2>
+        <a href="/image" class="entry entry-image">
+            <h2>🖼️ 图集</h2>
             <span class="count">{{ image_count }} 个图集</span>
         </a>
-        {% else %}
-        <div class="entry entry-image disabled">
-            <div class="icon">🖼️</div>
-            <h2>图集</h2>
-            <span class="hint">暂无图集</span>
+
+        <!-- 音乐（待开发） -->
+        <div class="entry entry-music disabled">
+            <h2>🎵 音乐</h2>
+            <span class="hint">即将推出</span>
         </div>
-        {% endif %}
 
         <!-- 音乐 -->
         <div class="entry entry-music disabled">
-            <div class="icon">🎵</div>
-            <h2>音乐</h2>
+            <h2>🎵 音乐</h2>
             <span class="hint">即将推出</span>
         </div>
     </div>
@@ -197,7 +193,7 @@ body {
         <h3>🖼️ 最近图集</h3>
         <div class="album-row">
             {% for a in recent_albums %}
-            <a href="/albums/{{ a.id }}" class="album-card">
+            <a href="/image/{{ a.id }}" class="album-card">
                 <div class="ac-thumb">
                     {% if a.has_cover %}
                     <img src="/album_thumb/{{ a.id }}" alt="" loading="lazy">
@@ -219,15 +215,11 @@ body {
         <div class="footer-stats">
             <div class="footer-stat">
                 <div class="val">{{ video_count }}</div>
-                <div class="lbl">视频文件</div>
+                <div class="lbl">视频</div>
             </div>
             <div class="footer-stat">
                 <div class="val">{{ image_count }}</div>
-                <div class="lbl">图片文件</div>
-            </div>
-            <div class="footer-stat">
-                <div class="val">{{ lib_path or '—' }}</div>
-                <div class="lbl">库路径</div>
+                <div class="lbl">图集</div>
             </div>
         </div>
     </div>
