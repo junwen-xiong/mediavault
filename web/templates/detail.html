@@ -26,9 +26,9 @@ body.fs-mode { background: #000; overflow: hidden; }
 }
 body.fs-mode .topbar { display: none; }
 .topbar-inner { max-width: 100%; margin: 0 auto; display: flex; align-items: center; height: 48px; gap: 12px; }
-.topbar a { color: #ff80a8; text-decoration: none; font-size: 13px; display: flex; align-items: center; gap: 4px; white-space: nowrap; }
-.topbar a:hover { color: #ff4088; }
-.topbar .fn { font-size: 14px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex:1; }
+.topbar a { color: #93c5fd; text-decoration: none; font-size: 13px; display: flex; align-items: center; gap: 4px; white-space: nowrap; transition: color .2s; }
+.topbar a:hover { color: #bfdbfe; }
+.topbar .fn { font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex:1; color: #bfdbfe; }
 
 /* ── 全屏控制栏 (仅全屏显示) ── */
 .fs-bar {
@@ -101,10 +101,10 @@ body.fs-mode .container { display: none; }
 /* ── 操作栏 ── */
 .actions { display: flex; gap: 8px; margin-bottom: 20px; flex-wrap: wrap; align-items: center; }
 .btn { padding: 8px 18px; border-radius: 8px; font-size: 13px; font-weight: 500; text-decoration: none; border: none; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; transition: all .2s; background: transparent; }
-.btn-primary { background: rgba(255,64,136,0.3); color: #ff80a8; border: 1px solid #ff4088; }
-.btn-primary:hover { background: rgba(255,64,136,0.5); color: #ffb0c8; box-shadow: 0 0 12px rgba(255,64,136,0.2); }
-.btn-outline { border: 1px solid rgba(255,64,136,0.2); color: #b08898; background: rgba(255,64,136,0.06); }
-.btn-outline:hover { border-color: #ff4088; color: #ff80a8; background: rgba(255,64,136,0.12); }
+.btn-primary { background: linear-gradient(135deg, rgba(96,165,250,0.3), rgba(59,130,246,0.2)); color: #93c5fd; border: 1px solid rgba(96,165,250,0.4); }
+.btn-primary:hover { background: linear-gradient(135deg, rgba(96,165,250,0.45), rgba(59,130,246,0.3)); color: #bfdbfe; box-shadow: 0 0 16px rgba(96,165,250,0.2); }
+.btn-outline { border: 1px solid rgba(148,163,184,0.2); color: #94a3b8; background: rgba(148,163,184,0.06); }
+.btn-outline:hover { border-color: #94a3b8; color: #cbd5e0; background: rgba(148,163,184,0.12); }
 select { color-scheme: dark; }
 
 /* 自动播放下一个倒计时蒙层 */
@@ -115,7 +115,7 @@ select { color-scheme: dark; }
     box-shadow: 0 12px 48px rgba(0,0,0,.6);
 }
 .overlay .title { font-size: 13px; color: var(--text-dim); margin-bottom: 8px; }
-.overlay .count { font-size: 48px; font-weight: 700; color: #ff4088; line-height: 1; }
+.overlay .count { font-size: 48px; font-weight: 700; color: #60a5fa; line-height: 1; text-shadow: 0 0 30px rgba(96,165,250,0.3); }
 .overlay .btns { margin-top: 14px; display: flex; gap: 8px; justify-content: center; }
 .overlay .btns button { padding: 7px 16px; border-radius: 6px; font-size: 13px; cursor: pointer; }
 .overlay .btn-skip { border: 1px solid var(--border); background: transparent; color: var(--text); }
@@ -123,10 +123,14 @@ select { color-scheme: dark; }
 
 /* ── 信息 ── */
 .info-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 10px; margin-bottom: 20px; }
-.info-card { background: var(--card); border: 1px solid var(--border); padding: 14px 16px; border-radius: var(--radius); }
+.info-card { background: var(--card); border: 1px solid var(--border); padding: 14px 16px; border-radius: var(--radius); transition: border-color .25s; }
+.info-card:hover { border-color: var(--border-hover); }
 .info-card .label { font-size: 10px; color: var(--text-muted); text-transform: uppercase; letter-spacing: .5px; margin-bottom: 4px; }
-.info-card .value { font-size: 14px; font-weight: 500; }
-.info-card .value.tags { color: var(--amber); }
+.info-card .value { font-size: 14px; font-weight: 600; }
+.info-card .value.tags { color: #e9a040; }
+.info-card:nth-child(2) .value { color: #60a5fa; }
+.info-card:nth-child(3) .value { color: #34d399; }
+.info-card:nth-child(4) .value { color: #a78bfa; }
 
 .broken { text-align: center; padding: 60px; background: var(--card); border-radius: var(--radius); border: 1px solid var(--border); }
 .broken .icon { font-size: 48px; margin-bottom: 12px; }
@@ -149,20 +153,32 @@ select { color-scheme: dark; }
 .cat-card .cc-thumb { height: 105px; background: #0a0f1a; display: flex; align-items: center; justify-content: center; }
 .cat-card .cc-thumb img { width: 100%; height: 100%; object-fit: cover; }
 .cat-card .cc-info { padding: 7px 9px; }
-.cat-card .cc-fn { font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--text); }
-.cat-card .cc-meta { font-size: 10px; color: var(--text-dim); display: flex; justify-content: space-between; margin-top: 3px; }
+.cat-card .cc-fn { font-size: 11px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: #93c5fd; }
+.cat-card .cc-meta { font-size: 10px; color: #6b8aaa; display: flex; justify-content: space-between; margin-top: 3px; }
 .cat-empty { color: var(--text-muted); font-size: 12px; padding: 12px 0; }
 
 /* ── 标签迷你芯片 ── */
 .tag-mini { font-size: 10px; padding: 2px 7px; border-radius: 4px; border: 1px solid; white-space: nowrap; font-weight: 600; }
-    display: inline-block; padding: 1px 7px; border-radius: 8px;
-    font-size: 10px; border: 1px solid; background: rgba(255,255,255,.04);
-    line-height: 1.6; margin: 1px;
-}
+
+/* ── 标签编辑面板 ── */
+.tag-editor-panel { margin-top:12px; background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); padding: 14px 16px; }
+.tag-editor-panel .te-title { font-size: 12px; color: #a78bfa; margin-bottom: 10px; font-weight: 600; letter-spacing: .5px; }
+.tag-editor-panel .te-row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+.tag-editor-panel .te-chips { display:flex; gap:4px; flex-wrap:wrap; align-items:center; }
+.tag-editor-panel .te-search-wrap { position:relative; flex:1; min-width:130px; }
+.tag-editor-panel .te-search { width:100%; background:#0a1222; border:1px solid rgba(168,85,247,0.25); color:#d8c8f0; padding:7px 10px; border-radius:6px; font-size:13px; outline:none; transition:all .2s; }
+.tag-editor-panel .te-search:focus { border-color:#a855f7; box-shadow:0 0 0 2px rgba(168,85,247,0.12); }
+.tag-editor-panel .te-search::placeholder { color:#6a5a7a; }
+.te-suggest { display:none; position:absolute; top:100%; left:0; right:0; z-index:50; background:var(--surface); border:1px solid var(--border); border-radius:6px; margin-top:2px; max-height:200px; overflow-y:auto; }
+.te-suggest div { padding:7px 10px; cursor:pointer; font-size:13px; border-bottom:1px solid var(--border); color:var(--text); transition:background .15s; }
+.te-suggest div:hover { background:rgba(168,85,247,0.1); color:#d8c0f0; }
+.tag-editor-panel .te-save { background:linear-gradient(135deg,#a855f7,#7c3aed); color:#fff; border:none; padding:7px 18px; border-radius:6px; cursor:pointer; font-size:12px; font-weight:600; transition:all .2s; }
+.tag-editor-panel .te-save:hover { box-shadow:0 0 16px rgba(168,85,247,0.3); }
+.te-msg { font-size:11px; }
 
 /* ── 底部快捷键提示栏 ── */
-.kbd-hint { text-align: center; font-size: 11px; color: var(--text-muted); margin-top: 16px; padding: 8px; }
-.kbd-hint kbd { background: var(--card); border: 1px solid var(--border); border-radius: 3px; padding: 1px 6px; font-size: 10px; margin: 0 2px; }
+.kbd-hint { text-align: center; font-size: 11px; color: #5a6a80; margin-top: 16px; padding: 8px; }
+.kbd-hint kbd { background: var(--card); border: 1px solid var(--border); border-radius: 3px; padding: 1px 6px; font-size: 10px; margin: 0 2px; color: #93c5fd; }
 
 @media (max-width: 640px) { .container { padding: 12px; } .overlay { padding: 20px 28px; } #playlist { width: 100%; right: -100%; } }
 </style>
@@ -187,7 +203,7 @@ select { color-scheme: dark; }
         <a href="/video?sort={{ sort }}&tags={{ tags }}&search={{ search }}">📋 列表</a>
         <span class="fn">{{ media.filename }}</span>
         {% if pos_info %}
-        <span style="font-size:11px;color:var(--text-muted);white-space:nowrap;">{{ pos_info.pos }}/{{ pos_info.total }}</span>
+        <span style="font-size:11px;color:#6b8aaa;white-space:nowrap;font-weight:600;">{{ pos_info.pos }}/{{ pos_info.total }}</span>
         {% endif %}
     </div>
 </div>
@@ -278,17 +294,16 @@ select { color-scheme: dark; }
     </div>
 
     <!-- 标签编辑 — 扁平多对多（搜索 + 芯片） -->
-    <div style="margin-top:12px;background:#111827;border:1px solid #1e2d45;border-radius:8px;padding:12px;position:relative;">
-        <div style="font-size:12px;color:#8899aa;margin-bottom:8px;">🏷 改标签</div>
-        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
-            <div id="dtagChips" style="display:flex;gap:4px;flex-wrap:wrap;align-items:center;"></div>
-            <div style="position:relative;flex:1;min-width:130px;">
-                <input type="text" id="dtagSearch" placeholder="搜索添加标签..."
-                       style="width:100%;background:#0a0f1a;border:1px solid #1e2d45;color:#cdd6e0;padding:5px 8px;border-radius:6px;font-size:13px;outline:none;box-sizing:border-box;">
-                <div id="dtagSuggest" style="display:none;position:absolute;top:100%;left:0;right:0;z-index:50;background:#0b1120;border:1px solid #1e2d45;border-radius:6px;margin-top:2px;max-height:200px;overflow-y:auto;"></div>
+    <div class="tag-editor-panel">
+        <div class="te-title">🏷 改标签</div>
+        <div class="te-row">
+            <div id="dtagChips" class="te-chips"></div>
+            <div class="te-search-wrap">
+                <input type="text" id="dtagSearch" class="te-search" placeholder="搜索添加标签...">
+                <div id="dtagSuggest" class="te-suggest"></div>
             </div>
-            <button type="button" onclick="doRetag();return false;" style="background:#00b894;color:#000;border:none;padding:6px 16px;border-radius:6px;cursor:pointer;font-size:12px;font-weight:600;">保存</button>
-            <span id="retagMsg" style="font-size:11px;"></span>
+            <button type="button" onclick="doRetag();return false;" class="te-save">保存</button>
+            <span id="retagMsg" class="te-msg"></span>
         </div>
     </div>
     <script>

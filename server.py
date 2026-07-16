@@ -296,7 +296,7 @@ async def login_page(request: Request, error: str = Query("")):
     if _check_auth(request):
         return RedirectResponse("/", status_code=302)
     return templates.TemplateResponse(request, "login.html", {
-        "request": request, "error": error,
+        "request": request, "error": error, **_theme_vars,
     })
 
 
@@ -321,7 +321,7 @@ async def login_action(request: Request, password: str = Form(...)):
         )
         return resp
     return templates.TemplateResponse(request, "login.html", {
-        "request": request, "error": "密码错误",
+        "request": request, "error": "密码错误", **_theme_vars,
     }, status_code=401)
 
 
@@ -492,6 +492,26 @@ async def home_page(request: Request):
         return RedirectResponse("/login", status_code=302)
     conn = _db_connect()
     video_count = conn.execute("SELECT COUNT(*) FROM videos").fetchone()[0]
+    # 最近视频
+    recent_videos = []
+    try:
+        rows = conn.execute(
+            "SELECT id, path, thumb, duration_min FROM videos "
+            "ORDER BY id DESC LIMIT 8"
+        ).fetchall()
+        for r in rows:
+            has_thumb = bool(r["thumb"] and os.path.exists(r["thumb"]))
+            # 取文件名
+            fname = os.path.basename(r["path"]) if r["path"] else ""
+            # 时长格式化
+            d = r["duration_min"] or 0
+            dur_str = f"{int(d)}分{int((d%1)*60)}秒" if d > 0 else ""
+            recent_videos.append({
+                "id": r["id"], "filename": fname,
+                "has_thumb": has_thumb, "duration_str": dur_str,
+            })
+    except Exception:
+        log.error(f"recent_videos query failed: {traceback.format_exc()}")
     conn.close()
     # 图集——查 image.db 取总数 + 最近 6 个做封面展示
     image_count = 0
@@ -515,6 +535,7 @@ async def home_page(request: Request):
         "request": request,
         "video_count": video_count,
         "image_count": image_count,
+        "recent_videos": recent_videos,
         "recent_albums": recent_albums,
         "lib_path": library.current()["path"],
         "has_login": bool(_server_password),
@@ -581,7 +602,6 @@ async def index(
     page: int = Query(1, ge=1),
     search: str = Query(""),
     tags: str = Query(""),
-    media_type: str = Query(""),
     sort: str = Query("newest"),
     mode: str = Query("search"),
     fav: str = Query(""),
@@ -593,7 +613,7 @@ async def index(
         return RedirectResponse("/login", status_code=302)
 
     try:
-        return _render_index(request, page, search, tags, media_type, sort, mode, fav, dur_min, dur_max)
+        return _render_index(request, page, search, tags, "video", sort, mode, fav, dur_min, dur_max)
     except Exception:
         log.error(f"index page error: {traceback.format_exc()}")
         raise
@@ -662,10 +682,10 @@ def _render_index(request, page, search, tags, media_type, sort, mode, fav,
             conn.close()
             tag_info = _get_tag_info()
             return templates.TemplateResponse(request, "media_list.html", {
-                "request": request, "media_type": "video", "items": [], "total": 0,
+                "request": request, "media_type": media_type, "items": [], "total": 0,
                 "page": 1, "total_pages": 1, "search": search, "tags": tags,
                 "dur_min": "", "dur_max": "",
-                "media_type": media_type, "sort": sort, "mode": mode, "fav": fav,
+                "sort": sort, "mode": mode, "fav": fav,
                 **tag_info, "lib_path": library.current()["path"],
                 "has_login": bool(_server_password), **_theme_vars,
             })
@@ -703,7 +723,7 @@ def _render_index(request, page, search, tags, media_type, sort, mode, fav,
 
     return templates.TemplateResponse(request, "media_list.html", {
         "request": request,
-        "media_type": "video", "items": media_list,
+        "media_type": media_type, "items": media_list,
         "total": total,
         "page": page,
         "total_pages": total_pages,
@@ -1087,7 +1107,7 @@ async def album_detail(request: Request, aid: str, tags: str = Query("")):
                     SELECT a.* FROM albums a
                     JOIN album_tag at2 ON a.fingerprint = at2.album_fingerprint
                     JOIN tag t ON at2.tag_id = t.id
-                    WHERE t.name = ? AND a.id != ? ORDER BY RANDOM() LIMIT 4
+                    WHERE t.name = ? AND a.id != ? ORDER BY RANDOM() LIMIT 8
                 """, (tag_name, aid)).fetchall()
                 ic2.close()
                 if rows2:

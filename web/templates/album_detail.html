@@ -1,66 +1,101 @@
 <!DOCTYPE html>
-<html lang="zh" data-theme="dark">
+<html lang="zh" data-theme="{{ web_theme }}" data-bg="{{ web_bg }}"{% if web_bg_style %} style="{{ web_bg_style }}"{% endif %}>
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>{{ album.name }} — MediaVault</title>
+<link rel="stylesheet" href="/static/theme.css">
 <style>
 :root { --bg:#020510; --card:#0a1222; --border:#1a2840; --text:#dde4f0; --text-dim:#8899b0; --accent:#ff4088; }
 * { margin:0; padding:0; box-sizing:border-box; }
 body { font-family: -apple-system, 'Microsoft YaHei', sans-serif; background:#000; color:var(--text); min-height:100vh; }
-.topbar { position:fixed; top:0; left:0; right:0; z-index:100; background:rgba(2,5,16,.92); backdrop-filter:blur(12px); border-bottom:1px solid rgba(255,64,136,0.2); padding:0 16px; display:flex; align-items:center; height:48px; gap:12px; transition:transform .3s; }
-.topbar.hidden { transform:translateY(-100%); }
-.topbar a { color:var(--accent); text-decoration:none; font-size:13px; }
-.topbar .fn { font-size:14px; font-weight:500; flex:1; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-.topbar .info { font-size:11px; color:var(--text-dim); }
-.topbar button { background:rgba(255,64,136,0.15); border:1px solid rgba(255,64,136,0.3); color:var(--accent); padding:5px 10px; border-radius:6px; font-size:12px; cursor:pointer; }
-.topbar button:hover { background:rgba(255,64,136,0.25); }
-.topbar button.active { background:rgba(255,64,136,0.3); border-color:var(--accent); }
-.album-tags { display:flex; gap:3px; flex-wrap:wrap; }
-.tag-mini { font-size:10px; padding:2px 6px; border-radius:4px; border:1px solid; white-space:nowrap; text-decoration:none; }
-.tag-mini:hover { opacity:.8; }
-#speedSlider { width:60px; accent-color:var(--accent); cursor:pointer; }
 
-/* 主图区 */
-.viewer { display:flex; align-items:center; justify-content:center; height:100vh; cursor:pointer; position:relative; }
+/* ── 顶栏 ── */
+.topbar { position:fixed; top:0; left:0; right:0; z-index:100; background:rgba(2,5,16,.9); backdrop-filter:blur(12px); border-bottom:1px solid rgba(233,160,64,0.2); padding:0 16px; display:flex; align-items:center; height:48px; gap:12px; transition:transform .3s; }
+.topbar.hidden { transform:translateY(-100%); }
+.topbar a { color:#f0b860; text-decoration:none; font-size:13px; transition:color .2s; }
+.topbar a:hover { color:#f5cc80; }
+.topbar .fn { font-size:14px; font-weight:600; flex:1; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; color:#f0c878; }
+.topbar .info { font-size:11px; color:#a08050; font-weight:600; }
+.topbar button, .topbar .btn-top {
+    background:rgba(233,160,64,0.12); border:1px solid rgba(233,160,64,0.3);
+    color:#f0b860; padding:5px 10px; border-radius:6px; font-size:12px;
+    cursor:pointer; text-decoration:none; transition:all .2s;
+}
+.topbar button:hover, .topbar .btn-top:hover { background:rgba(233,160,64,0.2); box-shadow:0 0 12px rgba(233,160,64,0.1); }
+.topbar button.active { background:rgba(233,160,64,0.25); border-color:#e9a040; }
+.album-tags { display:flex; gap:3px; flex-wrap:wrap; }
+.tag-mini { font-size:10px; padding:2px 7px; border-radius:4px; border:1px solid; white-space:nowrap; text-decoration:none; font-weight:600; transition:opacity .2s; }
+.tag-mini:hover { opacity:.8; }
+#speedSlider { width:60px; accent-color:#e9a040; cursor:pointer; }
+
+/* ── 主图区 ── */
+.viewer { display:flex; align-items:center; justify-content:center; height:100vh; cursor:pointer; position:relative; background:#000; }
 .viewer img { max-width:100%; max-height:100vh; object-fit:contain; }
-.gallery img { width:100%; display:block; }
-.gallery { max-width:900px; margin:0 auto; }
-body.immersive .gallery { max-width:100%; }
 .viewer .placeholder { font-size:72px; color:#1a2840; }
 
-/* 导航 */
-.nav-arrow { position:fixed; top:50%; transform:translateY(-50%); z-index:50; background:rgba(255,64,136,0.2); border:1px solid rgba(255,64,136,0.4); color:var(--accent); width:48px; height:80px; border-radius:8px; font-size:24px; cursor:pointer; display:flex; align-items:center; justify-content:center; transition:all .2s; }
-.nav-arrow:hover { background:rgba(255,64,136,0.4); }
+/* ── 导航箭头 ── */
+.nav-arrow { position:fixed; top:50%; transform:translateY(-50%); z-index:50; background:rgba(233,160,64,0.15); border:1px solid rgba(233,160,64,0.35); color:#f0b860; width:48px; height:80px; border-radius:8px; font-size:24px; cursor:pointer; display:flex; align-items:center; justify-content:center; transition:all .2s; }
+.nav-arrow:hover { background:rgba(233,160,64,0.3); box-shadow:0 0 20px rgba(233,160,64,0.1); }
 .nav-prev { left:12px; }
 .nav-next { right:12px; }
 
-/* 缩略图条 */
-.thumb-strip { position:fixed; bottom:0; left:0; right:0; z-index:50; background:rgba(2,5,16,.9); border-top:1px solid rgba(255,64,136,0.15); padding:8px; display:flex; gap:4px; overflow-x:auto; transition:transform .3s; }
+/* ── 缩略图条 ── */
+.thumb-strip { position:fixed; bottom:0; left:0; right:0; z-index:50; background:rgba(2,5,16,.92); border-top:1px solid rgba(233,160,64,0.15); padding:8px; display:flex; gap:4px; overflow-x:auto; transition:transform .3s; }
 .thumb-strip.hidden { transform:translateY(100%); }
 .thumb-strip img { height:56px; border-radius:4px; cursor:pointer; border:2px solid transparent; opacity:.5; transition:all .2s; }
-.thumb-strip img:hover { opacity:.8; border-color:rgba(255,64,136,0.4); }
-.thumb-strip img.active { opacity:1; border-color:var(--accent); }
+.thumb-strip img:hover { opacity:.8; border-color:rgba(233,160,64,0.4); }
+.thumb-strip img.active { opacity:1; border-color:#e9a040; box-shadow:0 0 8px rgba(233,160,64,0.2); }
 
-/* 全屏隐藏 */
+/* ── 全屏 ── */
 body.fs-mode .topbar { background:rgba(0,0,0,.9); }
 body.fs-mode .nav-arrow { opacity:0; transition:opacity .3s; }
 body.fs-mode:hover .nav-arrow { opacity:1; }
 body.fs-mode .thumb-strip { opacity:0; transition:opacity .3s; }
 body.fs-mode:hover .thumb-strip { opacity:1; }
 
-/* 沉浸模式 */
-body.immersive .topbar { position:fixed; top:-60px; transition:top .3s; background:rgba(0,0,0,.85); border:none; }
-body.immersive .topbar.show { top:0; }
-body.immersive .gallery { max-width:100%; }
-body.immersive #loadStatus { display:none; }
-body.immersive { cursor:none; }
-body.immersive.show-cursor { cursor:default; }
+/* ── 信息面板 ── */
+.info-panel { max-width:900px; margin:24px auto 40px; padding:0 16px; }
+.info-panel .ip-section { margin-bottom:24px; }
+
+/* 标签编辑 */
+.tag-editor { display:flex; align-items:center; gap:10px; flex-wrap:wrap; padding:14px 16px; background:var(--card); border:1px solid var(--border); border-radius:10px; }
+.tag-editor .te-label { font-size:12px; color:#a78bfa; font-weight:600; white-space:nowrap; letter-spacing:.5px; }
+.tag-add-row { display:flex; gap:4px; }
+.tag-add-row input { background:#0a1222; border:1px solid rgba(168,85,247,0.25); color:#d8c8f0; padding:5px 10px; border-radius:6px; font-size:12px; width:110px; outline:none; transition:border .2s; }
+.tag-add-row input:focus { border-color:#a855f7; box-shadow:0 0 0 2px rgba(168,85,247,0.12); }
+.tag-add-row input::placeholder { color:#6a5a7a; }
+.tag-add-row button { background:linear-gradient(135deg,#a855f7,#7c3aed); border:none; color:#fff; padding:5px 12px; border-radius:6px; cursor:pointer; font-size:14px; font-weight:600; transition:all .2s; }
+.tag-add-row button:hover { box-shadow:0 0 12px rgba(168,85,247,0.3); }
+.tag-x { cursor:pointer; opacity:.5; margin-left:2px; font-weight:700; }
+.tag-x:hover { opacity:1; color:#f87171; }
+
+/* 推荐区 */
+.rec-section { margin-top:20px; }
+.rec-section-title { font-size:13px; font-weight:700; letter-spacing:2px; margin-bottom:12px; display:flex; align-items:center; gap:8px;
+    color:transparent; background:linear-gradient(135deg,#c0a8e0 0%,#90b8d8 40%,#e0c090 100%);
+    background-size:200% 200%; -webkit-background-clip:text; background-clip:text;
+    animation:recShimmer 6s ease-in-out infinite;
+}
+@keyframes recShimmer { 0%,100%{background-position:0% 50%} 50%{background-position:100% 50%} }
+.rec-block { margin-bottom:20px; }
+.rec-title { font-size:13px; font-weight:700; margin-bottom:10px; display:flex; align-items:center; gap:6px; }
+.rec-row { display:grid; grid-template-columns:repeat(auto-fill, minmax(130px, 1fr)); gap:8px; }
+.rec-item { text-decoration:none; background:var(--card); border:1px solid var(--border); border-radius:8px; overflow:hidden; transition:all .25s; display:block; }
+.rec-item:hover { transform:translateY(-2px); }
+.rec-thumb { height:76px; background:#0a0f1a; display:flex; align-items:center; justify-content:center; }
+.rec-thumb img { width:100%; height:100%; object-fit:cover; }
+.rec-thumb .rec-placeholder { opacity:.2; color:var(--text-dim); }
+.rec-fn { padding:6px 8px 8px; font-size:10.5px; font-weight:600; color:#f0b860; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.rec-item:hover .rec-fn { color:#f5cc80; }
+.rec-item:hover { border-color:#e9a040; box-shadow:0 8px 24px rgba(0,0,0,.4),0 0 16px rgba(233,160,64,0.06); }
 
 @media (max-width:640px) {
     .nav-arrow { width:36px; height:56px; font-size:18px; }
     .topbar { height:40px; font-size:11px; }
-    .topbar button { padding:3px 7px; font-size:10px; }
+    .topbar button, .topbar .btn-top { padding:3px 7px; font-size:10px; }
+    .rec-row { grid-template-columns:repeat(auto-fill, minmax(100px, 1fr)); }
+    .rec-thumb { height:56px; }
 }
 </style>
 </head>
@@ -73,18 +108,20 @@ body.immersive.show-cursor { cursor:default; }
     <span class="album-tags">
         {% for tn in album.tags_list %}
         {% set ti = tag_map.get(tn, {}) %}
-        <a href="/image?tags={{ tn }}" class="tag-mini" style="border-color:{{ ti.get('color','#596880') }};color:{{ ti.get('color','#cdd6e0') }};text-decoration:none;">{{ tn }}</a>
+        <a href="/image?tags={{ tn }}" class="tag-mini" style="border-color:{{ ti.get('color','#596880') }};color:{{ ti.get('color','#cdd6e0') }}">{{ tn }}</a>
         {% endfor %}
     </span>
     {% endif %}
     <span class="info" id="pageInfo">0 / {{ album.image_count }}</span>
     <button onclick="toggleFullscreen()">⛶ 全屏</button>
-    <a href="/image/{{ album.id }}/gallery{% if tags %}?tags={{ tags }}{% endif %}" style="background:rgba(255,64,136,0.15);border:1px solid rgba(255,64,136,0.3);color:var(--accent);padding:5px 10px;border-radius:6px;font-size:12px;cursor:pointer;text-decoration:none;">📜 画廊</a>
+    <a href="/image/{{ album.id }}/gallery{% if tags %}?tags={{ tags }}{% endif %}" class="btn-top">📜 画廊</a>
 </div>
 
-<!-- 幻灯片模式 -->
+<!-- 幻灯片 -->
 <div class="viewer" id="viewer" onclick="toggleUI()">
-    <span class="placeholder">🖼</span>
+    <span class="placeholder">
+        <svg width="72" height="72" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5" fill="currentColor"/><rect x="14" y="3" width="7" height="7" rx="1.5" fill="currentColor"/><rect x="3" y="14" width="7" height="7" rx="1.5" fill="currentColor"/><rect x="14" y="14" width="7" height="7" rx="1.5" fill="currentColor"/></svg>
+    </span>
 </div>
 
 <div class="nav-arrow nav-prev" onclick="event.stopPropagation();prev()">‹</div>
@@ -93,30 +130,40 @@ body.immersive.show-cursor { cursor:default; }
 <div class="thumb-strip" id="thumbs"></div>
 
 <div class="info-panel" id="infoPanel">
+    <div class="ip-section">
     <div class="tag-editor">
-        <span class="label">🏷 标签</span>
+        <span class="te-label">🏷 标签</span>
         <span id="tagDisplay" class="album-tags">
             {% if album.tags_list %}
             {% for tn in album.tags_list %}{% set ti = tag_map.get(tn, {}) %}
             <span class="tag-mini" style="border-color:{{ ti.get('color','#596880') }};color:{{ ti.get('color','#cdd6e0') }}">{{ tn }} <span class="tag-x" onclick="removeTag('{{ tn }}')">×</span></span>
-            {% endfor %}{% else %}<span style="color:#596880">无标签</span>{% endif %}
+            {% endfor %}{% else %}<span style="color:#596880;font-size:12px;">无标签</span>{% endif %}
         </span>
         <div class="tag-add-row">
             <input type="text" id="tagInput" placeholder="添加标签..." onkeydown="if(event.key==='Enter')addTag()">
             <button onclick="addTag()">+</button>
         </div>
     </div>
+    </div>
+
     {% if cat_recs %}
-    <div class="recs">
-        {% for tag_name, videos in cat_recs.items() %}
+    <div class="rec-section">
+        <div class="rec-section-title">🎲 同类推荐</div>
+        {% for tag_name, albums in cat_recs.items() %}
         {% set ti = tag_map.get(tag_name, {}) %}
         <div class="rec-block">
-            <div class="rec-title" style="color:{{ ti.get('color','#ff4088') }}">🎲 {{ tag_name }} 同类推荐</div>
+            <div class="rec-title" style="color:{{ ti.get('color','#e9a040') }}">{{ tag_name }}</div>
             <div class="rec-row">
-                {% for m in videos %}
-                <a href="/image/{{ m.id }}" class="rec-item">
-                    <div class="rec-thumb">{% if m.cover and m.cover|string != '' %}<img src="/album_thumb/{{ m.id }}">{% else %}🖼{% endif %}</div>
-                    <div class="rec-fn">{{ m.name }}</div>
+                {% for a in albums %}
+                <a href="/image/{{ a.id }}" class="rec-item">
+                    <div class="rec-thumb">
+                        {% if a.cover and a.cover|string != '' %}
+                        <img src="/album_thumb/{{ a.id }}" loading="lazy">
+                        {% else %}
+                        <svg width="28" height="28" viewBox="0 0 24 24" class="rec-placeholder"><rect x="3" y="3" width="7" height="7" rx="1.5" fill="currentColor"/><rect x="14" y="3" width="7" height="7" rx="1.5" fill="currentColor"/><rect x="3" y="14" width="7" height="7" rx="1.5" fill="currentColor"/><rect x="14" y="14" width="7" height="7" rx="1.5" fill="currentColor"/></svg>
+                        {% endif %}
+                    </div>
+                    <div class="rec-fn" title="{{ a.name }}">{{ a.name }}</div>
                 </a>
                 {% endfor %}
             </div>
@@ -125,28 +172,6 @@ body.immersive.show-cursor { cursor:default; }
     </div>
     {% endif %}
 </div>
-
-<style>
-.info-panel { max-width:900px; margin:20px auto; padding:0 16px; }
-.tag-editor { display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:24px; }
-.tag-editor .label { color:#8899aa; font-size:13px; white-space:nowrap; }
-.tag-add-row { display:flex; gap:4px; }
-.tag-add-row input { background:rgba(255,255,255,0.06); border:1px solid rgba(255,64,136,0.2); color:#e8e8e8; padding:4px 8px; border-radius:4px; font-size:12px; width:100px; outline:none; }
-.tag-add-row input:focus { border-color:#ff4088; }
-.tag-add-row button { background:rgba(255,64,136,0.2); border:1px solid #ff4088; color:#ff80a8; padding:4px 10px; border-radius:4px; cursor:pointer; font-size:14px; }
-.tag-x { cursor:pointer; opacity:.5; margin-left:2px; }
-.tag-x:hover { opacity:1; color:#e94560; }
-.recs { margin-top:16px; }
-.rec-block { margin-bottom:16px; }
-.rec-title { font-size:14px; font-weight:700; margin-bottom:8px; }
-.rec-row { display:flex; gap:6px; overflow-x:auto; }
-.rec-item { text-decoration:none; min-width:120px; background:rgba(255,255,255,0.03); border:1px solid rgba(255,255,255,0.06); border-radius:6px; overflow:hidden; }
-.rec-item:hover { border-color:#ff4088; }
-.rec-thumb { height:68px; background:#0a0f1a; display:flex; align-items:center; justify-content:center; font-size:20px; }
-.rec-thumb img { width:100%; height:100%; object-fit:cover; }
-.rec-fn { padding:4px 6px; font-size:10px; color:#8899aa; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-@media (max-width:640px) { .rec-item { min-width:90px; } .rec-thumb { height:50px; } }
-</style>
 
 <script>
 function addTag(){
@@ -168,14 +193,11 @@ var ALBUM_TAGS = {{ album.tags_list|tojson }};
     var current = 0;
     var autoTimer = null;
     var autoSec = 5;
-    var fsMode = false;
 
     var viewer = document.getElementById('viewer');
     var thumbs = document.getElementById('thumbs');
     var pageInfo = document.getElementById('pageInfo');
-    var autoBtn = document.getElementById('autoBtn');
 
-    // 预加载
     var loaded = {};
     function preload(idx) {
         if (loaded[idx] || idx < 0 || idx >= total) return;
@@ -198,16 +220,12 @@ var ALBUM_TAGS = {{ album.tags_list|tojson }};
             viewer.appendChild(img);
         }
         pageInfo.textContent = (idx + 1) + ' / ' + total;
-        // 更新缩略图高亮
         var ts = thumbs.querySelectorAll('img');
         ts.forEach(function(t, i) { t.classList.toggle('active', i === idx); });
-        // 预加载前后
         preload(idx + 1); preload(idx + 2); preload(idx - 1);
-        // 滚动缩略图到当前
         if (ts[idx]) ts[idx].scrollIntoView({inline:'center',block:'nearest',behavior:'smooth'});
     }
 
-    // 缩略图条
     images.forEach(function(url, i) {
         var t = new Image();
         t.src = url;
@@ -216,14 +234,12 @@ var ALBUM_TAGS = {{ album.tags_list|tojson }};
         thumbs.appendChild(t);
     });
 
-    // 初始加载
     preload(0); preload(1); preload(2);
     show(0);
 
     window.prev = function() { show(current - 1); resetAuto(); };
     window.next = function() { show(current + 1); resetAuto(); };
 
-    // 键盘
     document.addEventListener('keydown', function(e) {
         if (e.key === 'ArrowLeft') { prev(); e.preventDefault(); }
         else if (e.key === 'ArrowRight') { next(); e.preventDefault(); }
@@ -231,28 +247,22 @@ var ALBUM_TAGS = {{ album.tags_list|tojson }};
         else if (e.key === 'f' || e.key === 'F') { toggleFullscreen(); }
     });
 
-    // 自动播放
     function resetAuto() { if (autoTimer) { clearInterval(autoTimer); startAuto(); } }
     function startAuto() { autoTimer = setInterval(next, autoSec * 1000); }
     window.toggleAuto = function() {
-        if (autoTimer) { clearInterval(autoTimer); autoTimer = null; autoBtn.textContent = '▶ 播放'; autoBtn.classList.remove('active'); }
-        else { startAuto(); autoBtn.textContent = '⏸ 暂停'; autoBtn.classList.add('active'); }
+        if (autoTimer) { clearInterval(autoTimer); autoTimer = null; }
+        else { startAuto(); }
     };
-    window.setSpeed = function(s) { autoSec = parseInt(s); document.getElementById('speedLabel').textContent = s + 's'; resetAuto(); };
 
-    // UI 切换
     window.toggleUI = function() {
-        var t = document.getElementById('topbar');
-        var th = document.getElementById('thumbs');
-        t.classList.toggle('hidden'); th.classList.toggle('hidden');
+        document.getElementById('topbar').classList.toggle('hidden');
+        document.getElementById('thumbs').classList.toggle('hidden');
     };
     window.toggleFullscreen = function() {
         if (!document.fullscreenElement) {
             document.documentElement.requestFullscreen();
-            document.body.classList.add('fs-mode');
         } else {
             document.exitFullscreen();
-            document.body.classList.remove('fs-mode');
         }
     };
     document.addEventListener('fullscreenchange', function() {

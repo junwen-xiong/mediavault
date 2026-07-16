@@ -1,74 +1,459 @@
 <!DOCTYPE html>
-<html lang="zh">
+<html lang="zh" data-theme="{{ web_theme }}" data-bg="{{ web_bg }}"{% if web_bg_style %} style="{{ web_bg_style }}"{% endif %}>
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>登录 — MediaVault</title>
+<link href="https://fonts.googleapis.com/css2?family=Cinzel+Decorative:wght@700;900&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/static/theme.css">
 <style>
 :root {
-    --bg: #060b14; --surface: #0b1120; --card: #111827;
-    --border: #1e2d45; --border-hover: #2d3f5a;
-    --text: #cdd6e0; --text-dim: #8899b0; --text-muted: #596880;
-    --green: #00b894; --red: #e94560;
+    --bg: #020510; --surface: #060e1a; --card: #0a1222;
+    --border: #1a2840; --border-hover: #283a55;
+    --text: #dde4f0; --text-dim: #8899b0; --text-muted: #556680;
+    --accent: #ff4088;
     --radius: 12px; --radius-sm: 8px;
 }
 * { margin:0; padding:0; box-sizing:border-box; }
+
 body {
-    font-family: -apple-system, 'Microsoft YaHei', sans-serif;
-    background-color: var(--bg); color: var(--text);
-    min-height: 100vh; display: flex; align-items: center; justify-content: center;
-    background-image: radial-gradient(ellipse at 50% 30%, color-mix(in srgb, var(--green) 6%, transparent) 0%, transparent 70%);
+    font-family: -apple-system, 'Microsoft YaHei', 'PingFang SC', sans-serif;
+    background-color: var(--bg);
+    color: var(--text);
+    min-height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
 }
-.login-box {
-    background: var(--card); border: 1px solid var(--border);
-    border-radius: var(--radius); padding: 40px 36px; width: 380px; max-width: 92vw;
-    box-shadow: 0 8px 32px rgba(0,0,0,.4);
+
+/* ── 粒子画布 ── */
+#particles {
+    position: fixed; inset: 0; z-index: 0;
+    pointer-events: none;
 }
-.logo { text-align: center; margin-bottom: 8px; font-size: 36px; }
-h1 { text-align: center; font-size: 24px; color: var(--green); margin-bottom: 4px; }
-.sub { text-align: center; color: var(--text-dim); font-size: 13px; margin-bottom: 28px; }
 
-.error { background: color-mix(in srgb, var(--red) 12%, transparent); border: 1px solid color-mix(in srgb, var(--red) 30%, transparent); color: var(--red); padding: 10px 14px; border-radius: var(--radius-sm); font-size: 13px; margin-bottom: 20px; text-align: center; }
-
-.form-group { margin-bottom: 20px; }
-.form-group label { display: block; font-size: 12px; color: var(--text-dim); margin-bottom: 6px; }
-.form-group input {
-    width: 100%; padding: 12px 14px;
-    background: var(--bg); border: 1px solid var(--border);
-    color: var(--text); border-radius: var(--radius-sm);
-    font-size: 15px; outline: none; transition: border-color .2s;
+/* ── 登录卡片（毛玻璃）── */
+.login-card {
+    position: relative; z-index: 1;
+    width: 420px; max-width: 92vw;
+    background: color-mix(in srgb, var(--surface) 75%, transparent);
+    backdrop-filter: blur(24px);
+    -webkit-backdrop-filter: blur(24px);
+    border: 1px solid color-mix(in srgb, var(--accent) 20%, var(--border));
+    border-radius: 20px;
+    padding: 48px 40px 40px;
+    box-shadow:
+        0 8px 32px rgba(0,0,0,.5),
+        0 0 80px color-mix(in srgb, var(--accent) 6%, transparent),
+        inset 0 1px 0 color-mix(in srgb, #fff 4%, transparent);
+    animation: cardIn .6s cubic-bezier(.22,.61,.36,1);
 }
-.form-group input:focus { border-color: var(--green); }
 
-button {
-    width: 100%; padding: 12px; background: var(--green);
-    color: #000; border: none; border-radius: var(--radius-sm);
-    font-size: 15px; font-weight: 600; cursor: pointer; transition: opacity .2s;
+@keyframes cardIn {
+    from { opacity: 0; transform: translateY(24px) scale(.96); }
+    to   { opacity: 1; transform: translateY(0) scale(1); }
 }
-button:hover { opacity: .85; }
 
-.hint { text-align: center; color: var(--text-muted); font-size: 11px; margin-top: 20px; }
+/* ── Logo 区 ── */
+.logo-area { text-align: center; margin-bottom: 32px; }
+
+.logo-text {
+    font-family: 'Cinzel Decorative', serif;
+    font-size: 44px; font-weight: 900; letter-spacing: 2px;
+    color: transparent;
+    background: linear-gradient(135deg,
+        #ffffff 0%,
+        #e0c0ff 10%,
+        #b0c8ff 22%,
+        #a0ffe0 34%,
+        #fff0b0 46%,
+        #ffb0cc 58%,
+        #d0b8ff 70%,
+        #a8d8ff 82%,
+        #ffffff 100%);
+    background-size: 250% 250%;
+    -webkit-background-clip: text; background-clip: text;
+    animation: logoShimmer 5s ease-in-out infinite;
+    filter: drop-shadow(0 2px 4px rgba(0,0,0,0.5))
+            drop-shadow(0 0 28px rgba(180,160,220,0.35));
+    line-height: 1.1;
+}
+
+@keyframes logoShimmer {
+    0%   { background-position: 0% 50%; }
+    50%  { background-position: 100% 50%; }
+    100% { background-position: 0% 50%; }
+}
+
+.logo-subtitle {
+    margin-top: 8px;
+    font-size: 13px;
+    font-weight: 600;
+    letter-spacing: 4px;
+    color: transparent;
+    background: linear-gradient(135deg,
+        #c8b8e0 0%, #a8c0e8 20%, #98e0c8 40%,
+        #e8d898 60%, #e898b8 80%, #c0a8e0 100%);
+    background-size: 200% 200%;
+    -webkit-background-clip: text; background-clip: text;
+    animation: logoShimmer 6s ease-in-out infinite 1s;
+}
+
+/* ── 错误提示 ── */
+.error-msg {
+    background: color-mix(in srgb, var(--red) 10%, transparent);
+    border: 1px solid color-mix(in srgb, var(--red) 25%, transparent);
+    color: #f87171;
+    padding: 11px 16px;
+    border-radius: var(--radius-sm);
+    font-size: 13px;
+    margin-bottom: 22px;
+    text-align: center;
+    animation: shake .4s ease;
+}
+
+@keyframes shake {
+    0%,100% { transform: translateX(0); }
+    20%     { transform: translateX(-6px); }
+    40%     { transform: translateX(6px); }
+    60%     { transform: translateX(-4px); }
+    80%     { transform: translateX(4px); }
+}
+
+/* ── 表单 ── */
+.form-group { margin-bottom: 22px; }
+
+.form-group label {
+    display: block;
+    font-size: 12px;
+    color: transparent;
+    margin-bottom: 8px;
+    letter-spacing: 2px;
+    font-weight: 600;
+    background: linear-gradient(135deg,
+        #c8b8e0 0%, #a8c0e8 30%, #98e0c8 60%, #d8c8a0 100%);
+    background-size: 200% 200%;
+    -webkit-background-clip: text; background-clip: text;
+    animation: logoShimmer 7s ease-in-out infinite .5s;
+}
+
+.input-wrap {
+    position: relative;
+    display: flex;
+    align-items: center;
+}
+
+.input-wrap input {
+    width: 100%;
+    padding: 13px 44px 13px 16px;
+    background: color-mix(in srgb, var(--bg) 70%, transparent);
+    border: 1px solid color-mix(in srgb, var(--accent) 18%, var(--border));
+    color: var(--text);
+    border-radius: var(--radius-sm);
+    font-size: 15px;
+    outline: none;
+    transition: all .25s;
+}
+
+.input-wrap input:focus {
+    border-color: var(--accent);
+    background: color-mix(in srgb, var(--accent) 5%, var(--bg));
+    box-shadow:
+        0 0 0 3px color-mix(in srgb, var(--accent) 12%, transparent),
+        0 0 24px color-mix(in srgb, var(--accent) 8%, transparent);
+}
+
+.input-wrap input::placeholder {
+    color: var(--text-muted);
+    font-size: 13px;
+}
+
+/* 密码可见切换 */
+.toggle-pw {
+    position: absolute;
+    right: 10px;
+    background: none; border: none;
+    color: var(--text-muted);
+    cursor: pointer;
+    font-size: 16px;
+    padding: 6px;
+    line-height: 1;
+    transition: color .2s;
+}
+.toggle-pw:hover { color: var(--text-dim); }
+
+/* ── 登录按钮 ── */
+.btn-login {
+    width: 100%;
+    padding: 13px;
+    border: none;
+    border-radius: var(--radius-sm);
+    font-size: 15px;
+    font-weight: 700;
+    cursor: pointer;
+    letter-spacing: 2px;
+    color: #fff;
+    background: linear-gradient(135deg, var(--accent), color-mix(in srgb, var(--accent) 70%, #c03070));
+    box-shadow: 0 4px 20px color-mix(in srgb, var(--accent) 30%, transparent);
+    transition: all .25s;
+    position: relative;
+    overflow: hidden;
+}
+
+.btn-login:hover {
+    transform: translateY(-1px);
+    box-shadow:
+        0 6px 28px color-mix(in srgb, var(--accent) 40%, transparent),
+        0 0 48px color-mix(in srgb, var(--accent) 12%, transparent);
+}
+
+.btn-login:active {
+    transform: translateY(0);
+    box-shadow: 0 2px 12px color-mix(in srgb, var(--accent) 20%, transparent);
+}
+
+/* 按钮光泽 */
+.btn-login::after {
+    content: "";
+    position: absolute;
+    top: 0; left: -100%;
+    width: 100%; height: 100%;
+    background: linear-gradient(90deg, transparent, rgba(255,255,255,.08), transparent);
+    transition: left .5s;
+}
+
+.btn-login:hover::after { left: 100%; }
+
+/* ── 底部提示 ── */
+.login-footer {
+    text-align: center;
+    margin-top: 24px;
+    font-size: 11px;
+    color: var(--text-muted);
+}
+
+.login-footer span {
+    color: var(--accent);
+    font-weight: 600;
+}
+
+/* ── 响应式 ── */
+@media (max-width: 480px) {
+    .login-card {
+        padding: 36px 24px 30px;
+        border-radius: 16px;
+    }
+    .logo-text { font-size: 34px; }
+}
 </style>
 </head>
 <body>
-<div class="login-box">
-    <div class="logo">🎬</div>
-    <h1>MediaVault</h1>
-    <p class="sub">输入密码访问媒体库</p>
+
+<!-- 粒子背景 -->
+<canvas id="particles"></canvas>
+
+<!-- 登录卡片 -->
+<div class="login-card">
+    <div class="logo-area">
+        <div class="logo-text">MediaVault</div>
+        <div class="logo-subtitle">私人媒体库</div>
+    </div>
 
     {% if error %}
-    <div class="error">{{ error }}</div>
+    <div class="error-msg">⚠ {{ error }}</div>
     {% endif %}
 
     <form method="post" action="/login">
         <div class="form-group">
             <label>密码</label>
-            <input type="password" name="password" placeholder="请输入访问密码" autofocus>
+            <div class="input-wrap">
+                <input type="password" name="password" id="pwInput"
+                       placeholder="请输入访问密码" autofocus autocomplete="off">
+                <button type="button" class="toggle-pw" id="togglePw"
+                        title="显示/隐藏密码" tabindex="-1">👁</button>
+            </div>
         </div>
-        <button type="submit">登 录</button>
+        <button type="submit" class="btn-login">登 录</button>
     </form>
 
-    <p class="hint">默认密码 admin · 可在 prefs.json 中修改</p>
 </div>
+
+<!-- ── 粒子动画 ── -->
+<script>
+(function() {
+    var c = document.getElementById('particles');
+    var ctx = c.getContext('2d');
+
+    var W, H, particles;
+    var COUNT = 200;
+    var MOUSE_RADIUS = 180;
+    var CONNECT_DIST = 160;
+    var frame = 0;
+
+    // 多色粒子调色板 [r, g, b]
+    var PALETTE = [
+        [255, 64, 136],   // 粉
+        [255, 100, 160],  // 浅粉
+        [96, 165, 250],   // 蓝
+        [56, 189, 248],   // 天蓝
+        [233, 160, 64],   // 琥珀
+        [251, 191, 36],   // 金
+        [0, 184, 148],    // 青绿
+        [74, 222, 128],   // 绿
+        [168, 85, 247],   // 紫
+        [232, 121, 249],  // 浅紫
+        [255, 120, 180],  // 暖粉
+        [210, 170, 80],   // 白金
+    ];
+
+    var mouse = { x: -999, y: -999 };
+
+    function resize() {
+        W = c.width  = window.innerWidth;
+        H = c.height = window.innerHeight;
+    }
+    resize();
+    window.addEventListener('resize', resize);
+
+    // 初始化粒子
+    function createParticles() {
+        particles = [];
+        for (var i = 0; i < COUNT; i++) {
+            var isStar = i < 16;
+            var color = PALETTE[Math.floor(Math.random() * PALETTE.length)];
+            particles.push({
+                x: Math.random() * W,
+                y: Math.random() * H,
+                vx: (Math.random() - 0.5) * 0.7,
+                vy: (Math.random() - 0.5) * 0.7,
+                r: isStar ? Math.random() * 2.5 + 2 : Math.random() * 2.2 + 0.8,
+                opacity: isStar ? Math.random() * 0.4 + 0.5 : Math.random() * 0.45 + 0.25,
+                isStar: isStar,
+                pulse: Math.random() * Math.PI * 2,
+                color: color
+            });
+        }
+    }
+    createParticles();
+
+    // 鼠标跟踪
+    document.addEventListener('mousemove', function(e) {
+        mouse.x = e.clientX;
+        mouse.y = e.clientY;
+    });
+    document.addEventListener('mouseleave', function() {
+        mouse.x = -999;
+        mouse.y = -999;
+    });
+    // 触摸
+    document.addEventListener('touchmove', function(e) {
+        mouse.x = e.touches[0].clientX;
+        mouse.y = e.touches[0].clientY;
+    }, {passive: true});
+    document.addEventListener('touchend', function() {
+        mouse.x = -999;
+        mouse.y = -999;
+    });
+
+    function draw() {
+        ctx.clearRect(0, 0, W, H);
+        frame++;
+
+        for (var i = 0; i < particles.length; i++) {
+            var p = particles[i];
+
+            // 移动
+            p.x += p.vx;
+            p.y += p.vy;
+
+            // 边界反弹 + 环绕
+            if (p.x < -20) p.x = W + 20;
+            if (p.x > W + 20) p.x = -20;
+            if (p.y < -20) p.y = H + 20;
+            if (p.y > H + 20) p.y = -20;
+
+            // 星光脉动
+            var r = p.r;
+            if (p.isStar) {
+                r = p.r + Math.sin(frame * 0.04 + p.pulse) * 1.2;
+            }
+
+            // 粒子发光 — 外层大光晕
+            var cl = p.color;
+            var grad = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, r * 4);
+            grad.addColorStop(0, 'rgba(' + cl[0] + ',' + cl[1] + ',' + cl[2] + ',' + (p.opacity * 0.9) + ')');
+            grad.addColorStop(0.3, 'rgba(' + cl[0] + ',' + cl[1] + ',' + cl[2] + ',' + (p.opacity * 0.35) + ')');
+            grad.addColorStop(1, 'rgba(' + cl[0] + ',' + cl[1] + ',' + cl[2] + ',0)');
+            ctx.beginPath();
+            ctx.arc(p.x, p.y, r * 4, 0, Math.PI * 2);
+            ctx.fillStyle = grad;
+            ctx.fill();
+
+            // 粒子核心
+            var coreGrad = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, r);
+            coreGrad.addColorStop(0, 'rgba(255,255,255,' + (p.opacity + 0.25) + ')');
+            coreGrad.addColorStop(0.4, 'rgba(' + cl[0] + ',' + cl[1] + ',' + cl[2] + ',' + p.opacity + ')');
+            coreGrad.addColorStop(1, 'rgba(' + cl[0] + ',' + cl[1] + ',' + cl[2] + ',0)');
+            ctx.beginPath();
+            ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
+            ctx.fillStyle = coreGrad;
+            ctx.fill();
+
+            // 鼠标交互 — 排斥 + 吸引尾迹
+            var dx = p.x - mouse.x;
+            var dy = p.y - mouse.y;
+            var dist = Math.sqrt(dx * dx + dy * dy);
+            if (dist < MOUSE_RADIUS && dist > 0) {
+                var force = (1 - dist / MOUSE_RADIUS);
+                force = force * force * 1.8;
+                p.vx += (dx / dist) * force * 0.06;
+                p.vy += (dy / dist) * force * 0.06;
+            }
+
+            // 连线 — 同色系
+            for (var j = i + 1; j < particles.length; j++) {
+                var q = particles[j];
+                var ddx = p.x - q.x;
+                var ddy = p.y - q.y;
+                var dd = Math.sqrt(ddx * ddx + ddy * ddy);
+                if (dd < CONNECT_DIST) {
+                    var alpha = (1 - dd / CONNECT_DIST);
+                    alpha = alpha * alpha * 0.14;
+                    // 混合两粒子颜色
+                    var mc = [(cl[0] + q.color[0]) / 2, (cl[1] + q.color[1]) / 2, (cl[2] + q.color[2]) / 2];
+                    ctx.beginPath();
+                    ctx.moveTo(p.x, p.y);
+                    ctx.lineTo(q.x, q.y);
+                    ctx.strokeStyle = 'rgba(' + Math.round(mc[0]) + ',' + Math.round(mc[1]) + ',' + Math.round(mc[2]) + ',' + alpha + ')';
+                    ctx.lineWidth = 0.6;
+                    ctx.stroke();
+                }
+            }
+
+            // 速度衰减
+            p.vx *= 0.997;
+            p.vy *= 0.997;
+        }
+
+        requestAnimationFrame(draw);
+    }
+    draw();
+
+    // 密码显示/隐藏
+    var pwInput = document.getElementById('pwInput');
+    var togglePw = document.getElementById('togglePw');
+    togglePw.addEventListener('click', function() {
+        if (pwInput.type === 'password') {
+            pwInput.type = 'text';
+            togglePw.textContent = '🙈';
+        } else {
+            pwInput.type = 'password';
+            togglePw.textContent = '👁';
+        }
+    });
+})();
+</script>
+
 </body>
 </html>
