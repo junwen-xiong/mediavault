@@ -21,20 +21,18 @@ MediaVault Web 端 = FastAPI + Jinja2，桌面 Qt 端通过 subprocess 启停。
 server.py                     ← FastAPI 路由 + 标签逻辑 + 主题
 web/
 ├── templates/
-│   ├── home.html             ← 导航主页（视频/图集/音乐入口，统计数字）
-│   ├── login.html            ← 登录页（毛玻璃 + 粒子）
-│   ├── media_list.html       ← **视频+图集合一模板**（media_type 控制差异）
-│   ├── detail.html           ← 视频详情（播放器 + 标签编辑 + 同类推荐）
-│   ├── album_detail.html     ← 图集详情（幻灯片 + 标签编辑 + 推荐）
-│   ├── album_gallery.html    ← 图集画廊（无限滚动 + 自动播放）
+│   ├── home.html             ← 导航主页
+│   ├── login.html            ← 登录（毛玻璃+粒子）
+│   ├── media_list.html       ← 视频+图集合一模板
+│   ├── detail.html           ← 视频详情（播放器+标签编辑+推荐）
+│   ├── album_detail.html     ← 图集详情（幻灯片+标签编辑+推荐）
+│   ├── album_gallery.html    ← 图集画廊（无限滚动+自动播放）
 │   ├── image_detail.html     ← 单图详情
-│   └── 404.html
-├── components/               ← **共用组件目录**
-│   ├── _tag_mini.html        ← 标签芯片（全站共用）
-│   ├── _tag_popup.html       ← 标签弹窗 HTML+JS
-│   ├── _pagination.html      ← 翻页 + 跳转 + GO
-│   ├── _dur_slider.html      ← 双把手时长滑块
-│   └── _recs.html            ← 随机推荐
+│   ├── 404.html
+│   ├── _tag_mini.html        ← 标签芯片（共用）
+│   ├── _tag_popup.html       ← 标签弹窗（共用）
+│   ├── _pagination.html      ← 翻页（共用）
+│   └── _dur_slider.html      ← 时长滑块（共用）
 └── static/theme.css
 
 components/
