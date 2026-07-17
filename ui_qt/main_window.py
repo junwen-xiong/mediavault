@@ -3,12 +3,13 @@
 import os, json, traceback
 from PySide6.QtWidgets import (QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
                                 QStackedWidget, QLabel, QPushButton, QFrame,
-                                QScrollArea)
+                                QScrollArea, QGraphicsDropShadowEffect)
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import QMouseEvent
-from ui_qt.styles import C
+from PySide6.QtGui import QMouseEvent, QColor, QPixmap
+from ui_qt.styles import C, RGBA
 from ui_qt.title_bar import TitleBar
 from ui_qt.widgets.controls import StyledComboBox
+from ui_qt.icons import get_icon
 
 PREFS = os.path.join(os.path.dirname(os.path.dirname(__file__)), "data", "prefs.json")
 
@@ -30,12 +31,12 @@ def _save_pref(key: str, value: str):
 
 
 NAV_ITEMS = [
-    ("import",    "入库",   "📥", C["accent"], "扫描并导入媒体库"),
-    ("manage",    "视频管理","📂", C["manage"], "浏览搜索编辑标签"),
-    ("album_manage", "图集管理","🖼", C["manage"], "浏览搜索编辑图集"),
-    ("database",  "数据库", "🗄️", C["danger"], "查看记录修复库"),
-    ("preprocess","预处理", "🔧", C["warn"],   "标签管理/解压去重"),
-    ("server",    "服务",   "🌐", C["server"], "启动 Web 服务"),
+    ("import",    "入库",   "import",   C["accent"],     "扫描并导入媒体库"),
+    ("manage",    "视频管理","video",    C["scene_video"],"浏览搜索编辑标签"),
+    ("album_manage","图集管理","image",  C["scene_image"],"浏览搜索编辑图集"),
+    ("database",  "数据库", "database", C["danger"],     "查看记录修复库"),
+    ("preprocess","预处理", "preprocess",C["warn"],      "标签管理/解压去重"),
+    ("server",    "服务",   "server",   C["scene_video"],"启动 Web 服务"),
 ]
 
 # ── 窗口边框常量 ──
@@ -59,12 +60,14 @@ def _parse_color(hex_color: str) -> tuple | None:
 class NavItem(QWidget):
     clicked = Signal(str)
 
-    def __init__(self, key: str, label: str, icon: str, color: str,
+    def __init__(self, key: str, label: str, icon_key: str, color: str,
                  desc: str, parent=None):
         super().__init__(parent)
         self.key = key
         self.color = color
+        self.icon_key = icon_key
         self._selected = False
+        self._glow = None
 
         self.setMinimumHeight(54)
         self.setCursor(Qt.PointingHandCursor)
@@ -76,9 +79,9 @@ class NavItem(QWidget):
         row = QHBoxLayout()
         row.setSpacing(10)
 
-        self._icon = QLabel(icon)
-        self._icon.setFixedWidth(22)
-        self._icon.setStyleSheet("font-size: 15px; background: transparent;")
+        self._icon = QLabel()
+        self._icon.setFixedSize(22, 22)
+        self._icon.setStyleSheet("background: transparent;")
         row.addWidget(self._icon)
 
         self._label = QLabel(label)
@@ -107,19 +110,31 @@ class NavItem(QWidget):
         else:
             r, g, b = rgb
         if sel:
+            # 渐变背景 + 发光边框
             self.setStyleSheet(f"""
                 NavItem {{
-                    background-color: rgba({r},{g},{b},0.10);
+                    background: qlineargradient(x1:0, y1:0, x2:1, y2:0,
+                        stop:0 rgba({r},{g},{b},0.18), stop:1 transparent);
                     border-left: 3px solid {self.color};
                     border-radius: 8px;
                 }}
-                NavItem:hover {{ background-color: rgba({r},{g},{b},0.15); }}
+                NavItem:hover {{ background-color: rgba({r},{g},{b},0.22); }}
             """)
             self._label.setStyleSheet(
                 f"font-size: 13px; font-weight: 600; color: {self.color}; background: transparent;")
             self._desc.setStyleSheet(
                 f"font-size: 10px; color: {self.color}; background: transparent; padding-left: 2px;")
             self._dot.setStyleSheet(f"background-color: {self.color}; border-radius: 3px;")
+            # 发光效果
+            if not self._glow:
+                self._glow = QGraphicsDropShadowEffect(self)
+                self._glow.setBlurRadius(10)
+                self._glow.setOffset(0, 0)
+            self._glow.setColor(QColor(self.color))
+            self._glow.setEnabled(True)
+            self.setGraphicsEffect(self._glow)
+            # 选中态图标用主题色
+            self._icon.setPixmap(get_icon(self.icon_key, self.color, 18))
         else:
             self.setStyleSheet("""
                 NavItem { border-left: 3px solid transparent; border-radius: 8px; }
@@ -130,6 +145,10 @@ class NavItem(QWidget):
             self._desc.setStyleSheet(
                 f"font-size: 10px; color: {C['muted']}; background: transparent; padding-left: 2px;")
             self._dot.setStyleSheet("background: transparent; border-radius: 3px;")
+            if self._glow:
+                self._glow.setEnabled(False)
+            # 未选中图标用 muted 色
+            self._icon.setPixmap(get_icon(self.icon_key, C["muted"], 18))
 
     def mousePressEvent(self, event: QMouseEvent):
         self.clicked.emit(self.key)
@@ -349,10 +368,11 @@ class MainWindow(QMainWindow):
         layout.addWidget(line)
         layout.addSpacing(6)
 
-        for text, slot in [("⚙  设置", self._show_settings),
-                           ("📋  日志", self._show_log_viewer)]:
+        for text, icon_key, slot in [("设置", "settings", self._show_settings),
+                           ("日志", "log", self._show_log_viewer)]:
             btn = QPushButton(text)
             btn.setCursor(Qt.PointingHandCursor)
+            btn.setIcon(get_icon(icon_key, C["muted"], 15))
             btn.setStyleSheet(f"""
                 QPushButton {{
                     background: transparent; color: {C['muted']}; border: none;
@@ -360,7 +380,7 @@ class MainWindow(QMainWindow):
                     border-radius: 6px;
                 }}
                 QPushButton:hover {{
-                    background-color: rgba(255,255,255,0.04); color: {C['text']};
+                    background-color: {RGBA['white_04']}; color: {C['text']};
                 }}
             """)
             btn.clicked.connect(slot)

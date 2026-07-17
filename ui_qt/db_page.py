@@ -5,7 +5,7 @@ from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QLabel,
                                 QPushButton, QCheckBox, QLineEdit, QScrollArea,
                                 QFrame, QDialog, QFileDialog, QMessageBox)
 from PySide6.QtCore import Qt, Signal, QTimer, QThread
-from ui_qt.styles import C
+from ui_qt.styles import C, RGBA
 from ui_qt.widgets.page_nav import PageNav, paginate
 from ui_qt.widgets.confirm_dialog import show_confirm
 from ui_qt.widgets.progress_dialog import ProgressDialog
@@ -44,7 +44,7 @@ class DbPage(QWidget):
         # ── 标题行 + 媒体类型切换 ──
         header = QHBoxLayout()
         title = QLabel("数据库管理")
-        title.setStyleSheet(f"font-size: 22px; font-weight: bold; color: {C['danger']};")
+        title.setStyleSheet(f"font-size: 22px; font-weight: bold; color: {C['scene_video']};")
         header.addWidget(title)
         header.addStretch()
 
@@ -82,7 +82,7 @@ class DbPage(QWidget):
 
         check_btn = QPushButton("检查无效")
         check_btn.setStyleSheet(
-            f"QPushButton {{ background-color: #e08040; color: #fff; border: none; border-radius: 6px; padding: 6px 14px; }}")
+            f"QPushButton {{ background-color: {C['warn']}; color: #fff; border: none; border-radius: 6px; padding: 6px 14px; }}")
         check_btn.clicked.connect(self._check_all)
         toolbar.addWidget(check_btn)
 
@@ -92,7 +92,7 @@ class DbPage(QWidget):
 
         repair_btn = QPushButton("修复库")
         repair_btn.setStyleSheet(
-            f"QPushButton {{ background-color: #e08040; color: #fff; border: none; border-radius: 6px; padding: 6px 14px; }}")
+            f"QPushButton {{ background-color: {C['warn']}; color: #fff; border: none; border-radius: 6px; padding: 6px 14px; }}")
         repair_btn.clicked.connect(self._repair)
         toolbar.addWidget(repair_btn)
 
@@ -268,7 +268,7 @@ class DbPage(QWidget):
 
         label_text = f"共 {len(self._entries)} 条 | 搜索 {total} 条 | 第{self._page+1}/{total_pages}页"
         header = QLabel(label_text)
-        header.setStyleSheet("color: #8899aa; font-size: 12px;")
+        header.setStyleSheet(f"color: {C['text_dim']}; font-size: 12px;")
         self._list_layout.insertWidget(self._list_layout.count() - 1, header)
 
         for e in page_entries:
@@ -784,10 +784,10 @@ class DbPage(QWidget):
             from components.database.image import repair_all_records
             def task(report): return repair_all_records(on_progress=report)
 
-        w = LongWorker(task)
-        w.signals.progress.connect(lambda d, t, m: pd.update_progress(d, t, str(m)))
-        w.signals.finished.connect(lambda r: pd.finish(f"共{r['total']}条\n修复{r['fixed']}条\n跳过{r['skipped']}条\n失败{r['errors']}条"))
-        w.start()
+        self._repair_worker = LongWorker(task)
+        self._repair_worker.signals.progress.connect(lambda d, t, m: pd.update_progress(d, t, str(m)))
+        self._repair_worker.signals.finished.connect(lambda r: pd.finish(f"共{r['total']}条\n修复{r['fixed']}条\n跳过{r['skipped']}条\n失败{r['errors']}条"))
+        self._repair_worker.start()
 
     # ══════════════════════════════════════════════════════════════
     # 全量检查

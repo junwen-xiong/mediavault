@@ -5,7 +5,7 @@
 启动: python main_qt.py
 """
 
-import sys, os, traceback, threading
+import sys, os, traceback, threading, multiprocessing
 
 # 确保项目根目录在 sys.path 中
 sys.path.insert(0, os.path.dirname(__file__))
@@ -15,6 +15,9 @@ from PySide6.QtCore import Qt
 
 
 def main():
+    # ── PyInstaller freeze support（Windows 打包必需）──
+    multiprocessing.freeze_support()
+
     # ── 全局线程异常钩子 ──
     _orig_hook = threading.excepthook
 

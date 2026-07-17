@@ -119,6 +119,7 @@ class JunkPage(QWidget):
         self._page = 0
         self._total_pages = 1
         self._group_widgets: list[_GroupWidget] = []
+        self._worker: LongWorker | None = None  # 保持引用防止 GC 回收运行中的线程
 
         self._build_ui()
         self._show()
@@ -188,11 +189,16 @@ class JunkPage(QWidget):
         self.manual_dir_btn.setStyleSheet(btn_style)
         self.manual_dir_btn.clicked.connect(self._manual_dirs)
 
+        self.empty_btn = QPushButton("空文件夹")
+        self.empty_btn.setStyleSheet(btn_style)
+        self.empty_btn.clicked.connect(self._empty_dirs)
+
         mode_row.addWidget(self.th)
         mode_row.addWidget(th_hint)
         mode_row.addWidget(self.flatten_btn)
         mode_row.addWidget(self.smart_btn)
         mode_row.addWidget(self.dup_btn)
+        mode_row.addWidget(self.empty_btn)
         mode_row.addWidget(self.manual_btn)
         mode_row.addWidget(self.manual_dir_btn)
         layout.addLayout(mode_row)
@@ -268,31 +274,36 @@ class JunkPage(QWidget):
     # ── 展开单目录 ────────────────────────────────────────────────
 
     def _flatten(self):
-        """展开单子目录：目录里只有一个文件夹就把文件提上来"""
+        """展开单子目录：目录里只有一个文件夹就把文件提上来，循环直到无新展开"""
         if not self._root:
             return
-        moved = 0
-        for dp, dns, fns in os.walk(self._root, topdown=False):
-            if dp == self._root:
-                continue
-            try:
-                items = os.listdir(dp)
-            except OSError:
-                continue
-            has_files = any(os.path.isfile(os.path.join(dp, x)) for x in items)
-            subdirs = [x for x in items if os.path.isdir(os.path.join(dp, x))]
-            if not has_files and len(subdirs) == 1:
-                child = os.path.join(dp, subdirs[0])
+        total_moved = 0
+        while True:
+            moved = 0
+            for dp, dns, fns in os.walk(self._root, topdown=False):
+                if dp == self._root:
+                    continue
                 try:
-                    for x in os.listdir(child):
-                        shutil.move(os.path.join(child, x), os.path.join(dp, x))
-                    os.rmdir(child)
-                    moved += 1
+                    items = os.listdir(dp)
                 except OSError:
-                    pass
+                    continue
+                has_files = any(os.path.isfile(os.path.join(dp, x)) for x in items)
+                subdirs = [x for x in items if os.path.isdir(os.path.join(dp, x))]
+                if not has_files and len(subdirs) == 1:
+                    child = os.path.join(dp, subdirs[0])
+                    try:
+                        for x in os.listdir(child):
+                            shutil.move(os.path.join(child, x), os.path.join(dp, x))
+                        os.rmdir(child)
+                        moved += 1
+                    except OSError:
+                        pass
+            if moved == 0:
+                break
+            total_moved += moved
 
-        if moved > 0:
-            self.st.setText(f"展开了 {moved} 个单子目录")
+        if total_moved > 0:
+            self.st.setText(f"展开了 {total_moved} 个单子目录")
             self.st.setStyleSheet(f"color: {C['accent']}; font-size: 13px;")
         else:
             self.st.setText("无需展开")
@@ -309,6 +320,11 @@ class JunkPage(QWidget):
             return
         self.st.setText("智能分析中...")
         self.st.setStyleSheet(f"color: {C['muted']}; font-size: 13px;")
+
+        # 停掉旧 worker
+        if self._worker and self._worker.isRunning():
+            self._worker.quit()
+            self._worker.wait()
 
         root = self._root
 
@@ -381,12 +397,13 @@ class JunkPage(QWidget):
             self.st.setStyleSheet(
                 f"color: {C['accent'] if self._junk else C['muted']}; font-size: 13px;"
             )
+            self._worker = None
 
-        worker = LongWorker(scan)
-        worker.signals.progress.connect(progress)
-        worker.signals.finished.connect(done)
-        worker.signals.error.connect(lambda e: self.st.setText(f"错误: {e}"))
-        worker.start()
+        self._worker = LongWorker(scan)
+        self._worker.signals.progress.connect(progress)
+        self._worker.signals.finished.connect(done)
+        self._worker.signals.error.connect(lambda e: self.st.setText(f"错误: {e}"))
+        self._worker.start()
 
     # ── 重复目录检测 ──────────────────────────────────────────────
 
@@ -394,6 +411,10 @@ class JunkPage(QWidget):
         """自动检测：同名+同指纹=重复目录"""
         if not self._root:
             return
+        # 停掉旧 worker
+        if self._worker and self._worker.isRunning():
+            self._worker.quit()
+            self._worker.wait()
         self.st.setText("检测重复目录...")
         self.st.setStyleSheet(f"color: {C['muted']}; font-size: 13px;")
 
@@ -456,12 +477,78 @@ class JunkPage(QWidget):
             self.st.setStyleSheet(
                 f"color: {C['accent'] if self._junk else C['muted']}; font-size: 13px;"
             )
+            self._worker = None
 
-        worker = LongWorker(scan)
-        worker.signals.progress.connect(progress)
-        worker.signals.finished.connect(done)
-        worker.signals.error.connect(lambda e: self.st.setText(f"错误: {e}"))
-        worker.start()
+        self._worker = LongWorker(scan)
+        self._worker.signals.progress.connect(progress)
+        self._worker.signals.finished.connect(done)
+        self._worker.signals.error.connect(lambda e: self.st.setText(f"错误: {e}"))
+        self._worker.start()
+
+    # ── 空文件夹扫描 ──────────────────────────────────────────────
+
+    def _empty_dirs(self):
+        """扫描 root 下所有空文件夹（递归），按父目录分组"""
+        if not self._root:
+            return
+        if self._worker and self._worker.isRunning():
+            self._worker.quit()
+            self._worker.wait()
+        self.st.setText("扫描空文件夹...")
+        self.st.setStyleSheet(f"color: {C['muted']}; font-size: 13px;")
+
+        root = self._root
+
+        def scan(report):
+            empty = []
+            for dp, dns, fns in os.walk(root, topdown=False):
+                if dp == root:
+                    continue
+                try:
+                    items = os.listdir(dp)
+                except OSError:
+                    continue
+                if not items:
+                    empty.append(dp)
+            # 按父目录分组
+            result = {}
+            sample = {}
+            for p in empty:
+                parent = os.path.dirname(p)
+                key = parent
+                result.setdefault(key, []).append(p)
+                sample[key] = f"📁 {os.path.basename(parent)}"
+            return {"result": result, "sample": sample}
+
+        def progress(done, total, msg):
+            pass
+
+        def done(data):
+            if isinstance(data, dict) and "result" in data:
+                self._junk = data["result"]
+                self._sample = data.get("sample", {})
+            else:
+                self._junk = {}
+                self._sample = {}
+            self._checks.clear()
+            self._expanded.clear()
+            for key, paths in self._junk.items():
+                for fp in paths:
+                    self._checks[fp] = True
+            self._page = 0
+            self._show()
+            n = sum(len(v) for v in self._junk.values())
+            self.st.setText(f"发现 {n} 个空文件夹")
+            self.st.setStyleSheet(
+                f"color: {C['accent'] if self._junk else C['muted']}; font-size: 13px;"
+            )
+            self._worker = None
+
+        self._worker = LongWorker(scan)
+        self._worker.signals.progress.connect(progress)
+        self._worker.signals.finished.connect(done)
+        self._worker.signals.error.connect(lambda e: self.st.setText(f"错误: {e}"))
+        self._worker.start()
 
     # ── 手动选文件夹 ──────────────────────────────────────────────
 
@@ -472,6 +559,10 @@ class JunkPage(QWidget):
         d = QFileDialog.getExistingDirectory(self, "选择参考垃圾文件夹")
         if not d:
             return
+        # 停掉旧 worker
+        if self._worker and self._worker.isRunning():
+            self._worker.quit()
+            self._worker.wait()
         ref_path = os.path.normpath(d)
         ref_name = os.path.basename(ref_path)
         ref_fp = dir_fingerprint(ref_path)
@@ -525,12 +616,13 @@ class JunkPage(QWidget):
             self.st.setStyleSheet(
                 f"color: {C['accent'] if self._junk else C['muted']}; font-size: 13px;"
             )
+            self._worker = None
 
-        worker = LongWorker(scan)
-        worker.signals.progress.connect(progress)
-        worker.signals.finished.connect(done)
-        worker.signals.error.connect(lambda e: self.st.setText(f"错误: {e}"))
-        worker.start()
+        self._worker = LongWorker(scan)
+        self._worker.signals.progress.connect(progress)
+        self._worker.signals.finished.connect(done)
+        self._worker.signals.error.connect(lambda e: self.st.setText(f"错误: {e}"))
+        self._worker.start()
 
     # ── 手动选文件 ────────────────────────────────────────────────
 
@@ -543,6 +635,11 @@ class JunkPage(QWidget):
         )
         if not files:
             return
+
+        # 停掉旧 worker
+        if self._worker and self._worker.isRunning():
+            self._worker.quit()
+            self._worker.wait()
 
         self.st.setText("手动扫描中...")
         self.st.setStyleSheet(f"color: {C['muted']}; font-size: 13px;")
@@ -617,12 +714,13 @@ class JunkPage(QWidget):
             self.st.setStyleSheet(
                 f"color: {C['accent'] if self._junk else C['muted']}; font-size: 13px;"
             )
+            self._worker = None
 
-        worker = LongWorker(scan)
-        worker.signals.progress.connect(progress)
-        worker.signals.finished.connect(done)
-        worker.signals.error.connect(lambda e: self.st.setText(f"错误: {e}"))
-        worker.start()
+        self._worker = LongWorker(scan)
+        self._worker.signals.progress.connect(progress)
+        self._worker.signals.finished.connect(done)
+        self._worker.signals.error.connect(lambda e: self.st.setText(f"错误: {e}"))
+        self._worker.start()
 
     # ── 显示 ──────────────────────────────────────────────────────
 

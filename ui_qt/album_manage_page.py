@@ -14,7 +14,7 @@ from components.database.image import _connect, find_albums, delete_albums_batch
 from components import library
 from components.tagger import (load_image_scale, image_scale_tag,
                                 tag_list, merge_tags)
-from ui_qt.styles import C
+from ui_qt.styles import C, RGBA
 from ui_qt.widgets.page_nav import PageNav
 from ui_qt.widgets.tag_picker import TagPicker
 from ui_qt.widgets.controls import StyledComboBox
@@ -49,7 +49,7 @@ class AlbumManagePage(QWidget):
 
         # 标题
         title = QLabel("图集管理")
-        title.setStyleSheet(f"font-size: 22px; font-weight: bold; color: {C['manage']};")
+        title.setStyleSheet(f"font-size: 22px; font-weight: bold; color: {C['scene_image']};")
         main_layout.addWidget(title)
 
         # ── 搜索/筛选行 ──
@@ -65,6 +65,18 @@ class AlbumManagePage(QWidget):
         self.search_field = QLineEdit()
         self.search_field.setPlaceholderText("搜索图集名称...")
         self.search_field.setFixedWidth(250)
+        self.search_field.setStyleSheet(f"""
+            QLineEdit {{
+                border: 1px solid {C['border']};
+                border-radius: 4px;
+                padding: 4px 8px;
+                background-color: {C['card']};
+                color: {C['text']};
+            }}
+            QLineEdit:focus {{
+                border-color: {C['scene_image']};
+            }}
+        """)
         self.search_field.textChanged.connect(self._on_search)
         filter_row.addWidget(self.search_field)
 
@@ -157,7 +169,7 @@ class AlbumManagePage(QWidget):
         bottom_row.addWidget(self._page_nav)
 
         self.st = QLabel("")
-        self.st.setStyleSheet("font-size: 12px; color: grey;")
+        self.st.setStyleSheet(f"font-size: 12px; color: {C['muted']};")
         bottom_row.addWidget(self.st)
 
         bottom_row.addStretch()
@@ -296,7 +308,7 @@ class AlbumManagePage(QWidget):
 
         if not self._entries:
             empty_label = QLabel("库为空，请先入库")
-            empty_label.setStyleSheet("color: grey; font-size: 12px;")
+            empty_label.setStyleSheet(f"color: {C['muted']}; font-size: 12px;")
             self._list_layout.addWidget(empty_label)
             self._page_nav.update_state(0, 1)
             self.st.setText("共 0 条 | 筛选 0 条")
@@ -320,7 +332,7 @@ class AlbumManagePage(QWidget):
         parts.append(f"已选 {checked_cnt}")
         parts.append(f"第{self._page + 1}/{total_pages}页")
         title_label = QLabel(" | ".join(parts))
-        title_label.setStyleSheet("color: #8899aa; font-size: 12px;")
+        title_label.setStyleSheet(f"color: {C['text_dim']}; font-size: 12px;")
         self._list_layout.addWidget(title_label)
 
         sep = QLabel("")
@@ -388,7 +400,7 @@ class AlbumManagePage(QWidget):
         info_label = QLabel(f"{cnt}张  {sz}")
         info_label.setFixedWidth(110)
         info_label.setStyleSheet(
-            "color: grey; font-size: 10px; "
+            f"color: {C['muted']}; font-size: 10px; "
             "background-color: transparent; border: none;")
         layout.addWidget(info_label)
 
@@ -506,7 +518,7 @@ class AlbumManagePage(QWidget):
         dlg.accept()
         self._reload()
         self.st.setText("标签已更新")
-        self.st.setStyleSheet("color: green; font-size: 12px;")
+        self.st.setStyleSheet(f"color: {C['accent']}; font-size: 12px;")
 
     # ── 批量标签编辑 ────────────────────────────────────────
 
@@ -515,7 +527,7 @@ class AlbumManagePage(QWidget):
         checked = [e for e in self._entries if self._checks.get(e["id"])]
         if not checked:
             self.st.setText("请先勾选图集!")
-            self.st.setStyleSheet("color: red; font-size: 12px;")
+            self.st.setStyleSheet(f"color: {C['danger']}; font-size: 12px;")
             return
 
         tree = self._tag_tree
@@ -606,7 +618,7 @@ class AlbumManagePage(QWidget):
 
         dlg.accept()
         self.st.setText(f"已更新 {len(checked)} 个图集")
-        self.st.setStyleSheet("color: green; font-size: 12px;")
+        self.st.setStyleSheet(f"color: {C['accent']}; font-size: 12px;")
         self._reload()
 
     def _merge_tags(self):
@@ -643,7 +655,7 @@ class AlbumManagePage(QWidget):
         layout.addWidget(new_cb)
 
         hint = QLabel()
-        hint.setStyleSheet("color: #5a6a7e; font-size: 11px;")
+        hint.setStyleSheet(f"color: {C['muted']}; font-size: 11px;")
         layout.addWidget(hint)
 
         def _update_hint():
@@ -680,7 +692,7 @@ class AlbumManagePage(QWidget):
                    old_name, new_name)
         dlg.accept()
         self.st.setText(f"已合并: 「{old_name}」→「{new_name}」")
-        self.st.setStyleSheet("color: green; font-size: 12px;")
+        self.st.setStyleSheet(f"color: {C['accent']}; font-size: 12px;")
         self._reload()
 
     # ── 修复 ────────────────────────────────────────────────
@@ -698,7 +710,7 @@ class AlbumManagePage(QWidget):
         from ui_qt.worker import LongWorker
 
         self.st.setText("修复中...")
-        self.st.setStyleSheet("color: grey; font-size: 12px;")
+        self.st.setStyleSheet(f"color: {C['muted']}; font-size: 12px;")
 
         def task(report):
             return repair_album_library(on_progress=report)
@@ -713,11 +725,11 @@ class AlbumManagePage(QWidget):
                     f"修复完成: 扫描{result['total']}, "
                     f"新增{result['inserted']}, 更新{result['updated']}, "
                     f"删失效{result['deleted']}")
-                self.st.setStyleSheet("color: green; font-size: 12px;")
+                self.st.setStyleSheet(f"color: {C['accent']}; font-size: 12px;")
                 self._reload()
             else:
                 self.st.setText("修复失败")
-                self.st.setStyleSheet("color: red; font-size: 12px;")
+                self.st.setStyleSheet(f"color: {C['danger']}; font-size: 12px;")
 
         worker = LongWorker(task, parent=self)
         worker.signals.progress.connect(on_progress, Qt.QueuedConnection)
@@ -741,5 +753,5 @@ class AlbumManagePage(QWidget):
     def _do_delete(self, aids: list[str]):
         n = delete_albums_batch(aids)
         self.st.setText(f"已删除 {n} 条记录")
-        self.st.setStyleSheet("color: green; font-size: 12px;")
+        self.st.setStyleSheet(f"color: {C['accent']}; font-size: 12px;")
         self._reload()

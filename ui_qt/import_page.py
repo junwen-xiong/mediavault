@@ -1285,12 +1285,11 @@ class ImportPage(QWidget):
             size_label.setStyleSheet("color: #5a6a7e; font-size: 11px;")
             layout.addWidget(size_label)
 
-            play_btn = QPushButton("▶")
-            play_btn.setFixedWidth(24)
-            play_btn.setToolTip("播放")
-            play_btn.setStyleSheet("""
-                QPushButton { background-color: transparent; border: none; color: #5a6a7e; }
-                QPushButton:hover { color: #00b894; }
+            play_btn = QPushButton("▶ 播放")
+            play_btn.setToolTip("用系统播放器打开")
+            play_btn.setStyleSheet(f"""
+                QPushButton {{ background-color: transparent; border: 1px solid #60a5fa; color: #60a5fa; font-size: 12px; border-radius: 4px; padding: 2px 8px; }}
+                QPushButton:hover {{ background-color: #60a5fa; color: #fff; }}
             """)
             play_btn.clicked.connect(lambda checked, p=fp: os.startfile(p))
             layout.addWidget(play_btn)
@@ -1316,15 +1315,14 @@ class ImportPage(QWidget):
             layout.addWidget(match_label)
 
             size_label = QLabel(sz)
-            size_label.setStyleSheet("color: #5a6a7e; font-size: 11px;")
+            size_label.setStyleSheet(f"color: {C['muted']}; font-size: 11px;")
             layout.addWidget(size_label)
 
-            play_btn = QPushButton("▶")
-            play_btn.setFixedWidth(24)
-            play_btn.setToolTip("播放")
-            play_btn.setStyleSheet("""
-                QPushButton { background-color: transparent; border: none; color: #5a6a7e; }
-                QPushButton:hover { color: #00b894; }
+            play_btn = QPushButton("▶ 播放")
+            play_btn.setToolTip("用系统播放器打开")
+            play_btn.setStyleSheet(f"""
+                QPushButton {{ background-color: transparent; border: 1px solid #60a5fa; color: #60a5fa; font-size: 12px; border-radius: 4px; padding: 2px 8px; }}
+                QPushButton:hover {{ background-color: #60a5fa; color: #fff; }}
             """)
             play_btn.clicked.connect(lambda checked, p=fp: os.startfile(p))
             layout.addWidget(play_btn)
@@ -1351,15 +1349,14 @@ class ImportPage(QWidget):
             layout.addWidget(tag_picker)
 
             size_label = QLabel(sz)
-            size_label.setStyleSheet("color: #5a6a7e; font-size: 11px;")
+            size_label.setStyleSheet(f"color: {C['muted']}; font-size: 11px;")
             layout.addWidget(size_label)
 
-            play_btn = QPushButton("▶")
-            play_btn.setFixedWidth(24)
-            play_btn.setToolTip("播放")
-            play_btn.setStyleSheet("""
-                QPushButton { background-color: transparent; border: none; color: #5a6a7e; }
-                QPushButton:hover { color: #00b894; }
+            play_btn = QPushButton("▶ 播放")
+            play_btn.setToolTip("用系统播放器打开")
+            play_btn.setStyleSheet(f"""
+                QPushButton {{ background-color: transparent; border: 1px solid #60a5fa; color: #60a5fa; font-size: 12px; border-radius: 4px; padding: 2px 8px; }}
+                QPushButton:hover {{ background-color: #60a5fa; color: #fff; }}
             """)
             play_btn.clicked.connect(lambda checked, p=fp: os.startfile(p))
             layout.addWidget(play_btn)

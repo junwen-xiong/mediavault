@@ -34,7 +34,7 @@ from components.database.video import _connect, find
 from components import library
 from components.tagger import load_duration, merge_tags, tag_list
 from components.video.scanner import get_video_duration
-from ui_qt.styles import C
+from ui_qt.styles import C, RGBA
 from ui_qt.widgets.page_nav import PageNav
 from ui_qt.widgets.tag_picker import TagPicker
 from ui_qt.widgets.controls import StyledComboBox
@@ -84,7 +84,7 @@ class ManagePage(QWidget):
 
         # ── 标题 ──
         title = QLabel("媒体管理")
-        title.setStyleSheet(f"font-size: 22px; font-weight: bold; color: {C['manage']};")
+        title.setStyleSheet(f"font-size: 22px; font-weight: bold; color: {C['scene_video']}; background: transparent;")
         main_layout.addWidget(title)
 
         # ── 搜索/筛选行 ──
@@ -100,6 +100,14 @@ class ManagePage(QWidget):
         self.search_field = QLineEdit()
         self.search_field.setPlaceholderText("搜索文件名...")
         self.search_field.setFixedWidth(250)
+        self.search_field.setStyleSheet(f"""
+            QLineEdit {{
+                background-color: {C['card']}; color: {C['text']};
+                border: 1px solid {C['border']}; border-radius: 8px;
+                padding: 6px 12px; font-size: 13px;
+            }}
+            QLineEdit:focus {{ border-color: {C['scene_video']}; }}
+        """)
         self.search_field.textChanged.connect(self._on_search)
         filter_row.addWidget(self.search_field)
 
@@ -183,7 +191,7 @@ class ManagePage(QWidget):
         bottom_row.addWidget(self._page_nav)
 
         self.st = QLabel("")
-        self.st.setStyleSheet("font-size: 12px; color: grey;")
+        self.st.setStyleSheet(f"font-size: 12px; color: {C['muted']};")
         bottom_row.addWidget(self.st)
 
         bottom_row.addStretch()
@@ -240,11 +248,11 @@ class ManagePage(QWidget):
         from components import library
         if not library.current_id():
             self.st.setText("请先创建或选择一个库")
-            self.st.setStyleSheet("color: #e9a040; font-size: 12px;")
+            self.st.setStyleSheet(f"color: {C['warn']}; font-size: 12px;")
             return
 
         self.st.setText("加载中...")
-        self.st.setStyleSheet("color: grey; font-size: 12px;")
+        self.st.setStyleSheet(f"color: {C['muted']}; font-size: 12px;")
 
         class _Loader(QThread):
             loaded = QtSignal(list)
@@ -353,7 +361,7 @@ class ManagePage(QWidget):
 
         if not self._entries:
             empty_label = QLabel("库为空，请先入库")
-            empty_label.setStyleSheet("color: grey; font-size: 12px;")
+            empty_label.setStyleSheet(f"color: {C['muted']}; font-size: 12px;")
             self._list_layout.addWidget(empty_label)
             self._page_nav.update_state(0, 1)
             self.st.setText("共 0 条 | 筛选 0 条")
@@ -380,7 +388,7 @@ class ManagePage(QWidget):
         title_text = " | ".join(parts)
 
         title_label = QLabel(title_text)
-        title_label.setStyleSheet("color: #8899aa; font-size: 12px;")
+        title_label.setStyleSheet(f"color: {C['text_dim']}; font-size: 12px;")
         self._list_layout.addWidget(title_label)
 
         # 分隔线
@@ -463,7 +471,7 @@ class ManagePage(QWidget):
         info_label = QLabel(f"{dur}  {sz}")
         info_label.setFixedWidth(100)
         info_label.setStyleSheet(
-            "color: grey; font-size: 10px; "
+            f"color: {C['muted']}; font-size: 10px; "
             "background-color: transparent; border: none;"
         )
         layout.addWidget(info_label)
@@ -586,7 +594,7 @@ class ManagePage(QWidget):
                 padding: 6px 18px;
             }}
             QPushButton:hover {{
-                background-color: #00d9a5;
+                background-color: #00d4a8;
             }}
         """)
         save_btn.clicked.connect(
@@ -607,7 +615,7 @@ class ManagePage(QWidget):
         dlg.accept()
         self._reload()
         self.st.setText("标签已更新")
-        self.st.setStyleSheet("color: green; font-size: 12px;")
+        self.st.setStyleSheet(f"color: {C['accent']}; font-size: 12px;")
 
     # ── 批量标签编辑 ────────────────────────────────────────
 
@@ -630,7 +638,7 @@ class ManagePage(QWidget):
         ]
         if not checked:
             self.st.setText("请先勾选视频!")
-            self.st.setStyleSheet("color: red; font-size: 12px;")
+            self.st.setStyleSheet(f"color: {C['danger']}; font-size: 12px;")
             return
 
         tree = self._tag_tree
@@ -668,7 +676,7 @@ class ManagePage(QWidget):
                 padding: 6px 18px;
             }}
             QPushButton:hover {{
-                background-color: #00d9a5;
+                background-color: #00d4a8;
             }}
         """)
         apply_btn.clicked.connect(
@@ -691,7 +699,7 @@ class ManagePage(QWidget):
                 updated += 1
         dlg.accept()
         self.st.setText(f"已更新 {updated} 个视频")
-        self.st.setStyleSheet("color: green; font-size: 12px;")
+        self.st.setStyleSheet(f"color: {C['accent']}; font-size: 12px;")
         self._reload()
 
     def _merge_tags(self):
@@ -733,7 +741,7 @@ class ManagePage(QWidget):
 
         # 使用统计提示
         hint = QLabel()
-        hint.setStyleSheet("color: #5a6a7e; font-size: 11px;")
+        hint.setStyleSheet(f"color: {C['muted']}; font-size: 11px;")
         layout.addWidget(hint)
 
         def _update_hint():
@@ -760,7 +768,7 @@ class ManagePage(QWidget):
         apply_btn.setStyleSheet(f"""
             QPushButton {{ background-color: {C['accent']}; color: #000;
             border: none; border-radius: 6px; padding: 6px 18px; font-weight: 600; }}
-            QPushButton:hover {{ background-color: #00d4a0; }}
+            QPushButton:hover {{ background-color: #00d4a8; }}
         """)
         apply_btn.clicked.connect(
             lambda: self._do_merge(old_cb.currentText(), new_cb.currentText(), dlg))
@@ -775,5 +783,5 @@ class ManagePage(QWidget):
         merge_tags(self._tag_tree, old_name, new_name)
         dlg.accept()
         self.st.setText(f"已合并: 「{old_name}」→「{new_name}」")
-        self.st.setStyleSheet("color: green; font-size: 12px;")
+        self.st.setStyleSheet(f"color: {C['accent']}; font-size: 12px;")
         self._reload()

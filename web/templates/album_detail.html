@@ -27,6 +27,14 @@ body { font-family: -apple-system, 'Microsoft YaHei', sans-serif; background:#00
 .album-tags { display:flex; gap:3px; flex-wrap:wrap; }
 .tag-mini { font-size:10px; padding:2px 7px; border-radius:4px; border:1px solid; white-space:nowrap; text-decoration:none; font-weight:600; transition:opacity .2s; }
 .tag-mini:hover { opacity:.8; }
+.tag-x { cursor:pointer; opacity:.5; margin-left:2px; font-weight:700; }
+.tag-x:hover { opacity:1; color:#f87171; }
+
+/* 标签芯片（点击选择） */
+.tag-chip { display:inline-block; padding:4px 10px; border-radius:14px; font-size:12px; cursor:pointer; background:rgba(255,255,255,0.04); color:var(--text-dim); border:1px solid rgba(255,255,255,0.08); user-select:none; transition:all .2s; margin:2px; }
+.tag-chip:hover { border-color:#a855f7; color:var(--text); }
+.tag-chip.active { background:rgba(168,85,247,0.18); color:#c4a0f0; border-color:#a855f7; font-weight:600; }
+.tag-popup-row { display:flex; gap:2px; flex-wrap:wrap; }
 #speedSlider { width:60px; accent-color:#e9a040; cursor:pointer; }
 
 /* ── 主图区 ── */
@@ -133,18 +141,90 @@ body.fs-mode:hover .thumb-strip { opacity:1; }
     <div class="ip-section">
     <div class="tag-editor">
         <span class="te-label">🏷 标签</span>
-        <span id="tagDisplay" class="album-tags">
+        <span id="tagDisplay" class="album-tags" style="min-width:60px;">
             {% if album.tags_list %}
             {% for tn in album.tags_list %}{% set ti = tag_map.get(tn, {}) %}
-            <span class="tag-mini" style="border-color:{{ ti.get('color','#596880') }};color:{{ ti.get('color','#cdd6e0') }}">{{ tn }} <span class="tag-x" onclick="removeTag('{{ tn }}')">×</span></span>
+            <span class="tag-mini" style="border-color:{{ ti.get('color','#596880') }};color:{{ ti.get('color','#cdd6e0') }}">{{ tn }}</span>
             {% endfor %}{% else %}<span style="color:#596880;font-size:12px;">无标签</span>{% endif %}
         </span>
-        <div class="tag-add-row">
-            <input type="text" id="tagInput" placeholder="添加标签..." onkeydown="if(event.key==='Enter')addTag()">
-            <button onclick="addTag()">+</button>
-        </div>
+        <button onclick="toggleAlbumTagPopup()" style="background:rgba(168,85,247,0.12);border:1px solid rgba(168,85,247,0.4);color:#c4a0f0;padding:5px 12px;border-radius:6px;cursor:pointer;font-size:12px;">🏷 标签 <span id="atagBadge" style="background:rgba(168,85,247,0.2);padding:1px 6px;border-radius:10px;font-size:11px;margin-left:2px;">{{ album.tags_list|length }}</span></button>
+        <button onclick="saveAlbumTags()" style="background:linear-gradient(135deg,#a855f7,#7c3aed);border:none;color:#fff;padding:5px 14px;border-radius:6px;cursor:pointer;font-size:12px;font-weight:600;">保存</button>
+        <span id="tagMsg" style="font-size:11px;"></span>
+    </div>
+    <div id="atagPopup" class="tag-popup" style="display:none;margin-top:8px;">
+        <input type="text" id="tagSearch" placeholder="搜索标签..." oninput="renderAlbumTagChips()"
+               style="width:100%;margin-bottom:8px;background:#0a0f1a;border:1px solid rgba(168,85,247,0.3);color:#d8c8f0;padding:8px 12px;border-radius:8px;font-size:13px;outline:none;">
+        <div id="tagChipGrid" class="tag-popup-row" style="max-height:200px;overflow-y:auto;"></div>
     </div>
     </div>
+
+<script>
+var ALBUM_TAGS = {{ album.tags_list|tojson }};
+var ALL_TAGS = {{ all_tags|tojson }};
+
+function toggleAlbumTagPopup() {
+    var p = document.getElementById('atagPopup');
+    p.style.display = p.style.display === 'block' ? 'none' : 'block';
+    if (p.style.display === 'block') {
+        document.getElementById('tagSearch').value = '';
+        renderAlbumTagChips();
+    }
+}
+
+function renderAlbumTagChips() {
+    var grid = document.getElementById('tagChipGrid');
+    var q = (document.getElementById('tagSearch').value || '').toLowerCase().trim();
+    grid.innerHTML = '';
+    ALL_TAGS.forEach(function(t) {
+        if (q && t.name.toLowerCase().indexOf(q) < 0) return;
+        var active = ALBUM_TAGS.indexOf(t.name) >= 0;
+        var chip = document.createElement('span');
+        chip.className = 'tag-chip' + (active ? ' active' : '');
+        chip.textContent = t.name;
+        if (t.color && !active) { chip.style.borderColor = t.color; chip.style.color = t.color; }
+        chip.onclick = function(e) {
+            e.stopPropagation();
+            var idx = ALBUM_TAGS.indexOf(t.name);
+            if (idx >= 0) ALBUM_TAGS.splice(idx, 1);
+            else ALBUM_TAGS.push(t.name);
+            document.getElementById('atagBadge').textContent = ALBUM_TAGS.length;
+            renderAlbumTagChips();
+        };
+        grid.appendChild(chip);
+    });
+}
+
+document.addEventListener('click', function(e) {
+    var popup = document.getElementById('atagPopup');
+    if (popup && popup.style.display === 'block' && !popup.contains(e.target) && (e.target.closest('#atagPopup') === null)) {
+        // Don't close when clicking inside the editor area
+        var editor = document.querySelector('.tag-editor');
+        if (editor && !editor.contains(e.target)) popup.style.display = 'none';
+    }
+});
+
+function saveAlbumTags() {
+    var msg = document.getElementById('tagMsg');
+    fetch('/api/album/{{ album.id }}/retag', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({tags: ALBUM_TAGS})
+    }).then(function(r) { return r.json(); }).then(function(d) {
+        if (d.ok) {
+            msg.style.color = '#00b894'; msg.textContent = '已保存';
+            // Update tag display without reload
+            var display = document.getElementById('tagDisplay');
+            var info = {};
+            ALL_TAGS.forEach(function(t) { info[t.name] = t; });
+            display.innerHTML = ALBUM_TAGS.length ? ALBUM_TAGS.map(function(tn) {
+                var ti = info[tn] || {};
+                return '<span class="tag-mini" style="border-color:'+(ti.color||'#596880')+';color:'+(ti.color||'#cdd6e0')+'">'+tn+'</span>';
+            }).join('') : '<span style="color:#596880;font-size:12px;">无标签</span>';
+            document.getElementById('atagPopup').style.display = 'none';
+        } else { msg.style.color = '#e94560'; msg.textContent = '失败: ' + (d.error || '未知错误'); }
+    });
+}
+</script>
 
     {% if cat_recs %}
     <div class="rec-section">

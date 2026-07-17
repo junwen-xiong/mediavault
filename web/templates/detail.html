@@ -160,6 +160,12 @@ select { color-scheme: dark; }
 /* ── 标签迷你芯片 ── */
 .tag-mini { font-size: 10px; padding: 2px 7px; border-radius: 4px; border: 1px solid; white-space: nowrap; font-weight: 600; }
 
+/* ── 标签选择芯片（点击切换） ── */
+.tag-chip { display: inline-block; padding: 4px 10px; border-radius: 14px; font-size: 12px; cursor: pointer; background: rgba(255,255,255,0.04); color: var(--text-dim); border: 1px solid rgba(255,255,255,0.08); user-select: none; transition: all .2s; margin: 2px; }
+.tag-chip:hover { border-color: #a855f7; color: var(--text); }
+.tag-chip.active { background: rgba(168,85,247,0.18); color: #c4a0f0; border-color: #a855f7; font-weight: 600; }
+.tag-popup-row { display: flex; gap: 2px; flex-wrap: wrap; }
+
 /* ── 标签编辑面板 ── */
 .tag-editor-panel { margin-top:12px; background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); padding: 14px 16px; }
 .tag-editor-panel .te-title { font-size: 12px; color: #a78bfa; margin-bottom: 10px; font-weight: 600; letter-spacing: .5px; }
@@ -293,80 +299,61 @@ select { color-scheme: dark; }
         <div class="info-card"><div class="label">入库时间</div><div class="value">{{ media.added_at or '未知' }}</div></div>
     </div>
 
-    <!-- 标签编辑 — 扁平多对多（搜索 + 芯片） -->
+    <!-- 标签编辑 — 弹窗芯片选择（与列表页一致） -->
     <div class="tag-editor-panel">
-        <div class="te-title">🏷 改标签</div>
         <div class="te-row">
-            <div id="dtagChips" class="te-chips"></div>
-            <div class="te-search-wrap">
-                <input type="text" id="dtagSearch" class="te-search" placeholder="搜索添加标签...">
-                <div id="dtagSuggest" class="te-suggest"></div>
-            </div>
+            <button type="button" class="btn btn-outline" onclick="toggleDetailTagPopup()" style="border-color:rgba(168,85,247,0.4);color:#c4a0f0;">🏷 标签 <span id="dtagBadge" style="background:rgba(168,85,247,0.2);padding:1px 6px;border-radius:10px;font-size:11px;margin-left:4px;">{{ media.tags_list|length }}</span></button>
             <button type="button" onclick="doRetag();return false;" class="te-save">保存</button>
             <span id="retagMsg" class="te-msg"></span>
+        </div>
+        <div id="dtagPopup" class="tag-popup" style="display:none;margin-top:8px;">
+            <input type="text" id="dtagSearch" placeholder="搜索标签..." oninput="renderDetailTags()"
+                   style="width:100%;margin-bottom:8px;background:#0a0f1a;border:1px solid rgba(168,85,247,0.3);color:#d8c8f0;padding:8px 12px;border-radius:8px;font-size:13px;outline:none;">
+            <div id="dtagAllChips" class="tag-popup-row" style="max-height:200px;overflow-y:auto;"></div>
         </div>
     </div>
     <script>
     var currentTags = {{ media.tags_list | tojson }};
     var allTags = {{ all_tags | tojson }};
-    (function(){
-        var container = document.getElementById('dtagChips');
-        var search = document.getElementById('dtagSearch');
-        var suggest = document.getElementById('dtagSuggest');
 
-        function renderChips() {
-            container.innerHTML = '';
-            currentTags.forEach(function(t) {
-                var info = allTags.find(function(a) { return a.name === t; }) || {};
-                var chip = document.createElement('span');
-                chip.style.cssText = 'display:inline-flex;align-items:center;gap:3px;background:'+(info.color||'#1e2d45')+'22;border:1px solid '+(info.color||'#1e2d45')+'66;color:'+(info.color||'#cdd6e0')+';border-radius:12px;padding:3px 10px;font-size:12px;';
-                chip.innerHTML = (info.icon||'')+' '+t+' <span style="cursor:pointer;margin-left:2px;opacity:.6;" onclick="removeDtag(\''+t+'\')">&times;</span>';
-                container.appendChild(chip);
-            });
+    function toggleDetailTagPopup() {
+        var p = document.getElementById('dtagPopup');
+        p.style.display = p.style.display === 'block' ? 'none' : 'block';
+        if (p.style.display === 'block') {
+            document.getElementById('dtagSearch').value = '';
+            renderDetailTags();
         }
+    }
 
-        window.removeDtag = function(name) {
-            currentTags = currentTags.filter(function(t) { return t !== name; });
-            renderChips();
-        };
-
-        search.addEventListener('input', function() {
-            var q = search.value.toLowerCase().trim();
-            if (!q) { suggest.style.display = 'none'; return; }
-            var matches = allTags.filter(function(t) {
-                return t.name.toLowerCase().indexOf(q) >= 0 && currentTags.indexOf(t.name) < 0;
-            }).slice(0, 20);
-            if (matches.length === 0) { suggest.style.display = 'none'; return; }
-            suggest.innerHTML = matches.map(function(t) {
-                return '<div style="padding:6px 10px;cursor:pointer;font-size:13px;border-bottom:1px solid #1e2d45;display:flex;align-items:center;gap:6px;" onclick="addDtag(\''+t.name+'\')">'+(t.icon||'🏷')+' '+t.name+' <span style="color:#596880;font-size:11px;">('+t.count+')</span></div>';
-            }).join('');
-            suggest.style.display = 'block';
+    function renderDetailTags() {
+        var container = document.getElementById('dtagAllChips');
+        var q = (document.getElementById('dtagSearch').value || '').toLowerCase().trim();
+        container.innerHTML = '';
+        allTags.forEach(function(t) {
+            if (q && t.name.toLowerCase().indexOf(q) < 0) return;
+            var active = currentTags.indexOf(t.name) >= 0;
+            var chip = document.createElement('span');
+            chip.className = 'tag-chip' + (active ? ' active' : '');
+            chip.textContent = t.name;
+            if (t.color && !active) { chip.style.borderColor = t.color; chip.style.color = t.color; }
+            chip.onclick = function(e) {
+                e.stopPropagation();
+                var idx = currentTags.indexOf(t.name);
+                if (idx >= 0) currentTags.splice(idx, 1);
+                else currentTags.push(t.name);
+                document.getElementById('dtagBadge').textContent = currentTags.length;
+                renderDetailTags();
+            };
+            container.appendChild(chip);
         });
+    }
 
-        search.addEventListener('blur', function() {
-            setTimeout(function() { suggest.style.display = 'none'; }, 200);
-        });
-        search.addEventListener('focus', function() {
-            if (search.value.trim()) search.dispatchEvent(new Event('input'));
-        });
-
-        window.addDtag = function(name) {
-            if (currentTags.indexOf(name) < 0) currentTags.push(name);
-            search.value = '';
-            suggest.style.display = 'none';
-            renderChips();
-        };
-
-        search.addEventListener('keydown', function(e) {
-            if (e.key === 'Enter') {
-                e.preventDefault();
-                var first = suggest.querySelector('div');
-                if (first) first.click();
-            }
-        });
-
-        renderChips();
-    })();
+    document.addEventListener('click', function(e) {
+        var popup = document.getElementById('dtagPopup');
+        if (popup && popup.style.display === 'block' && !popup.contains(e.target) && e.target.closest('.tag-editor-panel') === null) {
+            popup.style.display = 'none';
+        }
+    });
 
     function doRetag(){
         fetch('/api/media/{{ media.id }}/retag',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({tags:currentTags})})
@@ -374,7 +361,6 @@ select { color-scheme: dark; }
             var m=document.getElementById('retagMsg');
             if(d.ok){
                 m.style.color='#00b894';m.textContent='已保存';
-                // 更新页面上所有标签显示
                 var displayEl = document.getElementById('detailTagDisplay');
                 if (displayEl) {
                     var info = {};
@@ -384,6 +370,7 @@ select { color-scheme: dark; }
                         return '<span class="tag-mini" style="border-color:'+(ti.color||'#596880')+';color:'+(ti.color||'#cdd6e0')+'">'+tn+'</span>';
                     }).join('') || '未分类';
                 }
+                document.getElementById('dtagPopup').style.display = 'none';
             }else{m.style.color='#e94560';m.textContent='失败: '+(d.error||'未知错误');}
         });
     }
