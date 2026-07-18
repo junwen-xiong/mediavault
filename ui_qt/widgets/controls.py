@@ -144,7 +144,6 @@ def styled_button(text: str = "", accent: bool = False, danger: bool = False,
         btn.setStyleSheet(f"""
             QPushButton {{ background-color: {sc}; color: #fff; border: none;
                 border-radius: 6px; padding: 6px 16px; font-size: 13px; font-weight: 600; }}
-            QPushButton:hover {{ filter: brightness(1.15); }}
         """)
     elif accent:
         btn.setStyleSheet(f"""

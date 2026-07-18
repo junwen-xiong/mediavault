@@ -148,6 +148,31 @@ select { color-scheme: dark; }
     text-shadow: 0 0 12px color-mix(in srgb, var(--accent) 30%, transparent);
 }
 
+/* ── 分类板块 Tab ── */
+.cat-tabs {
+    max-width: 1360px; margin: 0 auto; padding: 0 20px 10px;
+    display: flex; gap: 6px; flex-wrap: wrap;
+}
+.cat-tab {
+    display: inline-block; padding: 6px 16px; border-radius: 20px;
+    font-size: 13px; font-weight: 500; text-decoration: none;
+    border: 1px solid rgba(255,255,255,0.1);
+    color: var(--text-dim); background: rgba(255,255,255,0.03);
+    transition: all .2s;
+}
+.cat-tab:hover { border-color: rgba(255,255,255,0.25); color: var(--text); }
+.cat-tab.active {
+    font-weight: 600;
+}
+/* 视频页 Tab 颜色 */
+.cat-tab.active.vtab {
+    background: rgba(96,165,250,0.15); border-color: #60a5fa; color: #93c5fd;
+}
+/* 图集页 Tab 颜色 */
+.cat-tab.active.itab {
+    background: rgba(233,160,64,0.15); border-color: #e9a040; color: #f0b860;
+}
+
 /* ── 卡片网格 ── */
 .content { max-width: 1360px; margin: 0 auto; padding: 0 20px 40px; position: relative; z-index: 1; }
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 16px; }
@@ -339,6 +364,15 @@ select { color-scheme: dark; }
 <div class="stats-row">
     <span>共 <span class="stat-num">{{ total }}</span> 个{% if media_type=='image' %}图集{% else %}文件{% endif %}</span>
     <span>第 <span class="stat-num">{{ page }}</span> / {{ total_pages }} 页</span>
+</div>
+
+{% set current_tags = tags.split(',') if tags else [] %}
+{% set tab_class = 'vtab' if media_type=='video' else 'itab' %}
+<div class="cat-tabs">
+    <a href="{{ page_url }}{% if search %}?search={{ search }}{% endif %}" class="cat-tab {{ tab_class }}{% if not tags %} active{% endif %}">全部</a>
+    {% for ct in ['3D', '2D', '真人'] %}
+    <a href="{{ page_url }}?tags={{ ct }}{% if search %}&search={{ search }}{% endif %}" class="cat-tab {{ tab_class }}{% if tags == ct %} active{% endif %}">{{ ct }}</a>
+    {% endfor %}
 </div>
 
 <div class="content">

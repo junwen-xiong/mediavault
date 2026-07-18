@@ -3,6 +3,7 @@ import os, re, tempfile, shutil, logging
 _log = logging.getLogger("video_scanner")
 from components.config import VIDEO_EXT
 from components.hashing import file_hash, quick_hash, HASH_CHUNK, QUICK_SIZE
+from components.video.timeout_wrapper import call_with_timeout, TimeoutError
 
 
 def extract_pattern(fn: str) -> str:
@@ -30,7 +31,7 @@ def thumb_path_for(md5: str, filename: str) -> str:
     return os.path.join(bucket_dir, f"{name_noext}.jpg")
 
 
-def get_video_resolution(video_path: str) -> tuple[int, int]:
+def _get_video_resolution_inner(video_path: str) -> tuple[int, int]:
     """获取视频分辨率 (width, height)。失败返回 (0, 0)。"""
     try:
         import cv2
@@ -45,7 +46,19 @@ def get_video_resolution(video_path: str) -> tuple[int, int]:
         return 0, 0
 
 
-def check_video_valid(video_path: str) -> tuple[bool, str]:
+def get_video_resolution(video_path: str) -> tuple[int, int]:
+    _log.info("get_video_resolution: %s", os.path.basename(video_path))
+    try:
+        return call_with_timeout(_get_video_resolution_inner, video_path)
+    except TimeoutError:
+        _log.warning("get_video_resolution 超时: %s", os.path.basename(video_path))
+        return 0, 0
+    except Exception as e:
+        _log.error("get_video_resolution 异常: %s: %s", os.path.basename(video_path), e)
+        return 0, 0
+
+
+def _check_video_valid_inner(video_path: str) -> tuple[bool, str]:
     import sys, io
     try:
         import cv2
@@ -65,7 +78,19 @@ def check_video_valid(video_path: str) -> tuple[bool, str]:
     except Exception as e: return False, str(e)
 
 
-def capture_thumb(video_path: str, thumb_path: str) -> bool:
+def check_video_valid(video_path: str) -> tuple[bool, str]:
+    _log.info("check_video_valid: %s", os.path.basename(video_path))
+    try:
+        return call_with_timeout(_check_video_valid_inner, video_path)
+    except TimeoutError:
+        _log.warning("check_video_valid 超时: %s", os.path.basename(video_path))
+        return False, "视频检测超时(可能损坏)"
+    except Exception as e:
+        _log.error("check_video_valid 异常: %s: %s", os.path.basename(video_path), e)
+        return False, str(e)
+
+
+def _capture_thumb_inner(video_path: str, thumb_path: str) -> bool:
     try:
         import cv2
         cap = cv2.VideoCapture(video_path)
@@ -91,7 +116,19 @@ def capture_thumb(video_path: str, thumb_path: str) -> bool:
     except Exception: return False
 
 
-def get_video_duration(video_path: str) -> float:
+def capture_thumb(video_path: str, thumb_path: str) -> bool:
+    _log.info("capture_thumb: %s", os.path.basename(video_path))
+    try:
+        return call_with_timeout(_capture_thumb_inner, video_path, thumb_path)
+    except TimeoutError:
+        _log.warning("capture_thumb 超时: %s", os.path.basename(video_path))
+        return False
+    except Exception as e:
+        _log.error("capture_thumb 异常: %s: %s", os.path.basename(video_path), e)
+        return False
+
+
+def _get_video_duration_inner(video_path: str) -> float:
     try:
         import cv2
         cap = cv2.VideoCapture(video_path)
@@ -102,3 +139,15 @@ def get_video_duration(video_path: str) -> float:
             if fps > 0 and frames > 0: return frames / fps / 60
     except Exception: pass
     return 0.0
+
+
+def get_video_duration(video_path: str) -> float:
+    _log.info("get_video_duration: %s", os.path.basename(video_path))
+    try:
+        return call_with_timeout(_get_video_duration_inner, video_path)
+    except TimeoutError:
+        _log.warning("get_video_duration 超时: %s", os.path.basename(video_path))
+        return 0.0
+    except Exception as e:
+        _log.error("get_video_duration 异常: %s: %s", os.path.basename(video_path), e)
+        return 0.0

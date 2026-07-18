@@ -38,6 +38,7 @@ class ImportProgressDialog(QDialog):
             title: 窗口标题和内部标题文本。
         """
         super().__init__(parent)
+        self._import_active = False  # 入库进行中标记，_do_import 设置
         self.setWindowTitle(title)
         self.setMinimumWidth(700)
         self.setMinimumHeight(460)
@@ -87,6 +88,13 @@ class ImportProgressDialog(QDialog):
         self._close_btn.clicked.connect(self.accept)
         btn_layout.addWidget(self._close_btn)
         layout.addLayout(btn_layout)
+
+    def closeEvent(self, event):
+        """入库进行中禁止关闭对话框，防止 worker 写入已销毁 widget。"""
+        if self._import_active:
+            event.ignore()
+        else:
+            super().closeEvent(event)
 
     def append_log(self, done: int, total: int, info: dict):
         """追加一条日志行。

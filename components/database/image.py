@@ -216,7 +216,14 @@ def find_albums(page: int = 1, limit: int = 100, search: str = "",
         total_params = list(params)
         data_params = list(params)
 
-    total = conn.execute(count_sql, total_params).fetchone()[0]
+    try:
+        total = conn.execute(count_sql, total_params).fetchone()[0]
+    except Exception:
+        import traceback, logging
+        logging.getLogger("image").error(
+            "find_albums SQL error\nSQL: %s\nParams: %s\n%s",
+            count_sql, total_params, traceback.format_exc())
+        raise
     offset = (page - 1) * limit
     order = ORDER.get(sort, ORDER["newest"])
     rows = conn.execute(

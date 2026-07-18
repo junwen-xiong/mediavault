@@ -78,20 +78,23 @@ def _safe_size(fp: str) -> int:
 # ── 批量重命名对话框 ──────────────────────────────────────────
 
 class _BatchRenameDialog(QDialog):
-    """批量重命名对话框 — 5条规则 + 实时预览"""
+    """批量重命名对话框 — 全部重命名 / 5条规则 + 实时预览"""
 
-    def __init__(self, parent, fps: list, on_apply):
+    def __init__(self, parent, fps: list, on_apply, folder_name: str = ""):
         """
         Args:
             parent: 父控件
             fps: [(索引, 路径), ...]
-            on_apply: 回调(sel, rules)
+            on_apply: 回调(sel, rules, rename_all, base_name)
+            folder_name: 文件夹名，作为"全部重命名"的推荐名称
         """
         super().__init__(parent)
         self._fps = fps
         self._on_apply = on_apply
+        self._folder_name = folder_name
+        self._rename_all = bool(folder_name)  # 有文件夹名则默认启用全部重命名
         self.setWindowTitle(f"批量重命名（{len(fps)} 个文件）")
-        self.setMinimumWidth(600)
+        self.setMinimumWidth(640)
         self.setStyleSheet(f"""
             QDialog {{ background-color: {C['bg']}; }}
             QLabel {{ color: {C['text']}; }}
@@ -101,6 +104,51 @@ class _BatchRenameDialog(QDialog):
         layout = QVBoxLayout(self)
         layout.setSpacing(8)
         layout.setContentsMargins(16, 16, 16, 16)
+
+        # ── 全部重命名行 ──
+        rename_all_row = QHBoxLayout()
+        rename_all_row.setSpacing(8)
+
+        self._rename_all_cb = QCheckBox("全部重命名")
+        self._rename_all_cb.setChecked(self._rename_all)
+        self._rename_all_cb.setToolTip(
+            "以统一名称+序号重命名所有文件，如 demo-1.jpg, demo-2.jpg")
+        self._rename_all_cb.setStyleSheet(f"""
+            QCheckBox {{ color: {C['accent']}; font-size: 13px; font-weight: 600;
+            spacing: 6px; }}
+        """)
+        self._rename_all_cb.clicked.connect(self._on_rename_all_toggled)
+        rename_all_row.addWidget(self._rename_all_cb)
+
+        base_label = QLabel("名称:")
+        base_label.setStyleSheet(f"color: {C['text']}; font-size: 12px;")
+        rename_all_row.addWidget(base_label)
+
+        self._base_name_input = QLineEdit()
+        self._base_name_input.setText(folder_name)
+        self._base_name_input.setPlaceholderText("如 demo → demo-1.jpg")
+        self._base_name_input.setMinimumWidth(400)
+        self._base_name_input.setMaximumWidth(800)
+        self._base_name_input.textChanged.connect(self._update_preview)
+        rename_all_row.addWidget(self._base_name_input)
+
+        start_label = QLabel("起始:")
+        start_label.setStyleSheet(f"color: {C['text']}; font-size: 12px;")
+        rename_all_row.addWidget(start_label)
+
+        self._start_num = QLineEdit()
+        self._start_num.setText("1")
+        self._start_num.setFixedWidth(50)
+        self._start_num.textChanged.connect(self._update_preview)
+        rename_all_row.addWidget(self._start_num)
+
+        rename_all_row.addStretch()
+        layout.addLayout(rename_all_row)
+
+        # ── 分隔线 ──
+        sep = QLabel("── 或使用规则 ──")
+        sep.setStyleSheet(f"color: {C['muted']}; font-size: 11px; padding: 2px 0;")
+        layout.addWidget(sep)
 
         # ── 规则输入行 ──
         rule_layout = QHBoxLayout()
@@ -122,6 +170,12 @@ class _BatchRenameDialog(QDialog):
             rule_layout.addLayout(vbox)
             self._rule_inputs[k] = inp
 
+        self._rule_widgets = []
+        for i in range(rule_layout.count()):
+            w = rule_layout.itemAt(i).widget()
+            if w:
+                self._rule_widgets.append(w)
+        # 也收集 vbox 里的 label+input
         layout.addLayout(rule_layout)
 
         # ── 预览区域 ──
@@ -161,28 +215,59 @@ class _BatchRenameDialog(QDialog):
         btn_layout.addWidget(apply_btn)
         layout.addLayout(btn_layout)
 
-        # 初始预览
+        # 初始状态
+        self._on_rename_all_toggled()
+        self._update_preview()
+
+    def _on_rename_all_toggled(self):
+        """切换全部重命名/规则模式"""
+        self._rename_all = self._rename_all_cb.isChecked()
+        enabled = not self._rename_all
+        self._base_name_input.setEnabled(self._rename_all)
+        self._start_num.setEnabled(self._rename_all)
+        for inp in self._rule_inputs.values():
+            inp.setEnabled(enabled)
         self._update_preview()
 
     def _update_preview(self):
         """实时更新预览"""
-        ap = self._rule_inputs["添加前缀"].text()
-        dp = self._rule_inputs["删除前缀"].text()
-        as_ = self._rule_inputs["添加后缀"].text()
-        ds = self._rule_inputs["删除后缀"].text()
-        ne = self._rule_inputs["改扩展名"].text()
-
         self._preview_area.clear()
-        for i, fp in self._fps[:100]:
-            old = os.path.basename(fp)
-            new = compute_name(old, ap, dp, as_, ds, ne)
-            if old != new:
-                color = "#00b894"
-                line = f'<span style="color:{color};">{old}  →  {new}</span>'
-            else:
-                color = "#5a6a7e"
-                line = f'<span style="color:{color};">{old}</span>'
-            self._preview_area.append(line)
+
+        if self._rename_all:
+            base = self._base_name_input.text().strip() or self._folder_name or "file"
+            try:
+                start = int(self._start_num.text())
+            except ValueError:
+                start = 1
+
+            for idx, (i, fp) in enumerate(self._fps[:100]):
+                old = os.path.basename(fp)
+                ext = os.path.splitext(old)[1]
+                new = f"{base}-{start + idx}{ext}"
+                if old != new:
+                    color = "#00b894"
+                    line = f'<span style="color:{color};">{old}  →  {new}</span>'
+                else:
+                    color = "#5a6a7e"
+                    line = f'<span style="color:{color};">{old}</span>'
+                self._preview_area.append(line)
+        else:
+            ap = self._rule_inputs["添加前缀"].text()
+            dp = self._rule_inputs["删除前缀"].text()
+            as_ = self._rule_inputs["添加后缀"].text()
+            ds = self._rule_inputs["删除后缀"].text()
+            ne = self._rule_inputs["改扩展名"].text()
+
+            for i, fp in self._fps[:100]:
+                old = os.path.basename(fp)
+                new = compute_name(old, ap, dp, as_, ds, ne)
+                if old != new:
+                    color = "#00b894"
+                    line = f'<span style="color:{color};">{old}  →  {new}</span>'
+                else:
+                    color = "#5a6a7e"
+                    line = f'<span style="color:{color};">{old}</span>'
+                self._preview_area.append(line)
 
         if len(self._fps) > 100:
             self._preview_area.append(
@@ -190,7 +275,12 @@ class _BatchRenameDialog(QDialog):
 
     def _apply(self):
         rules = {k: inp.text() for k, inp in self._rule_inputs.items()}
-        self._on_apply(self._fps, rules)
+        base_name = self._base_name_input.text().strip() or self._folder_name or "file"
+        try:
+            start_num = int(self._start_num.text())
+        except ValueError:
+            start_num = 1
+        self._on_apply(self._fps, rules, self._rename_all, base_name, start_num)
         self.accept()
 
 
@@ -326,6 +416,9 @@ class ImportPage(QWidget):
         self._scan_busy = False
         self._scan_worker: Optional[BatchWorker] = None
         self._import_worker: Optional[LongWorker] = None
+        self._import_busy = False
+        self._img_scan_busy = False
+        self._img_scan_worker: Optional[LongWorker] = None
 
         # 延迟渲染 — 合并短时间内的多次 _show() 调用为一次
         self._show_pending = False
@@ -605,16 +698,11 @@ class ImportPage(QWidget):
             self._img_st.setStyleSheet("color: red; font-size: 12px;")
             return
 
-        # 防止重复扫描
-        if hasattr(self, '_img_scan_worker'):
-            try:
-                if self._img_scan_worker.isRunning():
-                    return
-            except RuntimeError:
-                pass
+        # 防止重复扫描（用布尔标志，不靠 isRunning() —— deleteLater 后半死状态不可靠）
+        if self._img_scan_busy:
             _log.warning("扫描: 已有扫描任务进行中")
             return
-
+        self._img_scan_busy = True
         self._img_scan_btn.setEnabled(False)
         self._img_st.setText("扫描中...")
         self._img_st.setStyleSheet("color: grey; font-size: 12px;")
@@ -625,6 +713,7 @@ class ImportPage(QWidget):
             return scan_album_folders(self._img_src)
 
         def on_done(result):
+            self._img_scan_busy = False
             self._img_scan_btn.setEnabled(True)
             if isinstance(result, list):
                 self._albums = result
@@ -653,11 +742,19 @@ class ImportPage(QWidget):
                 self._img_st.setStyleSheet("color: red; font-size: 12px;")
 
         def on_error(msg: str):
+            self._img_scan_busy = False
             _log.error("扫描图集线程错误: %s", msg)
             self._img_st.setText(f"扫描失败: {msg}")
             self._img_st.setStyleSheet("color: red; font-size: 12px;")
             QMessageBox.critical(self, "扫描错误", f"扫描线程异常:\n{msg}")
 
+        # 断开旧 worker 信号，避免残留回调污染新扫描
+        if self._img_scan_worker is not None:
+            try:
+                self._img_scan_worker.signals.finished.disconnect()
+                self._img_scan_worker.signals.error.disconnect()
+            except (RuntimeError, TypeError):
+                pass
         self._img_scan_worker = LongWorker(_do_scan, parent=self)
         self._img_scan_worker.signals.finished.connect(on_done, Qt.QueuedConnection)
         self._img_scan_worker.signals.error.connect(on_error, Qt.QueuedConnection)
@@ -888,7 +985,7 @@ class ImportPage(QWidget):
     # ── 扫描 ────────────────────────────────────────────────
 
     def _scan(self):
-        """线程池并行扫描：① 收集文件列表 → ② 并行 quick_hash → ③ DB 批量查重"""
+        """① LongWorker 扫描文件列表 → ② BatchWorker 并行 quick_hash → ③ DB 查重 → ④ 渲染"""
         if not self._src:
             _log.warning("扫描: 未选择视频来源")
             self._st.setText("请先选择视频来源!")
@@ -918,95 +1015,120 @@ class ImportPage(QWidget):
         self._st.setText("扫描中...")
         self._st.setStyleSheet("color: grey; font-size: 12px;")
 
-        # ① 收集文件列表（递归扫描视频）
-        fps = scan_videos(self._src)
-        total = len(fps)
-        if total == 0:
-            self._st.setText("未找到任何媒体文件")
-            self._st.setStyleSheet("color: grey; font-size: 12px;")
+        # ① 后台线程扫描文件列表（避免 os.walk 阻塞 UI）
+        src = self._src
+
+        def _scan_task(report):
+            report(0, 1, "扫描目录...")
+            return scan_videos(src)
+
+        def on_scan_done(fps):
+            if isinstance(fps, Exception):
+                _log.error("扫描失败: %s", fps)
+                self._st.setText(f"扫描失败: {fps}")
+                self._st.setStyleSheet("color: red; font-size: 12px;")
+                self._scan_busy = False
+                self._scan_btn.setEnabled(True)
+                return
+
+            total = len(fps)
+            if total == 0:
+                self._st.setText("未找到任何媒体文件")
+                self._st.setStyleSheet("color: grey; font-size: 12px;")
+                self._scan_busy = False
+                self._scan_btn.setEnabled(True)
+                return
+            _log.info("scan: %d files found, starting thread pool", total)
+
+            # ② 线程池并行计算 quick_hash
+            from components.hashing import quick_hash as qhash_fn
+            def _hash_one(fp):
+                return {
+                    "path": fp,
+                    "qh": qhash_fn(fp),
+                    "md5": "",
+                    "size": _safe_size(fp),
+                    "exists": False,
+                    "maybe_dup": False,
+                    "match": "",
+                    "tags": ["无感", "3D", "AI制作"],
+                }
+
+            tasks = []
+            for fp in fps:
+                def _task(p=fp):
+                    return _hash_one(p)
+                tasks.append(_task)
+
+            results = []
+
+            def on_progress(done_t, total_t, r):
+                results.append(r)
+                if done_t % 50 == 0 or done_t == total_t:
+                    self._st.setText(f"哈希 {done_t}/{total_t}")
+
+            def on_hashes_done(summary):
+                """③ DB 批量查重 → ④ 渲染"""
+                qh_list = [f["qh"] for f in results if f["qh"]]
+                existing_qh = set()
+                if qh_list:
+                    conn = _connect()
+                    ph = ','.join('?' * len(qh_list))
+                    rows = conn.execute(
+                        f"SELECT quick_hash FROM videos WHERE quick_hash IN ({ph})",
+                        qh_list).fetchall()
+                    conn.close()
+                    existing_qh = {r[0] for r in rows}
+                # full MD5 确认
+                md5_list = [f["md5"] for f in results if f["md5"] and f["qh"] in existing_qh]
+                full_existing = hashes_exist(md5_list) if md5_list else set()
+                dup_count = 0
+                for f in results:
+                    if f["md5"] and f["md5"] in full_existing:
+                        f["maybe_dup"] = True
+                        f["match"] = "(库中已有)"
+                        dup_count += 1
+
+                self._files = results
+                self._checks = {f["path"]: False for f in results}
+                self._build_groups()
+                self._page = 0
+                self._show()
+
+                new_cnt = total - dup_count
+                self._st.setText(f"扫描: {total}文件, 新{new_cnt}, 重复{dup_count}")
+                self._st.setStyleSheet(
+                    f"color: {'green' if new_cnt > 0 else 'grey'}; font-size: 12px;")
+
+                has_new = any(not f["exists"] for f in results)
+                self._batch_picker.setVisible(has_new)
+                self._import_btn.setVisible(has_new)
+                self._select_all_btn.setVisible(len(self._files) > 0)
+                self._deselect_all_btn.setVisible(len(self._files) > 0)
+                self._scan_busy = False
+                self._scan_btn.setEnabled(True)
+                _log.info("scan done: %d files, %d dup", total, dup_count)
+
+                # 后台生成缩略图
+                self._generate_thumbs()
+
+            self._scan_worker = BatchWorker(tasks)
+            self._scan_worker.signals.progress.connect(on_progress)
+            self._scan_worker.signals.finished.connect(on_hashes_done)
+            self._scan_worker.start()
+
+        def on_scan_error(msg):
+            _log.error("扫描线程异常: %s", msg)
+            self._st.setText(f"扫描失败: {msg}")
+            self._st.setStyleSheet("color: red; font-size: 12px;")
             self._scan_busy = False
             self._scan_btn.setEnabled(True)
-            return
-        _log.info("scan: %d files found, starting thread pool", total)
 
-        # ② 线程池并行计算 quick_hash（仅4KB，扫描秒出）
-        from components.hashing import quick_hash as qhash_fn
-        def _hash_one(fp):
-            return {
-                "path": fp,
-                "qh": qhash_fn(fp),
-                "md5": "",  # 入库时才算完整MD5
-                "size": _safe_size(fp),
-                "exists": False,
-                "maybe_dup": False,
-                "match": "",
-                "tags": ["无感", "3D", "AI制作"],
-            }
-
-        tasks = []
-        for fp in fps:
-            def _task(p=fp):
-                return _hash_one(p)
-            tasks.append(_task)
-
-        # 收集结果
-        results = []
-
-        def on_progress(done_t, total_t, r):
-            results.append(r)
-            if done_t % 50 == 0 or done_t == total_t:
-                self._st.setText(f"哈希 {done_t}/{total_t}")
-
-        def on_done(summary):
-            """③ DB 批量查重 → ④ 渲染"""
-            # quick_hash 快速预筛
-            qh_list = [f["qh"] for f in results if f["qh"]]
-            existing_qh = set()
-            if qh_list:
-                conn = _connect()
-                ph = ','.join('?' * len(qh_list))
-                rows = conn.execute(
-                    f"SELECT quick_hash FROM videos WHERE quick_hash IN ({ph})",
-                    qh_list).fetchall()
-                conn.close()
-                existing_qh = {r[0] for r in rows}
-            # full MD5 确认
-            md5_list = [f["md5"] for f in results if f["md5"] and f["qh"] in existing_qh]
-            full_existing = hashes_exist(md5_list) if md5_list else set()
-            dup_count = 0
-            for f in results:
-                if f["md5"] and f["md5"] in full_existing:
-                    f["maybe_dup"] = True
-                    f["match"] = "(库中已有)"
-                    dup_count += 1
-
-            self._files = results
-            self._checks = {f["path"]: False for f in results}
-            self._build_groups()
-            self._page = 0
-            self._show()
-
-            new_cnt = total - dup_count
-            self._st.setText(f"扫描: {total}文件, 新{new_cnt}, 重复{dup_count}")
-            self._st.setStyleSheet(
-                f"color: {'green' if new_cnt > 0 else 'grey'}; font-size: 12px;")
-
-            has_new = any(not f["exists"] for f in results)
-            self._batch_picker.setVisible(has_new)
-            self._import_btn.setVisible(has_new)
-            self._select_all_btn.setVisible(len(self._files) > 0)
-            self._deselect_all_btn.setVisible(len(self._files) > 0)
-            self._scan_busy = False
-            self._scan_btn.setEnabled(True)
-            _log.info("scan done: %d files, %d dup", total, dup_count)
-
-            # 后台生成缩略图
-            self._generate_thumbs()
-
-        self._scan_worker = BatchWorker(tasks)
-        self._scan_worker.signals.progress.connect(on_progress)
-        self._scan_worker.signals.finished.connect(on_done)
-        self._scan_worker.start()
+        self._file_scan_worker = LongWorker(_scan_task, parent=self)
+        self._file_scan_worker.signals.finished.connect(on_scan_done, Qt.QueuedConnection)
+        self._file_scan_worker.signals.error.connect(on_scan_error, Qt.QueuedConnection)
+        self._file_scan_worker.finished.connect(self._file_scan_worker.deleteLater)
+        self._file_scan_worker.start()
 
     # ── 分组 ────────────────────────────────────────────────
 
@@ -1014,7 +1136,7 @@ class ImportPage(QWidget):
         """后台批量生成临时缩略图（预览用，入库时才移到正式桶目录）"""
         from components.video.scanner import capture_thumb
         import tempfile
-        new_files = [f for f in self._files if not f["exists"] and f.get("md5")]
+        new_files = [f for f in self._files if not f["exists"]]
 
         if not new_files:
             return
@@ -1028,7 +1150,10 @@ class ImportPage(QWidget):
             fp = f["path"]
             fn = os.path.basename(fp)
             name_noext = os.path.splitext(fn)[0]
-            tp = os.path.join(self._temp_thumb_dir, f"{name_noext}.jpg")
+            # 用路径哈希避免同名文件（不同目录）缩略图冲突
+            import hashlib
+            uid = hashlib.md5(fp.encode()).hexdigest()[:8]
+            tp = os.path.join(self._temp_thumb_dir, f"{name_noext}_{uid}.jpg")
             if not os.path.exists(tp):
                 capture_thumb(fp, tp)
             if os.path.exists(tp):
@@ -1307,6 +1432,16 @@ class ImportPage(QWidget):
             play_btn.clicked.connect(lambda checked, p=fp: os.startfile(p))
             layout.addWidget(play_btn)
 
+            del_btn = QPushButton("🗑")
+            del_btn.setFixedWidth(28)
+            del_btn.setToolTip("删除文件（送入回收站）")
+            del_btn.setStyleSheet("""
+                QPushButton { background-color: transparent; border: 1px solid #e94560; color: #e94560; font-size: 12px; border-radius: 4px; padding: 2px 6px; }
+                QPushButton:hover { background-color: #e94560; color: #fff; }
+            """)
+            del_btn.clicked.connect(lambda checked, i=idx: self._delete_file(i))
+            layout.addWidget(del_btn)
+
         elif f.get("maybe_dup"):
             # 疑似重复文件：橙色
             cb = QCheckBox()
@@ -1339,6 +1474,16 @@ class ImportPage(QWidget):
             """)
             play_btn.clicked.connect(lambda checked, p=fp: os.startfile(p))
             layout.addWidget(play_btn)
+
+            del_btn = QPushButton("🗑")
+            del_btn.setFixedWidth(28)
+            del_btn.setToolTip("删除重复文件（送入回收站）")
+            del_btn.setStyleSheet("""
+                QPushButton { background-color: transparent; border: 1px solid #e94560; color: #e94560; font-size: 12px; border-radius: 4px; padding: 2px 6px; }
+                QPushButton:hover { background-color: #e94560; color: #fff; }
+            """)
+            del_btn.clicked.connect(lambda checked, i=idx: self._delete_file(i))
+            layout.addWidget(del_btn)
 
         else:
             # 新文件：绿色
@@ -1373,6 +1518,16 @@ class ImportPage(QWidget):
             """)
             play_btn.clicked.connect(lambda checked, p=fp: os.startfile(p))
             layout.addWidget(play_btn)
+
+            del_btn = QPushButton("🗑")
+            del_btn.setFixedWidth(28)
+            del_btn.setToolTip("删除文件（送入回收站）")
+            del_btn.setStyleSheet("""
+                QPushButton { background-color: transparent; border: 1px solid #e94560; color: #e94560; font-size: 12px; border-radius: 4px; padding: 2px 6px; }
+                QPushButton:hover { background-color: #e94560; color: #fff; }
+            """)
+            del_btn.clicked.connect(lambda checked, i=idx: self._delete_file(i))
+            layout.addWidget(del_btn)
 
             copy_btn = QPushButton("📋")
             copy_btn.setFixedWidth(24)
@@ -1428,38 +1583,66 @@ class ImportPage(QWidget):
         dialog.exec()
 
     def _rename_group(self, dir_path: str):
-        """组批量重命名"""
+        """组批量重命名 — 支持全部重命名 + 5条规则"""
         indices = self._groups.get(dir_path, [])
-        fps = [(i, self._files[i]["path"]) for i in indices
-               if self._checks.get(self._files[i]["path"], True)]
+        fps = [(i, self._files[i]["path"]) for i in indices]
         if not fps:
             self._st.setText("请先勾选该组文件!")
             self._st.setStyleSheet("color: red; font-size: 12px;")
             return
 
-        def on_apply(sel, rules):
+        # 提取文件夹名作为推荐名称
+        folder_name = os.path.basename(dir_path)
+
+        def on_apply(sel, rules, rename_all, base_name, start_num):
             """执行批量重命名"""
-            sel_paths = [(fp, os.path.dirname(fp)) for _, fp in sel]
-            ok, fail = fb_rename(sel_paths, rules)
-            # 更新内存中的文件路径
-            for i, fp in sel:
-                old_name = os.path.basename(fp)
-                ap = rules.get("添加前缀", "")
-                dp = rules.get("删除前缀", "")
-                as_ = rules.get("添加后缀", "")
-                ds = rules.get("删除后缀", "")
-                ne = rules.get("改扩展名", "")
-                new_name = compute_name(old_name, ap, dp, as_, ds, ne)
-                if old_name != new_name:
+            if rename_all:
+                # 全部重命名模式：直接逐文件改名
+                ok = fail = 0
+                for idx, (i, fp) in enumerate(sel):
+                    old_name = os.path.basename(fp)
+                    ext = os.path.splitext(old_name)[1]
+                    new_name = f"{base_name}-{start_num + idx}{ext}"
+                    if old_name == new_name:
+                        ok += 1
+                        continue
                     new_path = os.path.join(os.path.dirname(fp), new_name)
                     if os.path.exists(new_path):
+                        fail += 1
+                        continue
+                    try:
+                        os.rename(fp, new_path)
                         self._files[i]["path"] = new_path
-            self._show()
-            self._st.setText(f"重命名: {ok}成功 {fail}失败")
-            self._st.setStyleSheet(
-                f"color: {'green' if fail == 0 else C['warn']}; font-size: 12px;")
+                        ok += 1
+                    except OSError:
+                        fail += 1
+                self._show()
+                self._st.setText(f"重命名: {ok}成功 {fail}失败")
+                self._st.setStyleSheet(
+                    f"color: {'green' if fail == 0 else C['warn']}; font-size: 12px;")
+            else:
+                # 规则模式
+                sel_paths = [(fp, os.path.dirname(fp)) for _, fp in sel]
+                ok, fail = fb_rename(sel_paths, rules)
+                # 更新内存中的文件路径
+                for i, fp in sel:
+                    old_name = os.path.basename(fp)
+                    ap = rules.get("添加前缀", "")
+                    dp = rules.get("删除前缀", "")
+                    as_ = rules.get("添加后缀", "")
+                    ds = rules.get("删除后缀", "")
+                    ne = rules.get("改扩展名", "")
+                    new_name = compute_name(old_name, ap, dp, as_, ds, ne)
+                    if old_name != new_name:
+                        new_path = os.path.join(os.path.dirname(fp), new_name)
+                        if os.path.exists(new_path):
+                            self._files[i]["path"] = new_path
+                self._show()
+                self._st.setText(f"重命名: {ok}成功 {fail}失败")
+                self._st.setStyleSheet(
+                    f"color: {'green' if fail == 0 else C['warn']}; font-size: 12px;")
 
-        dialog = _BatchRenameDialog(self, fps, on_apply)
+        dialog = _BatchRenameDialog(self, fps, on_apply, folder_name)
         dialog.exec()
 
     # ── 展开/折叠 ───────────────────────────────────────────
@@ -1499,10 +1682,46 @@ class ImportPage(QWidget):
         clipboard = QApplication.clipboard()
         clipboard.setText(text)
 
+    def _delete_file(self, idx: int):
+        """删除文件行：送回收站 + 从列表中移除"""
+        fp = self._files[idx]["path"]
+        if not os.path.exists(fp):
+            self._st.setText("文件不存在")
+            self._st.setStyleSheet("color: red; font-size: 12px;")
+            return
+
+        from send2trash import send2trash
+
+        def do_del():
+            try:
+                send2trash(fp)
+            except OSError as e:
+                self._st.setText(f"删除失败: {e}")
+                self._st.setStyleSheet("color: red; font-size: 12px;")
+                return
+
+            # 清理状态
+            self._files.pop(idx)
+            self._checks.pop(fp, None)
+            self._file_pickers.pop(fp, None)
+            # 重建分组（索引变了）
+            self._build_groups()
+            self._st.setText(f"已删除: {os.path.basename(fp)}")
+            self._st.setStyleSheet("color: green; font-size: 12px;")
+            self._show()
+
+        show_confirm(self, "确认删除",
+                     f"将 {os.path.basename(fp)} 送入回收站\n\n不可撤销！",
+                     on_confirm=do_del, danger=True)
+
     # ── 入库 ────────────────────────────────────────────────
 
     def _run(self):
         """入库入口：勾选文件优先，无勾选则全部入库"""
+        if self._import_busy:
+            _log.warning("入库: 已有入库任务进行中")
+            return
+
         new_files = [f for f in self._files
                      if not f["exists"] and self._checks.get(f["path"])]
         if not new_files:
@@ -1520,8 +1739,14 @@ class ImportPage(QWidget):
 
     def _do_import(self, new_files: list[dict]):
         """弹窗显示逐条入库进度（MD5由ingest_files逐条计算，不卡UI）"""
+        if self._import_busy:
+            return
+        self._import_busy = True
+        self._import_btn.setEnabled(False)
+
         total = len(new_files)
         progress_dlg = ImportProgressDialog(self, total, "视频入库中...")
+        progress_dlg._import_active = True  # 标记入库进行中，closeEvent 检查此标记
         progress_dlg.show()
 
         def task(report):
@@ -1534,6 +1759,9 @@ class ImportPage(QWidget):
 
         def on_done(result):
             """入库完成（主线程）"""
+            self._import_busy = False
+            self._import_btn.setEnabled(True)
+            progress_dlg._import_active = False
             if isinstance(result, dict):
                 progress_dlg.set_done(result)
                 self._st.setText(
@@ -1552,12 +1780,25 @@ class ImportPage(QWidget):
                 self._st.setStyleSheet("color: red; font-size: 12px;")
 
         def on_error(msg):
+            self._import_busy = False
+            self._import_btn.setEnabled(True)
+            progress_dlg._import_active = False
             progress_dlg._log.append(
                 f'<span style="color:#e94560;">错误: {msg}</span>')
             progress_dlg._close_btn.setVisible(True)
 
-        self._import_worker = LongWorker(task)
-        self._import_worker.signals.progress.connect(on_progress)
-        self._import_worker.signals.finished.connect(on_done)
-        self._import_worker.signals.error.connect(on_error)
+        # 断开旧 worker 信号
+        if self._import_worker is not None:
+            try:
+                self._import_worker.signals.progress.disconnect()
+                self._import_worker.signals.finished.disconnect()
+                self._import_worker.signals.error.disconnect()
+            except (RuntimeError, TypeError):
+                pass
+
+        self._import_worker = LongWorker(task, parent=self)
+        self._import_worker.signals.progress.connect(on_progress, Qt.QueuedConnection)
+        self._import_worker.signals.finished.connect(on_done, Qt.QueuedConnection)
+        self._import_worker.signals.error.connect(on_error, Qt.QueuedConnection)
+        self._import_worker.finished.connect(self._import_worker.deleteLater)
         self._import_worker.start()
