@@ -796,11 +796,21 @@ class ImportPage(QWidget):
         self._show_album_list()
 
     def _preview_album(self, folder: str):
-        """用资源管理器打开图集文件夹，可翻看所有图片"""
-        if os.path.isdir(folder):
-            os.startfile(folder)
-        else:
+        """用 Windows 图片查看器打开图集第一张图片"""
+        if not os.path.isdir(folder):
             QMessageBox.information(self, "提示", "文件夹不存在")
+            return
+        # 找第一张图片
+        img_exts = (".jpg", ".jpeg", ".png", ".webp", ".bmp", ".gif")
+        try:
+            for fn in sorted(os.listdir(folder)):
+                if fn.lower().endswith(img_exts):
+                    os.startfile(os.path.join(folder, fn))
+                    return
+        except OSError:
+            pass
+        # 没找到图片，回退到打开文件夹
+        os.startfile(folder)
 
     def _edit_album_tags(self, album: dict):
         """单个图集修改标签 — 内联 TagPicker，无弹窗"""
@@ -895,6 +905,7 @@ class ImportPage(QWidget):
             _log.warning("扫描: 已有扫描任务进行中")
             return
         self._scan_busy = True
+        self._scan_btn.setEnabled(False)
 
         # 重置状态
         self._files = []
@@ -914,6 +925,7 @@ class ImportPage(QWidget):
             self._st.setText("未找到任何媒体文件")
             self._st.setStyleSheet("color: grey; font-size: 12px;")
             self._scan_busy = False
+            self._scan_btn.setEnabled(True)
             return
         _log.info("scan: %d files found, starting thread pool", total)
 
@@ -985,6 +997,7 @@ class ImportPage(QWidget):
             self._select_all_btn.setVisible(len(self._files) > 0)
             self._deselect_all_btn.setVisible(len(self._files) > 0)
             self._scan_busy = False
+            self._scan_btn.setEnabled(True)
             _log.info("scan done: %d files, %d dup", total, dup_count)
 
             # 后台生成缩略图

@@ -228,7 +228,7 @@ class TagManagePage(QWidget):
     def _create_tag(self):
         dlg = QDialog(self)
         dlg.setWindowTitle("新建标签")
-        dlg.setFixedSize(350, 280)
+        dlg.setFixedSize(520, 280)
         dlg.setStyleSheet(f"""
             QDialog {{ background-color: {C['bg']}; border: 1px solid {C['border']}; border-radius: 10px; }}
             QLabel {{ color: #8899aa; font-size: 12px; }}
@@ -250,22 +250,32 @@ class TagManagePage(QWidget):
         layout.addWidget(slug_inp)
 
         layout.addWidget(QLabel("颜色："))
-        color_row = QHBoxLayout()
-        color_row.setSpacing(4)
-        self._sel_color = COLOR_PALETTE[0]  # 默认第一个亮色
+        color_grid = QHBoxLayout()
+        color_grid.setSpacing(4)
+        self._sel_color = COLOR_PALETTE[0]
         self._color_btns = []
 
-        for clr in COLOR_PALETTE[:12]:
+        for clr in COLOR_PALETTE:  # 显示全部 16 色
             btn = QPushButton()
             btn.setFixedSize(24, 24)
             btn.setStyleSheet(
                 f"background-color:{clr};border:2px solid transparent;border-radius:12px;")
             btn.clicked.connect(lambda checked, c=clr, b=btn: self._on_color_pick(c, b))
-            color_row.addWidget(btn)
+            color_grid.addWidget(btn)
             self._color_btns.append(btn)
 
-        color_row.addStretch()
-        layout.addLayout(color_row)
+        # 自定义取色器
+        custom_btn = QPushButton("🎨")
+        custom_btn.setFixedSize(28, 24)
+        custom_btn.setToolTip("自定义颜色...")
+        custom_btn.setStyleSheet(
+            "background:transparent;border:1px dashed #5a6a7e;border-radius:4px;color:#8899aa;font-size:12px;")
+        custom_btn.clicked.connect(self._pick_custom_color)
+        color_grid.addWidget(custom_btn)
+        self._custom_color_btn = custom_btn
+
+        color_grid.addStretch()
+        layout.addLayout(color_grid)
 
         layout.addSpacing(8)
         btn_layout = QHBoxLayout()
@@ -287,16 +297,31 @@ class TagManagePage(QWidget):
                 create(name, slug_inp.text().strip(), self._sel_color, "")
                 self.refresh()
 
+    def _pick_custom_color(self):
+        from PySide6.QtWidgets import QColorDialog
+        c = QColorDialog.getColor(QColor(self._sel_color), self, "选择颜色")
+        if c.isValid():
+            self._sel_color = c.name()
+            # 取消所有预设选中
+            for b in self._color_btns:
+                b.setStyleSheet(b.styleSheet().replace("border:2px solid white;", "border:2px solid transparent;"))
+            # 更新自定义按钮显示
+            self._custom_color_btn.setStyleSheet(
+                f"background-color:{self._sel_color};border:2px solid white;border-radius:4px;color:transparent;font-size:0px;")
+
     def _on_color_pick(self, color: str, btn: QPushButton):
         self._sel_color = color
         for b in self._color_btns:
             b.setStyleSheet(b.styleSheet().replace("border:2px solid white;", "border:2px solid transparent;"))
         btn.setStyleSheet(btn.styleSheet().replace("border:2px solid transparent;", "border:2px solid white;"))
+        # 自定义按钮恢复默认样式
+        self._custom_color_btn.setStyleSheet(
+            "background:transparent;border:1px dashed #5a6a7e;border-radius:4px;color:#8899aa;font-size:12px;")
 
     def _edit_tag(self, tag: dict):
         dlg = QDialog(self)
         dlg.setWindowTitle(f"编辑「{tag['name']}」")
-        dlg.setFixedSize(350, 220)
+        dlg.setFixedSize(520, 220)
         dlg.setStyleSheet(f"""
             QDialog {{ background-color: {C['bg']}; border: 1px solid {C['border']}; border-radius: 10px; }}
             QLabel {{ color: #8899aa; font-size: 12px; }}
@@ -313,19 +338,30 @@ class TagManagePage(QWidget):
 
         self._sel_color = tag.get("color", "#636e72")
         layout.addWidget(QLabel("颜色："))
-        color_row = QHBoxLayout()
-        color_row.setSpacing(4)
+        color_grid = QHBoxLayout()
+        color_grid.setSpacing(4)
         self._color_btns = []
-        for clr in COLOR_PALETTE[:12]:
+        for clr in COLOR_PALETTE:  # 显示全部 16 色
             btn = QPushButton()
             btn.setFixedSize(24, 24)
             border = "2px solid white" if clr == self._sel_color else "2px solid transparent"
             btn.setStyleSheet(f"background-color:{clr};border:{border};border-radius:12px;")
             btn.clicked.connect(lambda checked, c=clr, b=btn: self._on_color_pick(c, b))
-            color_row.addWidget(btn)
+            color_grid.addWidget(btn)
             self._color_btns.append(btn)
-        color_row.addStretch()
-        layout.addLayout(color_row)
+
+        # 自定义取色器
+        custom_btn = QPushButton("🎨")
+        custom_btn.setFixedSize(28, 24)
+        custom_btn.setToolTip("自定义颜色...")
+        custom_btn.setStyleSheet(
+            "background:transparent;border:1px dashed #5a6a7e;border-radius:4px;color:#8899aa;font-size:12px;")
+        custom_btn.clicked.connect(self._pick_custom_color)
+        color_grid.addWidget(custom_btn)
+        self._custom_color_btn = custom_btn
+
+        color_grid.addStretch()
+        layout.addLayout(color_grid)
 
         layout.addSpacing(8)
         btn_layout = QHBoxLayout()
