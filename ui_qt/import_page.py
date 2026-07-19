@@ -419,6 +419,7 @@ class ImportPage(QWidget):
         self._import_busy = False
         self._img_scan_busy = False
         self._img_scan_worker: Optional[LongWorker] = None
+        self._album_import_worker: Optional[LongWorker] = None
 
         # 延迟渲染 — 合并短时间内的多次 _show() 调用为一次
         self._show_pending = False
@@ -945,6 +946,7 @@ class ImportPage(QWidget):
         """弹窗显示逐条图集入库进度"""
         total = len(albums)
         progress_dlg = ImportProgressDialog(self, total, "图集入库中...")
+        progress_dlg._import_active = True
         progress_dlg.show()
 
         from components.image.ingest import ingest_albums
@@ -958,11 +960,11 @@ class ImportPage(QWidget):
                 progress_dlg.append_log(done_t, total_t, info)
 
         def on_done(result):
+            progress_dlg._import_active = False
             if isinstance(result, dict):
                 progress_dlg.set_done(result)
                 self._img_st.setText(f"入库完成: {result.get('ok', 0)}/{total}")
                 self._img_st.setStyleSheet("color: green; font-size: 12px;")
-                # 移除已入库的，清理状态
                 imported = {a["path"] for a in albums}
                 self._albums = [a for a in self._albums if a["path"] not in imported]
                 self._album_checks = {a["path"]: False for a in self._albums}
@@ -971,16 +973,27 @@ class ImportPage(QWidget):
                 self._show_album_list()
 
         def on_error(msg):
+            progress_dlg._import_active = False
             progress_dlg._log.append(
                 f'<span style="color:#e94560;">错误: {msg}</span>')
             progress_dlg._close_btn.setVisible(True)
+
+        # 断开旧 worker 信号
+        if self._album_import_worker is not None:
+            try:
+                self._album_import_worker.signals.progress.disconnect()
+                self._album_import_worker.signals.finished.disconnect()
+                self._album_import_worker.signals.error.disconnect()
+            except (RuntimeError, TypeError):
+                pass
 
         self._album_import_worker = LongWorker(task, parent=self)
         self._album_import_worker.signals.progress.connect(on_progress, Qt.QueuedConnection)
         self._album_import_worker.signals.finished.connect(on_done, Qt.QueuedConnection)
         self._album_import_worker.signals.error.connect(on_error, Qt.QueuedConnection)
         self._album_import_worker.finished.connect(self._album_import_worker.deleteLater)
-        self._album_import_worker.start()
+        # 延迟启动，让弹窗先渲染
+        QTimer.singleShot(100, self._album_import_worker.start)
 
     # ── 扫描 ────────────────────────────────────────────────
 
@@ -1801,4 +1814,4 @@ class ImportPage(QWidget):
         self._import_worker.signals.finished.connect(on_done, Qt.QueuedConnection)
         self._import_worker.signals.error.connect(on_error, Qt.QueuedConnection)
         self._import_worker.finished.connect(self._import_worker.deleteLater)
-        self._import_worker.start()
+        QTimer.singleShot(100, self._import_worker.start)

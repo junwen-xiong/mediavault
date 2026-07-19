@@ -3,7 +3,18 @@ import os, re, tempfile, shutil, logging
 _log = logging.getLogger("video_scanner")
 from components.config import VIDEO_EXT
 from components.hashing import file_hash, quick_hash, HASH_CHUNK, QUICK_SIZE
-from components.video.timeout_wrapper import call_with_timeout, TimeoutError
+
+# 延迟导入，避免 multiprocessing 在 Windows 下过早初始化（PySide6 + multiprocessing 冲突）
+_call_with_timeout = None
+_TimeoutError = None
+
+def _get_timeout():
+    global _call_with_timeout, _TimeoutError
+    if _call_with_timeout is None:
+        from components.video.timeout_wrapper import call_with_timeout as c, TimeoutError as t
+        _call_with_timeout = c
+        _TimeoutError = t
+    return _call_with_timeout, _TimeoutError
 
 
 def extract_pattern(fn: str) -> str:
@@ -48,9 +59,10 @@ def _get_video_resolution_inner(video_path: str) -> tuple[int, int]:
 
 def get_video_resolution(video_path: str) -> tuple[int, int]:
     _log.info("get_video_resolution: %s", os.path.basename(video_path))
+    c, t = _get_timeout()
     try:
-        return call_with_timeout(_get_video_resolution_inner, video_path)
-    except TimeoutError:
+        return c(_get_video_resolution_inner, video_path)
+    except t:
         _log.warning("get_video_resolution 超时: %s", os.path.basename(video_path))
         return 0, 0
     except Exception as e:
@@ -80,9 +92,10 @@ def _check_video_valid_inner(video_path: str) -> tuple[bool, str]:
 
 def check_video_valid(video_path: str) -> tuple[bool, str]:
     _log.info("check_video_valid: %s", os.path.basename(video_path))
+    c, t = _get_timeout()
     try:
-        return call_with_timeout(_check_video_valid_inner, video_path)
-    except TimeoutError:
+        return c(_check_video_valid_inner, video_path)
+    except t:
         _log.warning("check_video_valid 超时: %s", os.path.basename(video_path))
         return False, "视频检测超时(可能损坏)"
     except Exception as e:
@@ -118,9 +131,10 @@ def _capture_thumb_inner(video_path: str, thumb_path: str) -> bool:
 
 def capture_thumb(video_path: str, thumb_path: str) -> bool:
     _log.info("capture_thumb: %s", os.path.basename(video_path))
+    c, t = _get_timeout()
     try:
-        return call_with_timeout(_capture_thumb_inner, video_path, thumb_path)
-    except TimeoutError:
+        return c(_capture_thumb_inner, video_path, thumb_path)
+    except t:
         _log.warning("capture_thumb 超时: %s", os.path.basename(video_path))
         return False
     except Exception as e:
@@ -143,9 +157,10 @@ def _get_video_duration_inner(video_path: str) -> float:
 
 def get_video_duration(video_path: str) -> float:
     _log.info("get_video_duration: %s", os.path.basename(video_path))
+    c, t = _get_timeout()
     try:
-        return call_with_timeout(_get_video_duration_inner, video_path)
-    except TimeoutError:
+        return c(_get_video_duration_inner, video_path)
+    except t:
         _log.warning("get_video_duration 超时: %s", os.path.basename(video_path))
         return 0.0
     except Exception as e:

@@ -436,8 +436,8 @@ class MainWindow(QMainWindow):
         from PySide6.QtWidgets import QTabWidget
         from ui_qt.preprocess.password import PasswordPage
         from ui_qt.preprocess.archive import ArchivePage
-        from ui_qt.preprocess.junk import JunkPage
         from ui_qt.preprocess.tag_manage import TagManagePage
+        from ui_qt.preprocess.organizer import OrganizerPage
 
         wrap = QWidget()
         layout = QVBoxLayout(wrap)
@@ -467,7 +467,7 @@ class MainWindow(QMainWindow):
         """)
         tabs.addTab(PasswordPage(), "🔑 密码管理")
         tabs.addTab(ArchivePage(), "📦 解压")
-        tabs.addTab(JunkPage(), "🗑 去垃圾")
+        tabs.addTab(OrganizerPage(), "📝 文件整理")
         tabs.addTab(TagManagePage(), "🏷 标签管理")
         layout.addWidget(tabs)
         return wrap
