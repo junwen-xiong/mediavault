@@ -698,22 +698,24 @@ class AlbumManagePage(QWidget):
     # ── 修复 ────────────────────────────────────────────────
 
     def _repair(self):
-        """修复图集库：扫描图集目录，删除失效记录，反推标签入库"""
+        """修复图集库：扫描目录，按指纹匹配——清理失效记录、去重、更新路径、补录新图集"""
         show_confirm(
             self, "确认修复",
-            "将扫描图集目录，删除失效记录，反推标签并入库。\n\n确认？",
+            "将扫描图集目录，按文件夹指纹匹配数据库——清理失效记录、去重、更新路径、补录新图集。",
             on_confirm=self._do_repair,
             danger=False)
 
     def _do_repair(self):
-        from components.image.repair import repair_album_library
+        from components.image.repair import repair_library as image_repair
         from ui_qt.worker import LongWorker
 
         self.st.setText("修复中...")
         self.st.setStyleSheet(f"color: {C['muted']}; font-size: 12px;")
 
         def task(report):
-            return repair_album_library(on_progress=report)
+            def progress(pct, msg):
+                report(pct, 100, str(msg))
+            return image_repair(on_progress=progress)
 
         def on_progress(done, total, msg):
             if isinstance(msg, str):
@@ -721,10 +723,16 @@ class AlbumManagePage(QWidget):
 
         def on_done(result):
             if isinstance(result, dict):
-                self.st.setText(
-                    f"修复完成: 扫描{result['total']}, "
-                    f"新增{result['inserted']}, 更新{result['updated']}, "
-                    f"删失效{result['deleted']}")
+                parts = [f"扫描 {result.get('total', 0)}"]
+                if result.get('updated'):
+                    parts.append(f"更新 {result['updated']}")
+                if result.get('inserted'):
+                    parts.append(f"新增 {result['inserted']}")
+                if result.get('deleted'):
+                    parts.append(f"删失效 {result['deleted']}")
+                if result.get('dup_deleted'):
+                    parts.append(f"去重 {result['dup_deleted']}")
+                self.st.setText(f"修复完成: {', '.join(parts)}")
                 self.st.setStyleSheet(f"color: {C['accent']}; font-size: 12px;")
                 self._reload()
             else:

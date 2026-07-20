@@ -43,7 +43,7 @@ from typing import Optional
 from datetime import datetime
 
 from fastapi import FastAPI, Request, Query, HTTPException, Depends, Form, Response
-from fastapi.responses import (HTMLResponse, FileResponse, StreamingResponse,
+from fastapi.responses import (HTMLResponse, FileResponse,
                                 RedirectResponse, JSONResponse)
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
@@ -933,7 +933,12 @@ def _guess_mime(fp: str) -> str:
 
 @app.get("/stream/{vid}")
 async def stream_video(vid: str, request: Request):
-    """视频流端点——支持 HTTP Range 请求头。"""
+    """视频流——强制 206 分段，让 Safari/iPad 进入流模式并显示缓冲条。
+
+    Safari 探测逻辑：先发无 Range 的 GET → 如果服务器回 200 整个文件 → Safari
+    进入"下载模式"不显示缓冲条。必须回 206 + Content-Range，Safari 才知道
+    可以分段取，进入真正的流播放模式。
+    """
     r = _get_media(vid)
     if not r or not os.path.exists(r["path"]):
         raise HTTPException(status_code=404)
@@ -942,48 +947,37 @@ async def stream_video(vid: str, request: Request):
     file_size = os.path.getsize(file_path)
     mime = _guess_mime(file_path)
 
+    MAX_CHUNK = 50 * 1024 * 1024  # 单次最多 50MB
+
     range_header = request.headers.get("range")
-    if not range_header:
-        def iterfile():
-            with open(file_path, "rb") as f:
-                while chunk := f.read(1024 * 1024):
-                    yield chunk
-        return StreamingResponse(
-            iterfile(), media_type=mime,
-            headers={
-                "Content-Length": str(file_size),
-                "Accept-Ranges": "bytes",
-                "Content-Disposition": f'inline; filename="{os.path.basename(file_path)}"',
-            },
-        )
+    if range_header:
+        m = re.match(r"bytes=(\d+)-(\d*)", range_header)
+        if not m:
+            raise HTTPException(status_code=416)
+        start = int(m.group(1))
+        requested_end = int(m.group(2)) if m.group(2) else file_size - 1
+    else:
+        # 无 Range 头 → 主动限到前 50MB，强制回 206
+        start = 0
+        requested_end = file_size - 1
 
-    m = re.match(r"bytes=(\d+)-(\d*)", range_header)
-    if not m:
-        raise HTTPException(status_code=416)
+    end = min(requested_end, start + MAX_CHUNK - 1, file_size - 1)
 
-    start = int(m.group(1))
-    end = int(m.group(2)) if m.group(2) else file_size - 1
-    end = min(end, file_size - 1)
-    chunk_len = end - start + 1
+    # 修改 scope Range 头，让 FileResponse 只发这一段
+    new_range = f"bytes={start}-{end}".encode()
+    headers = request.scope.get("headers", [])
+    for i, (k, _) in enumerate(headers):
+        if k.lower() == b"range":
+            headers[i] = (k, new_range)
+            break
+    else:
+        headers.append((b"range", new_range))
 
-    def range_iter():
-        with open(file_path, "rb") as f:
-            f.seek(start)
-            remaining = chunk_len
-            while remaining > 0:
-                buf = f.read(min(1024 * 1024, remaining))
-                if not buf:
-                    break
-                remaining -= len(buf)
-                yield buf
-
-    return StreamingResponse(
-        range_iter(), media_type=mime, status_code=206,
-        headers={
-            "Content-Range": f"bytes {start}-{end}/{file_size}",
-            "Content-Length": str(chunk_len),
-            "Accept-Ranges": "bytes",
-        },
+    return FileResponse(
+        file_path,
+        media_type=mime,
+        filename=os.path.basename(file_path),
+        content_disposition_type="inline",
     )
 
 

@@ -475,27 +475,28 @@ class DbPage(QWidget):
         self._load()
 
     # ══════════════════════════════════════════════════════════════
-    # 修复库（扫描目录对齐 DB）
+    # 修复库（按 hash/fingerprint 匹配，清理失效 + 去重 + 补录）
     # ══════════════════════════════════════════════════════════════
 
     def _repair(self):
         if self._media_type == "video":
-            video_dir = os.path.join(self._root, "视频")
+            video_dir = os.path.join(self._root, "video")
             if not os.path.isdir(video_dir):
                 self._st.setText("视频目录不存在!")
                 return
-            reply = QMessageBox.question(self, "确认修复", "将扫描库目录，根据路径反推标签并更新数据库。",
+            reply = QMessageBox.question(self, "确认修复", "将扫描库目录，按文件哈希匹配数据库——清理失效记录、去重、更新路径、补录新文件。",
                                          QMessageBox.Yes | QMessageBox.No)
             if reply != QMessageBox.Yes:
                 return
             pd = ProgressDialog(self, "修复中..."); pd.show()
             from components.video.repair import repair_library
             def task(report):
-                def progress(msg):
-                    report(0, 1, msg)
+                def progress(pct, msg):
+                    report(pct, 100, str(msg))
                 return repair_library(on_progress=progress)
             self._repair_worker = LongWorker(task)
             self._repair_worker.signals.progress.connect(lambda d, t, m: pd.update_progress(d, t, str(m)))
+            self._repair_worker.signals.error.connect(lambda e: pd.finish(f"修复出错: {e}"))
             self._repair_worker.signals.finished.connect(lambda r: self._repair_done(pd, r))
             self._repair_worker.start()
         else:
@@ -503,7 +504,7 @@ class DbPage(QWidget):
             if not os.path.isdir(image_dir):
                 self._st.setText("图集目录不存在!")
                 return
-            reply = QMessageBox.question(self, "确认修复", "将扫描图集目录，根据指纹匹配并更新数据库。",
+            reply = QMessageBox.question(self, "确认修复", "将扫描图集目录，按文件夹指纹匹配数据库——清理失效记录、去重、更新路径、补录新图集。",
                                          QMessageBox.Yes | QMessageBox.No)
             if reply != QMessageBox.Yes:
                 return
@@ -511,22 +512,25 @@ class DbPage(QWidget):
             from components.image.repair import repair_library as image_repair
             def task(report):
                 def progress(pct, msg):
-                    report(0, 1, msg)
+                    report(pct, 100, str(msg))
                 return image_repair(on_progress=progress)
             self._repair_worker = LongWorker(task)
             self._repair_worker.signals.progress.connect(lambda d, t, m: pd.update_progress(d, t, str(m)))
+            self._repair_worker.signals.error.connect(lambda e: pd.finish(f"修复出错: {e}"))
             self._repair_worker.signals.finished.connect(lambda r: self._repair_done(pd, r))
             self._repair_worker.start()
 
     def _repair_done(self, pd, result):
         if isinstance(result, dict):
             parts = [f"扫描 {result.get('total',0)} 文件"]
-            if "updated" in result:
+            if result.get("updated"):
                 parts.append(f"更新 {result['updated']} 条")
-            if "inserted" in result:
+            if result.get("inserted"):
                 parts.append(f"新增 {result['inserted']} 条")
-            if "deleted" in result:
+            if result.get("deleted"):
                 parts.append(f"删除失效 {result['deleted']} 条")
+            if result.get("dup_deleted"):
+                parts.append(f"去重 {result['dup_deleted']} 条")
             pd.finish("\n".join(parts))
         else:
             pd.finish(f"修复出错: {result}")
