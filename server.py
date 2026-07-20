@@ -36,7 +36,7 @@
 - 共享同一个 core.database 模块和 SQLite 数据库
 - 封面图路径沿用英语标签映射（如 like/real/ai/short）
 """
-import os, sys, json, secrets, mimetypes, re, hashlib, logging, traceback, time as _time
+import os, sys, json, re, secrets, hashlib, logging, traceback, time as _time
 from pathlib import Path
 from functools import wraps
 from typing import Optional
@@ -749,16 +749,14 @@ async def video_page(
     sort: str = Query("newest"),
     tags: str = Query(""),
     search: str = Query(""),
+    dur_min: str = Query(""),
+    dur_max: str = Query(""),
+    fav: str = Query(""),
 ):
     """视频详情页——播放器 + 元数据 + 自动连播。
 
     除了渲染 detail.html，还计算"下一个视频"的 ID（保持当前排序/筛选条件），
     供前端实现 afterplay 自动跳转功能。
-
-    Args:
-        vid: 视频记录 ID。
-        sort/tags/search: 当前列表的筛选排序条件，
-            用于定位当前视频在整个列表中的位置和计算下一个视频。
     """
     if not _check_auth(request):
         return RedirectResponse("/login", status_code=302)
@@ -789,6 +787,18 @@ async def video_page(
     if search:
         sql += " AND videos.path LIKE ?"
         params.append(f"%{search}%")
+    if dur_min:
+        sql += " AND videos.duration_min >= ?"
+        params.append(float(dur_min))
+    if dur_max:
+        sql += " AND videos.duration_min <= ?"
+        params.append(float(dur_max))
+    if fav == "1":
+        fav_hashes = _all_favs()
+        if fav_hashes:
+            ph = ",".join("?" * len(fav_hashes))
+            sql += f" AND videos.md5 IN ({ph})"
+            params.extend(fav_hashes)
 
     order_clause = _SORT_OPTIONS.get(sort, _SORT_OPTIONS["newest"])
     all_rows = conn.execute(f"{sql} ORDER BY {order_clause}", params).fetchall()
@@ -866,6 +876,9 @@ async def video_page(
         "sort": sort,
         "tags": tags,
         "search": search,
+        "dur_min": dur_min,
+        "dur_max": dur_max,
+        "fav": fav,
         **_get_tag_info(),
         **_theme_vars,
     })
@@ -920,21 +933,7 @@ def _guess_mime(fp: str) -> str:
 
 @app.get("/stream/{vid}")
 async def stream_video(vid: str, request: Request):
-    """视频流端点——支持 HTTP Range 请求头。
-
-    这是视频播放的核心端点。浏览器在播放视频时通常会先发一个不带 Range 的
-    请求获取文件信息，然后在用户拖拽进度条时发带 Range 的请求。
-
-    无 Range:   返回完整文件（StreamingResponse，逐块读取 1MB）
-    有 Range:   解析 bytes=START-END，返回 206 Partial Content
-
-    Args:
-        vid: 视频记录 ID。
-
-    Raises:
-        HTTPException 404: 记录不存在或文件已删除。
-        HTTPException 416: Range 请求头格式无法解析。
-    """
+    """视频流端点——支持 HTTP Range 请求头。"""
     r = _get_media(vid)
     if not r or not os.path.exists(r["path"]):
         raise HTTPException(status_code=404)
@@ -945,25 +944,19 @@ async def stream_video(vid: str, request: Request):
 
     range_header = request.headers.get("range")
     if not range_header:
-        # ── 无 Range 请求——返回完整文件 ──
         def iterfile():
-            """逐块读取文件的生成器，每次 1MB。"""
             with open(file_path, "rb") as f:
                 while chunk := f.read(1024 * 1024):
                     yield chunk
-
         return StreamingResponse(
             iterfile(), media_type=mime,
             headers={
                 "Content-Length": str(file_size),
                 "Accept-Ranges": "bytes",
-                "Content-Disposition":
-                    f'inline; filename="{os.path.basename(file_path)}"',
+                "Content-Disposition": f'inline; filename="{os.path.basename(file_path)}"',
             },
         )
 
-    # ── 有 Range 请求——返回部分内容 ──
-    # 解析 Range: bytes=START-END 格式
     m = re.match(r"bytes=(\d+)-(\d*)", range_header)
     if not m:
         raise HTTPException(status_code=416)
@@ -971,13 +964,12 @@ async def stream_video(vid: str, request: Request):
     start = int(m.group(1))
     end = int(m.group(2)) if m.group(2) else file_size - 1
     end = min(end, file_size - 1)
-    chunk_size = end - start + 1
+    chunk_len = end - start + 1
 
     def range_iter():
-        """按 Range 范围读取文件的生成器。"""
         with open(file_path, "rb") as f:
             f.seek(start)
-            remaining = chunk_size
+            remaining = chunk_len
             while remaining > 0:
                 buf = f.read(min(1024 * 1024, remaining))
                 if not buf:
@@ -989,7 +981,7 @@ async def stream_video(vid: str, request: Request):
         range_iter(), media_type=mime, status_code=206,
         headers={
             "Content-Range": f"bytes {start}-{end}/{file_size}",
-            "Content-Length": str(chunk_size),
+            "Content-Length": str(chunk_len),
             "Accept-Ranges": "bytes",
         },
     )
@@ -1278,13 +1270,15 @@ async def api_list(
 
 @app.get("/api/media/{vid}")
 async def api_detail(vid: str, sort: str = Query("newest"),
-                     tags: str = Query(""), search: str = Query("")):
-    """JSON API — 单条媒体详情，含下一个视频 ID（支持筛选参数）。"""
+                     tags: str = Query(""), search: str = Query(""),
+                     dur_min: str = Query(""), dur_max: str = Query(""),
+                     fav: str = Query("")):
+    """JSON API — 单条媒体详情，含下一个视频 ID（支持全部筛选参数）。"""
     r = get_one(vid)
     if not r:
         raise HTTPException(status_code=404)
     r = _enrich_media(dict(r))
-    # 找上一个/下一个视频（支持筛选参数，和 video_page 保持一致）
+    # 找上一个/下一个视频（和 video_page 保持完全一致）
     try:
         conn = _db_connect()
         params = []
@@ -1302,6 +1296,18 @@ async def api_detail(vid: str, sort: str = Query("newest"),
         if search:
             sql += " AND videos.path LIKE ?" if not tag_names else " AND v.path LIKE ?"
             params.append(f"%{search}%")
+        if dur_min:
+            sql += " AND duration_min >= ?"
+            params.append(float(dur_min))
+        if dur_max:
+            sql += " AND duration_min <= ?"
+            params.append(float(dur_max))
+        if fav == "1":
+            fav_hashes = _all_favs()
+            if fav_hashes:
+                ph = ",".join("?" * len(fav_hashes))
+                sql += f" AND md5 IN ({ph})"
+                params.extend(fav_hashes)
         order_clause = _SORT_OPTIONS.get(sort, _SORT_OPTIONS["newest"])
         ids = [row[0] for row in conn.execute(f"{sql} ORDER BY {order_clause}", params).fetchall()]
         conn.close()

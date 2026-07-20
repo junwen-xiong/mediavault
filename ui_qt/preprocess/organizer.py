@@ -19,7 +19,7 @@ from PySide6.QtGui import QAction, QFont, QPixmap, QIcon, QStandardItemModel, QS
 from ui_qt.styles import C
 from ui_qt.widgets.confirm_dialog import show_confirm
 from ui_qt.worker import LongWorker
-from components.hashing import file_hash, dir_fingerprint
+from components.hashing import file_hash, dir_fingerprint, album_fingerprint
 from components.video.scanner import extract_pattern
 from components.config import get_pref, save_pref
 
@@ -40,6 +40,7 @@ class OrganizerPage(QWidget):
             ("🔍 智能发现垃圾...", self._smart_find, False),
             ("🔁 查找重复文件夹...", self._dup_dirs, False),
             ("🗑 扫描空文件夹...", self._empty_dirs, False),
+            ("🔍 与库比对查重...", self._check_library_dup, False),
             ("📎 以文件为样本找重复...", self._find_by_file, True),
             ("📁 以文件夹为样本找重复...", self._find_by_folder, False),
             ("── 工具 ──", None, True),
@@ -597,19 +598,28 @@ class OrganizerPage(QWidget):
                               lambda r, d=parent_dir, rf=ref: _do_manual_dir_scan(r, d, rf))
         dlg.exec()
 
+    def _check_library_dup(self, parent_dir: str):
+        """与库比对查重 — 扫描目录中的文件，检查是否已在库中"""
+        dlg = _JunkScanDialog(self, parent_dir, "与库比对查重",
+                              lambda r, d=parent_dir: _do_library_dup_check(r, d),
+                              lib_mode=True)
+        dlg.exec()
+
 
 # ═══════════════════════════════════════════════════════════════
 # 垃圾扫描对话框（原 junk.py 逻辑）
 # ═══════════════════════════════════════════════════════════════
 
 class _JunkScanDialog(QDialog):
-    def __init__(self, parent, target_dir: str, title: str, scan_fn):
+    def __init__(self, parent, target_dir: str, title: str, scan_fn, lib_mode: bool = False):
         super().__init__(parent)
         self._target_dir = target_dir
         self._scan_fn = scan_fn
         self._result: dict[str, list[str]] = {}
         self._sample: dict[str, str] = {}
         self._checks: dict[str, bool] = {}
+        self._lib: dict[str, str] = {}
+        self._lib_mode = lib_mode
         self._worker: LongWorker | None = None
 
         self.setWindowTitle(f"{title} — {os.path.basename(target_dir)}")
@@ -656,7 +666,8 @@ class _JunkScanDialog(QDialog):
         self._count_label = QLabel("")
         self._count_label.setStyleSheet(f"color: {C['text_dim']}; font-size: 12px;")
         toolbar.addWidget(self._count_label)
-        del_btn = QPushButton("🗑 删除勾选")
+        del_label = "🗑 删除本地重复" if lib_mode else "🗑 删除勾选"
+        del_btn = QPushButton(del_label)
         del_btn.setStyleSheet(
             f"QPushButton {{ background-color: {C['danger']}; color: #fff; "
             f"border: none; border-radius: 6px; padding: 6px 16px; }}"
@@ -684,17 +695,24 @@ class _JunkScanDialog(QDialog):
             if isinstance(data, dict) and "result" in data:
                 self._result = data["result"]
                 self._sample = data.get("sample", {})
+                self._lib = data.get("lib", {})
             else:
                 self._result = {}
                 self._sample = {}
+                self._lib = {}
             self._checks = {}
             for paths in self._result.values():
                 for fp in paths:
                     self._checks[fp] = True
             self._show_results()
             n = sum(len(v) for v in self._result.values())
-            self._status.setText(
-                f"发现 {len(self._result)} 组 {n} 个文件/文件夹" if n > 0 else "未发现垃圾")
+            if self._lib_mode:
+                lib_count = len(self._lib)
+                self._status.setText(
+                    f"发现 {n} 个本地文件与库内 {lib_count} 条记录重复" if n > 0 else "未发现重复")
+            else:
+                self._status.setText(
+                    f"发现 {len(self._result)} 组 {n} 个文件/文件夹" if n > 0 else "未发现垃圾")
             self._progress.setVisible(False)
             self._worker = None
 
@@ -720,7 +738,8 @@ class _JunkScanDialog(QDialog):
             return
         for key, paths in sorted(self._result.items(), key=lambda x: -len(x[1])):
             group = _ResultGroup(key, paths, self._sample.get(key, ""),
-                                 self._checks, self._update_count)
+                                 self._checks, self._update_count,
+                                 lib_map=self._lib)
             self._scroll_layout.addWidget(group)
         self._scroll_layout.addStretch()
         self._update_count()
@@ -755,8 +774,10 @@ class _JunkScanDialog(QDialog):
                 self._result[key] = [p for p in self._result[key] if p not in ds]
                 if not self._result[key]:
                     del self._result[key]
+                    self._lib.pop(key, None)
             for fp in to_del:
                 self._checks.pop(fp, None)
+                self._lib.pop(fp, None)
             self._show_results()
             self._status.setText(f"已删除 {ok}/{len(to_del)}")
 
@@ -766,13 +787,14 @@ class _JunkScanDialog(QDialog):
 
 
 class _ResultGroup(QWidget):
-    def __init__(self, key, paths, display, checks, on_change):
+    def __init__(self, key, paths, display, checks, on_change, lib_map=None):
         super().__init__()
         self._key = key
         self._paths = paths
         self._checks = checks
         self._on_change = on_change
         self._expanded = False
+        self._lib_map = lib_map or {}
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -782,8 +804,15 @@ class _ResultGroup(QWidget):
         h = key[:8] if len(key) > 8 else key
         name = display or os.path.basename(paths[0])
 
-        self._header = QPushButton(
-            f"▶ {name}  |  {len(paths)} 个  {nd} 目录  h={h}")
+        # lib_mode 下调整标题格式：显示文件名 + 去重标识
+        if self._lib_map:
+            lib_path = self._lib_map.get(key, "")
+            lib_name = os.path.basename(lib_path) if lib_path else ""
+            self._header = QPushButton(
+                f"▶ {name}  ← 库里已有  |  h={h}")
+        else:
+            self._header = QPushButton(
+                f"▶ {name}  |  {len(paths)} 个  {nd} 目录  h={h}")
         self._header.setCursor(Qt.PointingHandCursor)
         self._header.setStyleSheet(f"""
             QPushButton {{ text-align: left; padding: 4px 8px; border: none;
@@ -800,12 +829,29 @@ class _ResultGroup(QWidget):
         cl.setContentsMargins(20, 0, 0, 0)
         cl.setSpacing(2)
         for fp in paths:
-            cb = QCheckBox(os.path.basename(fp))
-            cb.setToolTip(fp)
+            local_name = os.path.basename(fp)
+            # 查找该路径对应的库内匹配
+            lib_match = self._lib_map.get(key, "") or self._lib_map.get(fp, "")
+            if lib_match:
+                cb = QCheckBox(f"{local_name}  🔴库内重复")
+                cb.setToolTip(f"本地: {fp}\n库内: {lib_match}")
+                cb.setStyleSheet(
+                    f"color: {C['danger']}; font-size: 11px; spacing: 6px;")
+                # 库内路径标签
+                lib_label = QLabel(f"     📂 库内: {lib_match}")
+                lib_label.setStyleSheet(
+                    f"color: {C['muted']}; font-size: 10px; border: none;")
+                lib_label.setWordWrap(True)
+            else:
+                cb = QCheckBox(local_name)
+                cb.setToolTip(fp)
+                cb.setStyleSheet(f"color: {C['text']}; font-size: 11px; spacing: 6px;")
+                lib_label = None
             cb.setChecked(checks.get(fp, True))
-            cb.setStyleSheet(f"color: {C['text']}; font-size: 11px; spacing: 6px;")
             cb.stateChanged.connect(lambda state, p=fp: self._on_check(p, state))
             cl.addWidget(cb)
+            if lib_label:
+                cl.addWidget(lib_label)
         layout.addWidget(self._content)
 
     def _toggle(self):
@@ -1278,3 +1324,88 @@ def _do_manual_dir_scan(report, root: str, ref_dir: str) -> dict:
     for key in result:
         result[key] = sorted(set(result[key]))
     return {"result": result, "sample": sample}
+
+
+# ═══════════════════════════════════════════════════════════════
+# 与库比对查重（新增）
+# ═══════════════════════════════════════════════════════════════
+
+def _do_library_dup_check(report, root: str) -> dict:
+    """扫描目录中的媒体文件，逐一与 video.db / image.db 比对查重。
+
+    视频：递归扫描 → 计算 MD5 → 查 video.db hashes_exist + get_by_md5
+    图集：一级子目录 → 计算 album_fingerprint → 查 image.db get_by_fingerprint
+
+    Returns:
+        {"result": {hash: [local_path]}, "sample": {hash: name}, "lib": {hash: lib_path}}
+    """
+    from components.config import VIDEO_EXT, IMAGE_EXT
+    from components.database.video import hashes_exist, get_by_md5
+    from components.database.image import get_by_fingerprint
+
+    # ── 收集文件 ──
+    video_files = []   # [(path,)]
+    album_dirs = []    # [(path,)]
+
+    try:
+        with os.scandir(root) as it:
+            for entry in it:
+                if entry.is_file():
+                    ext = os.path.splitext(entry.name)[1].lower()
+                    if ext in VIDEO_EXT:
+                        video_files.append(entry.path)
+                elif entry.is_dir():
+                    album_dirs.append(entry.path)
+    except OSError:
+        pass
+
+    # 递归收集子目录中的视频
+    all_videos = list(video_files)
+    for sd in list(album_dirs):
+        try:
+            for dp, _, fns in os.walk(sd):
+                for fn in fns:
+                    ext = os.path.splitext(fn)[1].lower()
+                    if ext in VIDEO_EXT:
+                        all_videos.append(os.path.join(dp, fn))
+        except OSError:
+            pass
+
+    total = len(all_videos) + len(album_dirs)
+    result: dict[str, list[str]] = {}
+    sample: dict[str, str] = {}
+    lib: dict[str, str] = {}
+    done = 0
+
+    # ── 视频比对 ──
+    for vp in all_videos:
+        fn = os.path.basename(vp)
+        done += 1
+        report(done, total, f"视频: {fn}")
+
+        md5 = file_hash(vp)
+        if not md5:
+            continue
+        if md5 in hashes_exist([md5]):
+            rec = get_by_md5(md5)
+            if rec:
+                result[md5] = [vp]
+                sample[md5] = fn
+                lib[md5] = rec["path"]
+
+    # ── 图集比对（一级子目录） ──
+    for sd in album_dirs:
+        fn = os.path.basename(sd)
+        done += 1
+        report(done, total, f"图集: {fn}")
+
+        fp = album_fingerprint(sd)
+        if not fp or fp == "EMPTY_ALBUM":
+            continue
+        rec = get_by_fingerprint(fp)
+        if rec:
+            result[fp] = [sd]
+            sample[fp] = fn
+            lib[fp] = rec["path"]
+
+    return {"result": result, "sample": sample, "lib": lib}
