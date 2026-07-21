@@ -345,5 +345,6 @@ select { color-scheme: dark; }
     draw();
 })();
 </script>
+<script>function _hb(){var t0=Date.now();fetch('/api/ping').then(r=>r.json()).then(d=>{fetch('/api/heartbeat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({t:d.t,rtt:Date.now()-t0})}).catch(function(){});}).catch(function(){});}setInterval(_hb,30000);_hb();</script>
 </body>
 </html>

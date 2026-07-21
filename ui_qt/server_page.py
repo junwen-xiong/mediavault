@@ -1,11 +1,11 @@
 """Web 服务页面 — QWidget 实现，替代 main.py 中的 ServerPage"""
 
-import os, sys, subprocess, shutil, threading
+import os, sys, subprocess, shutil, threading, json, urllib.request
 from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout,
                                 QLabel, QPushButton, QFrame,
                                 QFileDialog, QMessageBox,
-                                QGraphicsDropShadowEffect)
-from PySide6.QtCore import Qt
+                                QGraphicsDropShadowEffect, QListWidget, QListWidgetItem)
+from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QColor
 from ui_qt.widgets.controls import StyledComboBox, styled_button, GlassFrame
 from ui_qt.styles import C, RGBA
@@ -79,6 +79,39 @@ class ServerPage(QWidget):
         card_layout.addWidget(lan)
 
         layout.addWidget(status_card)
+
+        # ── 在线设备 ──
+        dev_title = QLabel("在线设备")
+        dev_title.setStyleSheet(f"font-size: 13px; font-weight: bold; color: {C['text']}; background: transparent;")
+        layout.addWidget(dev_title)
+
+        self._device_list = QListWidget()
+        self._device_list.setMaximumHeight(140)
+        self._device_list.setStyleSheet(f"""
+            QListWidget {{
+                background: {C['card']}; border: 1px solid {C['border']};
+                border-radius: 6px; color: {C['text_dim']}; font-size: 11px;
+            }}
+            QListWidget::item {{ padding: 4px 8px; }}
+        """)
+        layout.addWidget(self._device_list)
+
+        # 测速按钮行
+        speed_row = QHBoxLayout()
+        speed_row.setSpacing(8)
+        self._speed_btn = styled_button("⚡ 测速 (10s平均)", small=True)
+        self._speed_btn.clicked.connect(self._speed_test)
+        speed_row.addWidget(self._speed_btn)
+        self._speed_label = QLabel("")
+        self._speed_label.setStyleSheet(f"color: {C['text_dim']}; font-size: 11px; background: transparent;")
+        speed_row.addWidget(self._speed_label)
+        speed_row.addStretch()
+        layout.addLayout(speed_row)
+
+        self._device_timer = QTimer(self)
+        self._device_timer.timeout.connect(self._poll_devices)
+        self._device_timer.start(10000)
+        self._poll_devices()
 
         # ── 按钮行 ──
         btn_row = QHBoxLayout()
@@ -298,6 +331,54 @@ class ServerPage(QWidget):
             self._img_path_label.setToolTip(url_path)
         except Exception as e:
             self._img_path_label.setText(f"失败: {e}")
+
+    def _speed_test(self):
+        """本地延时测试：10 次 ping 取平均"""
+        import time
+        self._speed_btn.setEnabled(False)
+        self._speed_label.setText("测试中...")
+        QTimer.singleShot(100, lambda: self._do_speed_pings(0, [], time.time()))
+
+    def _do_speed_pings(self, n, results, start):
+        import time
+        t0 = time.time()
+        try:
+            urllib.request.urlopen("http://localhost:8000/api/ping", timeout=3)
+            results.append((time.time() - t0) * 1000)
+        except Exception:
+            pass
+        if n < 9:
+            QTimer.singleShot(1000, lambda: self._do_speed_pings(n + 1, results, start))
+        else:
+            self._speed_btn.setEnabled(True)
+            if results:
+                avg = sum(results) / len(results)
+                self._speed_label.setText(f"平均 {avg:.0f}ms  最大 {max(results):.0f}ms  最小 {min(results):.0f}ms  ({len(results)}次)")
+            else:
+                self._speed_label.setText("测试失败")
+
+    def _poll_devices(self):
+        """轮询 /api/devices 获取在线设备列表"""
+        try:
+            req = urllib.request.Request("http://localhost:8000/api/devices")
+            data = json.loads(urllib.request.urlopen(req, timeout=3).read())
+            self._device_list.clear()
+            if not data.get("devices"):
+                item = QListWidgetItem("暂无设备连接")
+                item.setForeground(QColor(C["muted"]))
+                self._device_list.addItem(item)
+            else:
+                for d in data["devices"]:
+                    rtt = d.get('rtt_ms', 0)
+                    rtt_str = f"  延迟{rtt}ms" if rtt else ""
+                    item = QListWidgetItem(f"{d['name']}  {d['ip']}  {d['last_seen']}s前{rtt_str}")
+                    item.setForeground(QColor(C["accent"] if rtt < 50 else (C["warn"] if rtt < 150 else C["danger"])))
+                    self._device_list.addItem(item)
+        except Exception:
+            if self._device_list.count() == 0:
+                item = QListWidgetItem("服务未启动")
+                item.setForeground(QColor(C["muted"]))
+                self._device_list.addItem(item)
 
     def _start(self):
         if getattr(sys, 'frozen', False):

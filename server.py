@@ -36,7 +36,7 @@
 - 共享同一个 core.database 模块和 SQLite 数据库
 - 封面图路径沿用英语标签映射（如 like/real/ai/short）
 """
-import os, sys, json, secrets, hashlib, logging, traceback, time as _time, asyncio, subprocess
+import os, sys, json, secrets, hashlib, logging, traceback, time as _time, asyncio, subprocess, shutil
 from pathlib import Path
 from functools import wraps
 from typing import Optional
@@ -969,25 +969,140 @@ async def stream_video(vid: str, request: Request):
     )
 
 
+@app.post("/api/client_log")
+async def client_log(request: Request):
+    """接收前端 console.log，回传到服务端日志。"""
+    try:
+        body = await request.json()
+        msg = body.get("msg", "")
+        ua = request.headers.get("user-agent", "")[:80]
+        log.info("[client] %s | %s", msg, ua)
+    except Exception:
+        pass
+    return {"ok": True}
+
+
+@app.get("/hls_mse_test", response_class=HTMLResponse)
+async def hls_mse_test(request: Request):
+    """HLS.js MSE 缓冲测试页。"""
+    return templates.TemplateResponse(request, "hls_mse_test.html", {
+        "request": request, **_theme_vars,
+    })
+
+
+@app.get("/hls_seg/{path:path}")
+async def hls_segment(path: str):
+    """HLS 片段文件。"""
+    fp = os.path.join(library.DATA_DIR, "db1", "hls_mse", path)
+    if not os.path.exists(fp):
+        raise HTTPException(status_code=404)
+    return FileResponse(fp)
+
+
+# ── 在线设备追踪 ──
+_devices: dict[str, float] = {}  # ip → last_seen timestamp
+
+
+@app.get("/api/ping")
+async def ping():
+    """延时测试——返回服务端时间戳。"""
+    return {"t": _time.time()}
+
+
+@app.post("/api/heartbeat")
+async def heartbeat_post(request: Request):
+    """前端心跳，上报设备信息和延迟。"""
+    ip = request.client.host if request.client else "?"
+    # localhost → 映射为本机局域网 IP
+    if ip in ("127.0.0.1", "::1"):
+        try:
+            import socket
+            s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            s.connect(("8.8.8.8", 80))
+            ip = s.getsockname()[0]
+            s.close()
+        except Exception:
+            ip = "本机"
+    ua = request.headers.get("user-agent", "")[:120]
+    now = _time.time()
+    try:
+        body = await request.json()
+        rtt = round((now - body.get("t", now)) * 1000)  # ms
+    except Exception:
+        rtt = 0
+    # 设备名
+    name = ip
+    if "iPad" in ua: name = "iPad"
+    elif "iPhone" in ua: name = "iPhone"
+    elif "Android" in ua: name = "Android"
+    elif "Windows" in ua: name = "Windows"
+    _devices[ip] = {"last_seen": now, "name": name, "ua": ua, "rtt": rtt}
+    # 清理过期
+    for k in list(_devices):
+        if now - _devices[k]["last_seen"] > 300:
+            del _devices[k]
+    return {"ok": True, "rtt_ms": rtt}
+
+
+@app.get("/api/devices")
+async def list_devices():
+    """查看当前在线设备及延迟。"""
+    now = _time.time()
+    devices = []
+    for ip, info in sorted(_devices.items()):
+        if now - info["last_seen"] <= 300:
+            devices.append({
+                "ip": ip, "name": info.get("name", ip),
+                "last_seen": round(now - info["last_seen"]),
+                "rtt_ms": info.get("rtt", 0),
+            })
+    return {"online": len(devices), "devices": devices}
+
+
 @app.get("/stream_ios/{vid}")
 async def stream_video_ios(vid: str, request: Request):
     """iOS 兼容流——ffmpeg 转音频为 AAC，缓存后以完整文件返回。"""
     r = _get_media(vid)
     if not r or not os.path.exists(r["path"]):
+        log.warning("[ios] 404 vid=%s", vid)
         raise HTTPException(status_code=404)
 
     src = r["path"]
+    log.info("[ios] REQUEST vid=%s src=%s", vid, src[:60])
     cache_dir = os.path.join(library.DATA_DIR, "db1", "ios_cache")
     cache_file = os.path.join(cache_dir, f"{vid}.mp4")
 
-    if not os.path.exists(cache_file):
-        os.makedirs(cache_dir, exist_ok=True)
+    # ffmpeg/ffprobe 路径
+    ffmpeg = os.environ.get("FFMPEG_PATH", "")
+    if not ffmpeg or not os.path.exists(ffmpeg):
+        ffmpeg = shutil.which("ffmpeg") or ""
+    if not ffmpeg:
         ffmpeg = r"C:\Users\Administrator\Desktop\ffmpeg-8.1.2-full_build\bin\ffmpeg.exe"
+    ffprobe = ffmpeg.replace("ffmpeg.exe", "ffprobe.exe")
 
-        loop = asyncio.get_event_loop()
+    # 检测是否需要转码：已兼容的直接返回原文件
+    need_transcode = True
+    loop = asyncio.get_event_loop()
+    try:
+        probe = await loop.run_in_executor(None, lambda: subprocess.run(
+            [ffprobe, "-v", "quiet", "-show_entries", "stream=codec_name",
+             "-of", "csv=p=0", src],
+            capture_output=True, timeout=30, encoding="utf-8", errors="replace"))
+        codecs = probe.stdout.strip().lower().split()
+        log.info("[ios] ffprobe vid=%s codecs=%s", vid, codecs)
+        if "h264" in codecs and "aac" in codecs:
+            need_transcode = False
+            log.info("[ios] vid=%s 已兼容，直接返回原文件", vid)
+    except Exception as e:
+        log.warning("[ios] ffprobe failed vid=%s err=%s", vid, e)
+
+    if need_transcode and not os.path.exists(cache_file):
+        os.makedirs(cache_dir, exist_ok=True)
+        log.info("[ios] 开始转码 vid=%s size=%dMB", vid, os.path.getsize(src)//1024//1024)
         result = await loop.run_in_executor(None, lambda: subprocess.run(
             [ffmpeg, "-y", "-i", src,
              "-c:v", "libx264", "-preset", "ultrafast", "-crf", "23",
+             "-threads", "2",
              "-c:a", "aac", "-b:a", "128k",
              "-movflags", "+faststart", cache_file],
             capture_output=True, timeout=600))
@@ -997,7 +1112,13 @@ async def stream_video_ios(vid: str, request: Request):
             log.error("[ios] ffmpeg rc=%s err=%s", result.returncode, err)
             raise HTTPException(status_code=500, detail=f"转码失败: {err[:100]}")
 
-    return FileResponse(cache_file, media_type="video/mp4")
+    # 已兼容 → 直接返回原文件；需转码 → 返回缓存（或已存在缓存）
+    if not need_transcode:
+        log.info("[ios] 返回原文件 vid=%s", vid)
+        return FileResponse(src, media_type="video/mp4")
+    else:
+        log.info("[ios] 返回缓存 vid=%s cache=%s", vid, cache_file)
+        return FileResponse(cache_file, media_type="video/mp4")
 
 
 @app.get("/raw/{vid}")

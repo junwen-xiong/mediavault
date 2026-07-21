@@ -220,7 +220,9 @@ select { color-scheme: dark; }
 <!-- ═══════════════ 播放器 ═══════════════ -->
 {% if media.file_exists %}
 <div class="player-wrap" id="playerWrap">
-    <video id="player" controls playsinline autoplay></video>
+    <video id="player" controls playsinline autoplay>
+        <source src="/stream/{{ media.id }}" type="video/mp4">
+    </video>
 </div>
 {% else %}
 <div class="player-wrap" style="min-height:200px;display:flex;align-items:center;justify-content:center;">
@@ -426,7 +428,20 @@ var _playlist=[{% for p in playlist %}'{{ p.id }}'{% if not loop.last %},{% endi
 var _busy=false, _speeds=[0.5,1,1.5,2], _speedIdx=1;
 // iPad/iOS 检测 → 自动用转码流
 var _isiOS=/iPad|iPhone|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
-function _streamUrl(vid){return _isiOS?'/stream_ios/'+vid:'/stream/'+vid;}
+function _streamUrl(vid){var u=_isiOS?'/stream_ios/'+vid:'/stream/'+vid;return u;}
+// 前端日志回传
+function _log(msg){console.log(msg);fetch('/api/client_log',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({msg:msg})}).catch(function(){});}
+_log('[detail] pageLoad isiOS='+_isiOS+' vid={{ media.id }}');
+// 心跳——每30秒上报在线状态+延时
+function _heartbeat(){
+    var t0=Date.now();
+    fetch('/api/ping').then(r=>r.json()).then(d=>{
+        var rtt=Date.now()-t0;
+        fetch('/api/heartbeat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({t:d.t,rtt:rtt})}).catch(function(){});
+    }).catch(function(){});
+}
+setInterval(_heartbeat,30000);
+_heartbeat();
 var _fsMouseTimer, _plOpen=false;
 
 // ── 倍速循环 ──
@@ -532,6 +547,7 @@ function jumpTo(vid){
         // 切视频
         var p=document.getElementById('player');
         p.src=_streamUrl(m.id);
+        _log('[detail] jumpTo '+m.id+' url='+p.src);
         p.play().catch(function(e){console.log('play error:',e);});
         _busy=false;
     }).catch(function(e){console.log('jumpTo ERROR:',e);_busy=false;});
@@ -558,8 +574,17 @@ function playPrev(){navigateTo('prev');}
 document.addEventListener('DOMContentLoaded',function(){
     var p=document.getElementById('player');
     if(p){
-        p.src=_streamUrl('{{ media.id }}');
+        // iPad 覆盖为转码流
+        if(_isiOS){p.src=_streamUrl('{{ media.id }}');_log('[detail] switched to iOS stream');}
         p.addEventListener('ended',function(){playNext();});
+        // 视频加载/错误日志
+        p.addEventListener('loadstart',function(){_log('[video] loadstart src='+p.src.substr(p.src.lastIndexOf('/')));});
+        p.addEventListener('loadedmetadata',function(){_log('[video] loadedmeta dur='+p.duration+'s');});
+        p.addEventListener('waiting',function(){_log('[video] waiting/buffering');});
+        p.addEventListener('stalled',function(){_log('[video] STALLED');});
+        p.addEventListener('error',function(){var e=p.error;_log('[video] ERROR code='+(e?e.code:'?')+' msg='+(e?e.message:'?'));});
+        p.addEventListener('suspend',function(){_log('[video] suspend (stopped fetching)');});
+        p.play().catch(function(e){_log('[video] play rejected: '+e.message);});
     }
 });
 
