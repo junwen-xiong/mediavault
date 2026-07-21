@@ -67,30 +67,38 @@ D:\ProgramData\MediaVault\          ← SSD
 ## 架构
 
 ```
-core/ (纯数据层，零 UI 依赖)       ui_qt/ (PySide6 控件层)
-──────────────────────────────    ──────────────────────────
-library.py   库管理/切换/初始化     main_window.py   主窗口
-config.py    常量/偏好/选目录       import_page.py   入库(视频+图集标签页)
-tagger.py    标签树/级联/时长       manage_page.py   视频管理
-scanner.py   扫描/hash/指纹         album_manage_page.py 图集管理
-fileops.py   文件操作               db_page.py       数据库
-repair.py    库修复                 server_page.py   Web服务
-video/                             settings_dialog  设置弹窗
-  database.py 视频CRUD              preprocess/      预处理工具
-  ingest.py   视频入库引擎           widgets/          共享组件
-image/                              worker.py        QThread线程池
-  database.py 图集CRUD              styles.py        色板+QSS
-  ingest.py   图集入库引擎           title_bar.py     自定义标题栏
+components/ (纯数据层，零 UI 依赖)     ui_qt/ (PySide6 控件层)
+──────────────────────────────────    ──────────────────────────
+library.py     库管理/切换/初始化       main_window.py     主窗口
+config.py      偏好(按库隔离)/选目录    import_page.py     入库(视频+图集)
+tagger.py      标签树/级联/时长         manage_page.py     视频管理
+tag_manager.py 标签持久化              album_manage_page.py 图集管理
+hashing.py     MD5/fingerprint         db_page.py         数据库(查看/修复/录入)
+storage.py     分桶分配                server_page.py     Web服务
+backup.py      JSON备份               settings_dialog    设置弹窗
+database/                             preprocess/        预处理工具
+  video.py     视频CRUD                 organizer.py     文件整理(重命名/拆分/去重)
+  image.py     图集CRUD                 archive.py       批量解压
+video/                                  password.py      密码管理
+  scanner.py   扫描/截图/时长            tag_manage.py    标签管理
+  ingest.py    视频入库引擎             widgets/          共享组件
+  repair.py    库修复+去重               worker.py        QThread线程池
+image/                                  styles.py        色板+QSS
+  scanner.py   图集扫描/指纹             title_bar.py     自定义标题栏
+  ingest.py    图集入库引擎
+  repair.py    图集修复+去重
 
-入口: main_qt.py (替代 main.py)
+入口: main_qt.py    Web服务: server.py (FastAPI + Jinja2)
 ```
 
 ## 设计原则
-1. `core/` 不 import `ui_qt/`，不 import `PySide6`——完全可移植到任何框架
-2. `ui_qt/` 只做控件，SQL/文件/hash/标签全部走 core/
-3. 日志统一用 `from log import get_logger`，禁止 `print()`
-4. 所有文件操作走 `core/fileops.py`（重命名/移动/删除），禁止 UI 直接调 `os/send2trash/shutil`
+1. `components/` 不 import `ui_qt/`，不 import `PySide6`/`FastAPI`——完全可移植到任何框架
+2. `ui_qt/` 只做控件，SQL/文件/hash/标签全部走 `components/`
+3. 日志统一用 `logging.getLogger`，禁止 `print()`
+4. 所有文件操作走 `components/fileops/`（重命名/移动/删除），禁止 UI 直接调 `os/send2trash/shutil`
 5. **线程模型**: 批量任务用 `BatchWorker(QThreadPool)`，长任务用 `LongWorker(QThread)`，禁止主线程阻塞
+6. **库隔离**: prefs.json / favorites.db 都按库存储在 `dbN/` 下，切换库后偏好和收藏独立
+7. **存储组织分离**: 物理文件(分桶/指纹) ←→ 逻辑组织(标签/系列/收藏) ←→ UI(Web/Qt)
 
 ## 窗口与贴靠（Windows Snap）
 - 使用 `Qt.Window`（原生窗口），**不用** `FramelessWindowHint`
@@ -101,89 +109,84 @@ image/                              worker.py        QThread线程池
 - 自定义 `TitleBar` + `startSystemMove()` 实现拖动贴靠
 - 最小化/最大化/关闭按钮通过 `TitleBar` 的 `QPushButton` + Signal 实现
 
-## core/ 模块 API 快速参考
+## components/ 模块 API 快速参考
 
 ### library.py — 库管理
 ```python
 library.list_all()                    # [{id, name, path, created}, ...]
 library.create("库名", "G:/media")    # 创建新库，自动分配 dbN
 library.switch("db1")                 # 切换库
-library.current()                     # {id, name, path, db}
-library.current_path() / current_db()
-library.next_shard(base_dir) -> str   # 分片 a→b→c，满1000切换
+library.current()                     # {id, name, path, type}
+library.current_path() / current_db() / current_id()
 SHARD_SIZE = 1000                     # 分片文件数上限
 ```
 
-### database.py — 数据 CRUD
+### database/video.py — 视频 CRUD
 ```python
-add_one(path, hash, **kw) -> str|None
+add_one(path, md5_val, **kw) -> str|None
 add_batch(items) -> int
 delete_one(vid) / delete_batch(vids)
 update_one(vid, **kw) / update_tags_batch(vids, tags)
-retag_one(vid, new_tags)       # 改标签含移文件+移封面
-get_one(vid) / get_by_hash(h)
-find(page, limit, search, tag1~4, media_type, sort) -> (list, total)
-hashes_exist(hashes, column) -> set
+get_one(vid) / get_by_md5(md5)
+hashes_exist(md5_values) -> set  # 查重用
+repair_record(vid, on_step) -> dict  # 单条修复
+repair_all_records(on_progress) -> dict  # 批量修复
 stats() -> dict
+```
+
+### database/image.py — 图集 CRUD
+```python
+add_one(path, name, fingerprint, **kw) -> str|None
+get_album(aid) / get_by_fingerprint(fp)
+find_albums(page, limit, search, tags, sort) -> (list, total)
+delete_one(aid) / delete_albums_batch(aids)
+repair_record(aid, on_step) / repair_all_records(on_progress)
+album_stats() -> dict
 ```
 
 ### tagger.py — 标签
 ```python
-load_tree() -> dict    # 标签树
-save_tree(tree)
+load_tree() -> dict / save_tree(tree)
 children(tree, *tags) -> list  # 下级选项
 cascade(tree, tags, level, value) -> list  # 补全
-to_path(tags) -> str   # 中文→英文路径
 duration_tag(minutes, production) -> str  # 短/长判定
 load_duration() / save_duration(config)
-TAG_EN                 # 映射字典
+TAG_EN  # 中→英标签名映射
 ```
 
-### ingest.py — 入库引擎
+### video/ingest.py — 视频入库引擎
 ```python
 ingest_files(files, dur_config, on_file) -> dict
+# files: [{"path": "D:/v.mp4", "tags": ["喜欢","3D","AI制作"]}, ...]
 # on_file(done, total, {"status":"ok"|"dup"|"invalid"|"error", ...})
 # 返回 {ok, dup, invalid, error, moved, total}
-# 注意: capture_thumb 先检查文件存在 → 预览时截图后入库自动跳过
+# 流程: 校验→hash→查重→截图→时长→分桶→移动→入库
 ```
 
-### repair.py — 库修复
+### video/repair.py & image/repair.py — 库修复
 ```python
 repair_library(on_progress) -> dict
-# 返回 {total, updated, inserted, deleted}
+# 流程: 删失效记录→查重去重→扫描文件→hash/fp匹配→更新/入库→补缩略图
+# 返回 {total, updated, inserted, deleted, dup_deleted, errors}
 ```
 
-### scanner.py — 文件操作
+### hashing.py — 哈希
 ```python
-file_hash(fp) / quick_hash(fp)
-scan_videos(root) -> list[str]
-capture_thumb(video_path, thumb_path) -> bool
-thumb_path_for(video_path, tags) -> str
-get_video_duration(video_path) -> float
+file_hash(fp) / quick_hash(fp)       # 文件 MD5 / 前4KB MD5
+album_fingerprint(folder) -> str     # 图集内容指纹(文件名+大小+数量)
+dir_fingerprint(dp) -> str           # 目录指纹
 ```
 
-### fileops.py — 文件操作
+### config.py — 偏好(按库隔离) + 目录选择器
 ```python
-compute_name(fname, ap, dp, as_, ds, ne) -> str
-rename_file(old, new) -> bool
-batch_rename(files, rules) -> (ok, fail)
-safe_move(src, dest_dir) -> str|None
-safe_delete(fp) -> bool
-```
-
-### config.py — 全局配置 + 目录选择器
-```python
-# 常量
-PAGE_SIZE = 100
-MAX_WORKERS = min(8, cpu_count)
+PAGE_SIZE = 100 / MAX_WORKERS = min(8, cpu_count)
 VIDEO_EXT / IMAGE_EXT
 
-# 偏好存取
-load_prefs() -> dict
-save_pref(key, value)
+load_prefs() -> dict   # 读当前库 dbN/prefs.json，不存在时读模板
+save_pref(key, value)  # 写当前库，未开库不写（保护模板）
 get_pref(key, default)
+init_library_prefs(lid)  # 新建库时从模板拷贝
 
-# 统一目录/文件选择（弹窗 + 自动保存偏好）
 pick_dir(title, pref_key, default="") -> str|None
 pick_files(title, pref_key, default="", filter_str) -> list[str]
 ```

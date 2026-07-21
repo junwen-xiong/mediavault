@@ -32,8 +32,44 @@ VIDEO_EXT = {".mp4", ".mov", ".mkv", ".avi", ".flv", ".wmv", ".ts", ".rmvb", ".w
              ".m4v", ".mpg", ".mpeg", ".m2ts", ".divx", ".f4v", ".asf", ".vob"}
 IMAGE_EXT = {".jpg", ".jpeg", ".png", ".webp", ".bmp", ".gif", ".tiff", ".ico"}
 
-# 偏好文件路径 — 存储在 data/ 下，存库路径、来源路径、服务密码等
-PREFS_FILE = os.path.join(os.path.dirname(os.path.dirname(__file__)), "data", "prefs.json")
+# ── 偏好文件路径 —— 按库隔离 ──
+# data/prefs.json 是模板（仓库内，只读），新建库时拷贝一份到 dbN/ 下
+# 运行时读写始终走当前库的 dbN/prefs.json
+_TEMPLATE_PREFS = os.path.join(os.path.dirname(os.path.dirname(__file__)), "data", "prefs.json")
+
+
+def _prefs_path() -> str:
+    """返回当前库的 prefs.json 路径。未打开库时返回空字符串。"""
+    try:
+        from components.library import DATA_DIR, current as _lib_current
+        lib_id = _lib_current().get("id", "")
+        if lib_id:
+            return os.path.join(DATA_DIR, lib_id, "prefs.json")
+    except Exception:
+        pass
+    return ""
+
+
+def _read_template() -> dict:
+    """只读读取模板 prefs.json。"""
+    try:
+        if os.path.exists(_TEMPLATE_PREFS):
+            with open(_TEMPLATE_PREFS, encoding="utf-8") as f:
+                return json.load(f)
+    except Exception:
+        pass
+    return {}
+
+
+def init_library_prefs(lib_id: str):
+    """新建库时调用：把模板 prefs.json 拷贝到 dbN/ 下。"""
+    from components.library import DATA_DIR
+    dst = os.path.join(DATA_DIR, lib_id, "prefs.json")
+    if not os.path.exists(dst):
+        template = _read_template()
+        os.makedirs(os.path.dirname(dst), exist_ok=True)
+        with open(dst, "w", encoding="utf-8") as f:
+            json.dump(template, f, ensure_ascii=False, indent=2)
 
 
 # ══════════════════════════════════════════════════════════════
@@ -41,25 +77,26 @@ PREFS_FILE = os.path.join(os.path.dirname(os.path.dirname(__file__)), "data", "p
 # ══════════════════════════════════════════════════════════════
 
 def load_prefs() -> dict:
-    """读取整个偏好文件，文件不存在或 JSON 损坏时返回空 dict。"""
-    try:
-        with open(PREFS_FILE, encoding="utf-8") as f:
-            return json.load(f)
-    except Exception:
-        return {}
+    """读取当前库的偏好文件，文件不存在时返回模板内容（但不写入模板）。"""
+    fp = _prefs_path()
+    if fp and os.path.exists(fp):
+        try:
+            with open(fp, encoding="utf-8") as f:
+                return json.load(f)
+        except Exception:
+            pass
+    return _read_template()
 
 
 def save_pref(key: str, value):
-    """保存单个偏好项。读取→修改→写回，保留已有其他项。
-
-    Args:
-        key:   偏好键名，如 "library_path"
-        value: 要保存的值，可以是字符串、数字、字典等 JSON 可序列化类型
-    """
+    """保存单个偏好项到当前库。未开库时忽略写入。"""
+    fp = _prefs_path()
+    if not fp:
+        return  # 没开库不写入，保护模板不被修改
     prefs = load_prefs()
     prefs[key] = value
-    os.makedirs(os.path.dirname(PREFS_FILE), exist_ok=True)
-    with open(PREFS_FILE, "w", encoding="utf-8") as f:
+    os.makedirs(os.path.dirname(fp), exist_ok=True)
+    with open(fp, "w", encoding="utf-8") as f:
         json.dump(prefs, f, ensure_ascii=False, indent=2)
 
 

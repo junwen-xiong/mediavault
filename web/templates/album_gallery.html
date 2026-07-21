@@ -50,6 +50,7 @@ body.immersive.show-cursor { cursor: default; }
         <span id="speedLabel" style="font-size:10px;color:var(--text-muted);min-width:22px;">20</span>
         <button onclick="toggleImmersive()" style="background:var(--card);border:1px solid var(--border);color:var(--text-dim);padding:4px 8px;border-radius:6px;font-size:14px;cursor:pointer;line-height:1;" title="沉浸模式">⛶</button>
         <button id="autoPlayBtn" onclick="toggleAutoPlay()" style="background:var(--card);border:1px solid var(--border);color:var(--text-dim);padding:4px 10px;border-radius:6px;font-size:12px;cursor:pointer;white-space:nowrap;">▶ 自动播放</button>
+        <button id="favBtn" onclick="toggleFav();return false;" style="font-size:20px;background:none;border:none;cursor:pointer;padding:4px 6px;color:{{ '#e94560' if album.is_fav else '#596880' }};">{{ '❤️' if album.is_fav else '🤍' }}</button>
     </div>
 </div>
 
@@ -57,6 +58,15 @@ body.immersive.show-cursor { cursor: default; }
 <div id="loadStatus">加载中...</div>
 <script>
 var G=document.getElementById('gallery'),S=document.getElementById('loadStatus'),
+    favOn={{ 'true' if album.is_fav else 'false' }};
+
+function toggleFav(){
+    fetch('/api/favorite/{{ album.hash }}',{method:'POST'}).then(r=>r.json()).then(d=>{
+        favOn=d.favorite;
+        var b=document.getElementById('favBtn');
+        if(b){b.textContent=favOn?'❤️':'🤍';b.style.color=favOn?'#e94560':'#596880';}
+    });
+}
     I=document.getElementById('pageInfo'),T=document.querySelector('.fn');
 
 var lastAid='{{ album.id }}',busy=false;

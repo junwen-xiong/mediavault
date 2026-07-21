@@ -123,6 +123,7 @@ body.fs-mode:hover .thumb-strip { opacity:1; }
     <span class="info" id="pageInfo">0 / {{ album.image_count }}</span>
     <button onclick="toggleFullscreen()">⛶ 全屏</button>
     <a href="/image/{{ album.id }}/gallery{% if tags %}?tags={{ tags }}{% endif %}" class="btn-top">📜 画廊</a>
+    <button id="favBtn" onclick="toggleFav();return false;" style="font-size:22px;background:none;border:none;cursor:pointer;padding:4px 8px;color:{{ '#e94560' if album.is_fav else '#596880' }};">{{ '❤️' if album.is_fav else '🤍' }}</button>
 </div>
 
 <!-- 幻灯片 -->
@@ -161,6 +162,15 @@ body.fs-mode:hover .thumb-strip { opacity:1; }
 <script>
 var ALBUM_TAGS = {{ album.tags_list|tojson }};
 var ALL_TAGS = {{ all_tags|tojson }};
+var favOn = {{ 'true' if album.is_fav else 'false' }};
+
+function toggleFav(){
+    fetch('/api/favorite/{{ album.hash }}',{method:'POST'}).then(r=>r.json()).then(d=>{
+        favOn = d.favorite;
+        var b=document.getElementById('favBtn');
+        if(b){ b.textContent = favOn ? '❤️' : '🤍'; b.style.color = favOn ? '#e94560' : '#596880'; }
+    });
+}
 
 function toggleAlbumTagPopup() {
     var p = document.getElementById('atagPopup');

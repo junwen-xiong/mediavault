@@ -43,7 +43,7 @@ from typing import Optional
 from datetime import datetime
 
 from fastapi import FastAPI, Request, Query, HTTPException, Depends, Form, Response
-from fastapi.responses import (HTMLResponse, FileResponse,
+from fastapi.responses import (HTMLResponse, FileResponse, StreamingResponse,
                                 RedirectResponse, JSONResponse)
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
@@ -61,14 +61,36 @@ from components.tagger import (tag_list, tag_search, tag_get,
                                 set_tags_for_album, get_tags_for_album)
 import sqlite3 as _sqlite3
 
-# ── 收藏数据库（跨库通用，按 hash 记录）──
-_FAV_DB = os.path.join(library.DATA_DIR, "favorites.db")
+# ── 收藏数据库（按库隔离）──
+def _fav_path() -> str:
+    """返回当前库的 favorites.db 路径。"""
+    lid = library.current().get("id", "")
+    if lid:
+        return os.path.join(library.DATA_DIR, lid, "favorites.db")
+    return os.path.join(library.DATA_DIR, "favorites.db")  # fallback
 
 
 def _fav_connect():
-    conn = _sqlite3.connect(_FAV_DB)
+    fp = _fav_path()
+    # 从旧全局位置迁移数据
+    _migrate_favs(fp)
+    conn = _sqlite3.connect(fp)
     conn.execute("CREATE TABLE IF NOT EXISTS favorites (hash TEXT PRIMARY KEY, favorited_at TEXT)")
     return conn
+
+
+def _migrate_favs(dst: str):
+    """如果旧全局 favorites.db 存在且当前库还没有，自动迁移。"""
+    if os.path.exists(dst):
+        return
+    old_fp = os.path.join(library.DATA_DIR, "favorites.db")
+    if os.path.exists(old_fp):
+        import shutil
+        try:
+            shutil.copy2(old_fp, dst)
+            log.info("[fav] 已从全局迁移收藏数据: %s → %s", old_fp, dst)
+        except OSError:
+            pass
 
 
 def _is_fav(hash_val: str) -> bool:
@@ -421,7 +443,8 @@ def _enrich_media(r: dict, fav_hashes: set = None) -> dict:
     r["is_video"] = r["ext"] in VIDEO_MIME
     r["is_image"] = r["ext"] in IMAGE_MIME
     # 收藏判定——传入 fav_hashes 时使用内存查找，否则逐条查库
-    r["is_fav"] = (r.get("hash", "") in fav_hashes) if fav_hashes is not None else _is_fav(r.get("hash", ""))
+    r["hash"] = r.get("md5", "")  # 统一为 hash 字段，供 JS 和模板使用
+    r["is_fav"] = (r["hash"] in fav_hashes) if fav_hashes is not None else _is_fav(r["hash"])
     return r
 
 
@@ -566,6 +589,8 @@ async def albums_page(
     # enrich + 标签
     from components.tagger import get_tags_for_album
     for a in albums:
+        a["hash"] = a.get("fingerprint", "")
+        a["is_fav"] = _is_fav(a["fingerprint"])
         a["has_cover"] = bool(a.get("cover") and os.path.exists(a["cover"]))
         try:
             a["size_mb"] = f"{a['file_size']/1024/1024:.1f}MB" if a.get("file_size") else "?"
@@ -933,51 +958,14 @@ def _guess_mime(fp: str) -> str:
 
 @app.get("/stream/{vid}")
 async def stream_video(vid: str, request: Request):
-    """视频流——强制 206 分段，让 Safari/iPad 进入流模式并显示缓冲条。
-
-    Safari 探测逻辑：先发无 Range 的 GET → 如果服务器回 200 整个文件 → Safari
-    进入"下载模式"不显示缓冲条。必须回 206 + Content-Range，Safari 才知道
-    可以分段取，进入真正的流播放模式。
-    """
+    """视频流。"""
     r = _get_media(vid)
     if not r or not os.path.exists(r["path"]):
         raise HTTPException(status_code=404)
 
-    file_path = r["path"]
-    file_size = os.path.getsize(file_path)
-    mime = _guess_mime(file_path)
-
-    MAX_CHUNK = 50 * 1024 * 1024  # 单次最多 50MB
-
-    range_header = request.headers.get("range")
-    if range_header:
-        m = re.match(r"bytes=(\d+)-(\d*)", range_header)
-        if not m:
-            raise HTTPException(status_code=416)
-        start = int(m.group(1))
-        requested_end = int(m.group(2)) if m.group(2) else file_size - 1
-    else:
-        # 无 Range 头 → 主动限到前 50MB，强制回 206
-        start = 0
-        requested_end = file_size - 1
-
-    end = min(requested_end, start + MAX_CHUNK - 1, file_size - 1)
-
-    # 修改 scope Range 头，让 FileResponse 只发这一段
-    new_range = f"bytes={start}-{end}".encode()
-    headers = request.scope.get("headers", [])
-    for i, (k, _) in enumerate(headers):
-        if k.lower() == b"range":
-            headers[i] = (k, new_range)
-            break
-    else:
-        headers.append((b"range", new_range))
-
     return FileResponse(
-        file_path,
-        media_type=mime,
-        filename=os.path.basename(file_path),
-        content_disposition_type="inline",
+        r["path"],
+        media_type=_guess_mime(r["path"]),
     )
 
 
@@ -1040,6 +1028,8 @@ async def album_gallery(request: Request, aid: str, tags: str = Query("")):
         if not r:
             return templates.TemplateResponse(request, "404.html", {"request": request, **_theme_vars}, status_code=404)
         album = dict(r)
+        album["hash"] = album.get("fingerprint", "")
+        album["is_fav"] = _is_fav(album["hash"])
         import glob as _glob
         images = []
         for ext in ("*.jpg", "*.jpeg", "*.png", "*.webp", "*.bmp", "*.gif"):
@@ -1072,6 +1062,8 @@ async def album_detail(request: Request, aid: str, tags: str = Query("")):
             return templates.TemplateResponse(request, "404.html",
                 {"request": request, **_theme_vars}, status_code=404)
         album = dict(r)
+        album["hash"] = album.get("fingerprint", "")
+        album["is_fav"] = _is_fav(album["hash"])
         # 附加标签
         try:
             from components.tagger import get_tags_for_album

@@ -356,6 +356,11 @@ select { color-scheme: dark; }
         </select>
         {% if media_type == 'video' %}{% include '_dur_slider.html' %}{% endif %}
         <button type="submit">筛选</button>
+        {% if fav == '1' %}
+        <a href="{{ page_url }}?tags={{ tags }}&search={{ search }}&sort={{ sort }}&dur_min={{ dur_min }}&dur_max={{ dur_max }}" style="background:#e94560;color:#fff;text-decoration:none;padding:6px 10px;border-radius:6px;font-size:12px;border:1px solid #e94560;">❤️ 收藏中</a>
+        {% else %}
+        <a href="{{ page_url }}?tags={{ tags }}&search={{ search }}&sort={{ sort }}&dur_min={{ dur_min }}&dur_max={{ dur_max }}&fav=1" style="background:var(--card);color:var(--text-dim);text-decoration:none;padding:6px 10px;border-radius:6px;font-size:12px;border:1px solid var(--border);">🤍 收藏</a>
+        {% endif %}
         {% if search or tags %}<a href="{{ page_url }}" class="clear">✕ 清除</a>{% endif %}
     </form>
     {% include '_tag_popup.html' %}
@@ -388,6 +393,7 @@ select { color-scheme: dark; }
                     {% else %}<svg width="40" height="40" viewBox="0 0 24 24" class="icon-placeholder">{% if media_type=='image' %}<rect x='3' y='3' width='7' height='7' rx='1.5' fill='currentColor'/><rect x='14' y='3' width='7' height='7' rx='1.5' fill='currentColor'/><rect x='3' y='14' width='7' height='7' rx='1.5' fill='currentColor'/><rect x='14' y='14' width='7' height='7' rx='1.5' fill='currentColor'/>{% else %}<path d='M8 5.5v13l11-6.5L8 5.5z' fill='currentColor'/>{% endif %}</svg>{% endif %}
                     <div class="card-badges">
                         <span class="badge badge-type">{% if media_type=='image' %}<svg width='10' height='10' viewBox='0 0 24 24' style='vertical-align:middle;margin-right:2px'><rect x='3' y='3' width='7' height='7' rx='1.5' fill='currentColor'/><rect x='14' y='3' width='7' height='7' rx='1.5' fill='currentColor'/><rect x='3' y='14' width='7' height='7' rx='1.5' fill='currentColor'/><rect x='14' y='14' width='7' height='7' rx='1.5' fill='currentColor'/></svg>图集{% else %}<svg width='10' height='10' viewBox='0 0 24 24' style='vertical-align:middle;margin-right:2px'><path d='M8 5.5v13l11-6.5L8 5.5z' fill='currentColor'/></svg>视频{% endif %}</span>
+                        {% if m.is_fav %}<span class="badge" style="background:rgba(233,69,96,0.6);color:#fff;">❤️</span>{% endif %}
                     </div>
                 </div>
                 <div class="card-body">

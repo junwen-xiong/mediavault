@@ -222,6 +222,10 @@ def create(name: str, path: str) -> dict:
     os.makedirs(os.path.join(DATA_DIR, lid, "thumbs"), exist_ok=True)
     _ensure_db_files(lid)
 
+    # 拷贝默认 prefs 模板到库目录
+    from components.config import init_library_prefs
+    init_library_prefs(lid)
+
     cfg_dst = os.path.join(DATA_DIR, lid, "config.json")
     cfg = {"name": name, "library_path": norm, "created": created,
            "version": 3, "bucket_max": 1000}
@@ -251,6 +255,10 @@ def switch(lid: str):
         raise ValueError(f"库 '{lid}' 不存在")
 
     _ensure_db_files(lid)
+
+    # 如果该库还没有 prefs.json，从模板拷贝一份
+    from components.config import init_library_prefs
+    init_library_prefs(lid)
 
     name, path = lid, ""
     try:
