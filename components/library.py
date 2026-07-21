@@ -63,6 +63,17 @@ _VIDEO_SCHEMA = """
         FOREIGN KEY (tag_id) REFERENCES tag(id) ON DELETE CASCADE
     );
     CREATE INDEX IF NOT EXISTS idx_video_tag_tag ON video_tag(tag_id);
+
+    CREATE TABLE IF NOT EXISTS video_series (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        series_name TEXT NOT NULL,
+        video_id TEXT NOT NULL,
+        sort_order REAL DEFAULT 0,
+        UNIQUE(series_name, video_id),
+        FOREIGN KEY (video_id) REFERENCES videos(id) ON DELETE CASCADE
+    );
+    CREATE INDEX IF NOT EXISTS idx_vs_name ON video_series(series_name);
+    CREATE INDEX IF NOT EXISTS idx_vs_video ON video_series(video_id);
 """
 
 _IMAGE_SCHEMA = """
@@ -100,6 +111,17 @@ _IMAGE_SCHEMA = """
         FOREIGN KEY (tag_id) REFERENCES tag(id) ON DELETE CASCADE
     );
     CREATE INDEX IF NOT EXISTS idx_album_tag_tag ON album_tag(tag_id);
+
+    CREATE TABLE IF NOT EXISTS image_series (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        series_name TEXT NOT NULL,
+        album_id TEXT NOT NULL,
+        sort_order REAL DEFAULT 0,
+        UNIQUE(series_name, album_id),
+        FOREIGN KEY (album_id) REFERENCES albums(id) ON DELETE CASCADE
+    );
+    CREATE INDEX IF NOT EXISTS idx_is_name ON image_series(series_name);
+    CREATE INDEX IF NOT EXISTS idx_is_album ON image_series(album_id);
 """
 
 
@@ -172,6 +194,14 @@ def _ensure_db_files(lid: str):
         _migrate_to_v3(conn, db_name)
         conn.commit()
         conn.close()
+
+    # 清理旧 series.db（已迁移到 video.db + image.db 内）
+    old_series = os.path.join(d, "series.db")
+    if os.path.exists(old_series):
+        try:
+            os.remove(old_series)
+        except OSError:
+            pass
 
     if lid:
         _seed_tags(lid)

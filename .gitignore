@@ -19,3 +19,4 @@ data/prefs.json
 web/server.log
 log/
 .thumbs/
+data/passwords.json

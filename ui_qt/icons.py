@@ -122,6 +122,12 @@ ICONS: dict[str, str] = {
               stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" fill="none"/>
     </svg>""",
 
+    "layers": """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none">
+        <rect x="3" y="3" width="18" height="13" rx="2" stroke="currentColor" stroke-width="1.8" fill="none"/>
+        <rect x="5" y="7" width="18" height="13" rx="2" stroke="currentColor" stroke-width="1.8" fill="none"/>
+        <rect x="1" y="1" width="18" height="13" rx="2" stroke="currentColor" stroke-width="1.8" fill="none"/>
+    </svg>""",
+
     "edit": """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none">
         <path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7"
               stroke="currentColor" stroke-width="2" stroke-linecap="round" fill="none"/>

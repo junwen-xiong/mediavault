@@ -20,21 +20,26 @@ from PySide6.QtWidgets import QApplication
 from ui_qt.styles import C
 from ui_qt.widgets.confirm_dialog import show_confirm
 
-DATA_FILE = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))),
-                         "data", "passwords.json")
+def _data_path():
+    from components.library import DATA_DIR, current
+    lid = current().get("id", "")
+    if lid:
+        return os.path.join(DATA_DIR, lid, "passwords.json")
+    return os.path.join(DATA_DIR, "passwords.json")
 
 
 def _load() -> list[dict]:
     try:
-        with open(DATA_FILE, encoding="utf-8") as f:
+        with open(_data_path(), encoding="utf-8") as f:
             return json.load(f)
     except Exception:
         return []
 
 
 def _save(data: list[dict]):
-    os.makedirs(os.path.dirname(DATA_FILE), exist_ok=True)
-    with open(DATA_FILE, "w", encoding="utf-8") as f:
+    fp = _data_path()
+    os.makedirs(os.path.dirname(fp), exist_ok=True)
+    with open(fp, "w", encoding="utf-8") as f:
         json.dump(data, f, ensure_ascii=False, indent=2)
 
 
