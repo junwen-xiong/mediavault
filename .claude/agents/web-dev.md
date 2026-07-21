@@ -253,6 +253,61 @@ onscroll: db<2000 → doFetch()
 2. 按钮色系：视频页蓝、图集页金、标签编辑紫，不要串色
 3. 信息卡四色规则：标签→金、时长→蓝、大小→绿、日期→紫
 
+## 2026-07-22 iOS 视频兼容 + 收藏系统 + 播放导航
+
+### iOS 视频播放
+
+**问题**：iPad Safari 上部分 MP4 无法播放，能播的也没有缓冲条、卡顿。
+
+**根因**：iOS Safari 只认 H.264+AAC 编码，非兼容编码（H.265/10-bit/MP3 音频/AC3）直接黑屏。且 iOS 媒体缓冲区 ~20MB，服务器全速 dump 会冲爆缓冲区。
+
+**解决方案**：`/stream_ios/{vid}` 端点，ffmpeg 实时转码：
+```python
+ffmpeg -i src -c:v libx264 -preset ultrafast -crf 23 -c:a aac -b:a 128k -movflags +faststart output
+```
+- 视频重编为 H.264，音频重编为 AAC
+- 首次转码缓存到 `ios_cache/`，后续秒开
+- `FileResponse` 返回完整文件，有 Content-Length + Range 支持
+
+**前端 iOS 检测**（`detail.html`）：
+```javascript
+var _isiOS = /iPad|iPhone|iPod/.test(navigator.userAgent) ||
+    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+function _streamUrl(vid) { return _isiOS ? '/stream_ios/' + vid : '/stream/' + vid; }
+```
+iPad 自动走转码流，其他设备走直出。
+
+### 流端点演变教训
+
+| 尝试 | 结果 | 原因 |
+|------|------|------|
+| `FileResponse` 全量 | iOS 黑屏 | 编码不兼容 |
+| `FileResponse` + 强制 206 | iPad 黑屏 | iOS 第一次探测期望 200 |
+| 50MB/20MB 分段 | 本地卡断 | 连接反复建拆，TCP 端口堆积 |
+| HLS 切片 (`-c copy`) | 缓冲条没有，不解决 | iOS UI 不显示 + 未修复编码 |
+| **ffmpeg 全转码** | ✅ 成功 | 视频+音频全转 H.264+AAC |
+
+### 收藏系统
+
+**修复**：`_enrich_media` 里 `r.get("hash")` 永远返回空——DB 列名是 `md5` 不是 `hash`。
+```python
+r["hash"] = r.get("md5", "")  # 统一字段名
+```
+图集同样映射 `fingerprint` → `hash`。
+
+**隔离**：`favorites.db` 从全局改到 `dbN/favorites.db`，旧数据自动迁移。
+
+**UI**：详情页 ❤️ 按钮 + 列表页收藏筛选 + 卡片角标。
+
+### 播放列表导航
+
+`navigateTo()` 兜底：API 返回 `prev_vid`/`next_vid` 优先，为空时从页面自带的 `_playlist` 数组推算。
+`detail.html` 顶栏「← 列表」替代「← 主页」，回列表页时保留筛选参数。
+
+### prefs 按库隔离
+
+`data/prefs.json` 只作模板，不修改。运行时读写 `dbN/prefs.json`。新建库/切库时自动拷贝模板。
+
 ## 最佳实践
 
 1. **共用优先**：能抽 `_*.html` 就抽，不要复制 HTML/CSS/JS
@@ -265,3 +320,5 @@ onscroll: db<2000 → doFetch()
 8. **图集API返回 URL 路径不是文件路径**：`/api/next_album` 返回 `/album_img/{aid}/{idx}`
 9. **所有新页面必须链接 `theme.css` + 传 `_theme_vars`**：否则主题切换不生效，色系也会断裂
 10. **SVG 图标统一用 `currentColor`**：通过父元素 `color` 控制颜色，不要硬编码 fill
+11. **DB 列名 `md5` 不是 `hash`**：`_enrich_media` 要统一字段名
+12. **iOS 视频必须转码**：H.264+AAC，不能只靠 `-c:v copy`

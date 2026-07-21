@@ -220,9 +220,7 @@ select { color-scheme: dark; }
 <!-- ═══════════════ 播放器 ═══════════════ -->
 {% if media.file_exists %}
 <div class="player-wrap" id="playerWrap">
-    <video id="player" controls playsinline autoplay>
-        <source src="/stream/{{ media.id }}" type="video/mp4">
-    </video>
+    <video id="player" controls playsinline autoplay></video>
 </div>
 {% else %}
 <div class="player-wrap" style="min-height:200px;display:flex;align-items:center;justify-content:center;">
@@ -426,6 +424,9 @@ var _prev='{{ prev_vid }}',_next='{{ next_vid }}',_cur='{{ media.id }}',
 // 播放列表：用页面已有的数据做本地导航，不依赖 API 异步
 var _playlist=[{% for p in playlist %}'{{ p.id }}'{% if not loop.last %},{% endif %}{% endfor %}];
 var _busy=false, _speeds=[0.5,1,1.5,2], _speedIdx=1;
+// iPad/iOS 检测 → 自动用转码流
+var _isiOS=/iPad|iPhone|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+function _streamUrl(vid){return _isiOS?'/stream_ios/'+vid:'/stream/'+vid;}
 var _fsMouseTimer, _plOpen=false;
 
 // ── 倍速循环 ──
@@ -530,7 +531,7 @@ function jumpTo(vid){
         });
         // 切视频
         var p=document.getElementById('player');
-        p.src='/stream/'+m.id;
+        p.src=_streamUrl(m.id);
         p.play().catch(function(e){console.log('play error:',e);});
         _busy=false;
     }).catch(function(e){console.log('jumpTo ERROR:',e);_busy=false;});
@@ -557,9 +558,8 @@ function playPrev(){navigateTo('prev');}
 document.addEventListener('DOMContentLoaded',function(){
     var p=document.getElementById('player');
     if(p){
+        p.src=_streamUrl('{{ media.id }}');
         p.addEventListener('ended',function(){playNext();});
-        // autoplay 属性兜底：浏览器偶尔不触发时 JS 补一刀
-        p.play().catch(function(){});
     }
 });
 

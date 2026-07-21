@@ -49,14 +49,15 @@ Web 服务局域网内手机/平板/电脑均可浏览器访问。
 
 ```
 D:\ProgramData\MediaVault\          ← SSD
-├── db1/                            ← 存储位置1（如 F:\媒体管理库）
-│   ├── video.db                    ← videos 表
-│   ├── image.db                    ← albums 表
-│   ├── config.json                 ← 共用配置
+├── db1/                            ← 库1
+│   ├── video.db
+│   ├── image.db
+│   ├── config.json
+│   ├── prefs.json                  ← 按库隔离的偏好
+│   ├── favorites.db                ← 按库隔离的收藏
+│   ├── ios_cache/                  ← iOS 转码缓存
 │   └── thumbs/
-│       ├── 视频/
-│       └── 图集/
-├── db2/                            ← 存储位置2（换地方才新建）
+├── db2/                            ← 库2（完全独立）
 └── logs/
 
 <库目录>\                            ← HDD
@@ -276,16 +277,28 @@ D:\ProgramData\MediaVault\           ← SSD
 |----|------|------|
 | id | TEXT PK | v{YYYYMMDDHHMMSS}{序号} |
 | path | TEXT | 文件在库中的完整路径 |
-| hash | TEXT UNIQUE | 完整MD5(去重键) |
+| md5 | TEXT UNIQUE | 完整MD5(去重键) |
 | quick_hash | TEXT | 前4KB MD5(快速预筛) |
 | file_size | INTEGER | 字节数 |
 | duration_min | REAL | 视频时长(分钟) |
-| tags | TEXT | JSON数组 |
-| tag1~tag4 | TEXT | 喜好/类型/制作/时长 |
 | thumb | TEXT | 封面路径 |
 | added_at | TEXT | 入库时间 |
 | notes | TEXT | 备注 |
-| favorite | INTEGER | 收藏标记 |
+
+**注意**：`_enrich_media` 需要统一字段名 `r["hash"] = r.get("md5", "")`，模板和 JS 用 `media.hash`。
+
+## iOS 视频兼容
+
+iPad/iPhone Safari 视频限制：
+- 编码必须 H.264+AAC（H.265/10-bit/MP3/AC3 不认）
+- moov atom 在末尾的视频无法流播
+- 媒体缓冲区 ~20MB（系统硬限制，无法修改）
+
+**解决方案**：`/stream_ios/{vid}` — ffmpeg 实时转码 + 缓存：
+```python
+ffmpeg -i src -c:v libx264 -preset ultrafast -crf 23 -c:a aac -b:a 128k -movflags +faststart output
+```
+前端 JS 检测 iPad 自动走转码流，其他设备走 `/stream/{vid}`。
 
 ## Web UI 设计系统（2026-07-17 全面美化）
 

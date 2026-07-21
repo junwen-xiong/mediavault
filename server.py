@@ -36,14 +36,14 @@
 - 共享同一个 core.database 模块和 SQLite 数据库
 - 封面图路径沿用英语标签映射（如 like/real/ai/short）
 """
-import os, sys, json, re, secrets, hashlib, logging, traceback, time as _time
+import os, sys, json, secrets, hashlib, logging, traceback, time as _time, asyncio, subprocess
 from pathlib import Path
 from functools import wraps
 from typing import Optional
 from datetime import datetime
 
 from fastapi import FastAPI, Request, Query, HTTPException, Depends, Form, Response
-from fastapi.responses import (HTMLResponse, FileResponse, StreamingResponse,
+from fastapi.responses import (HTMLResponse, FileResponse,
                                 RedirectResponse, JSONResponse)
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
@@ -967,6 +967,37 @@ async def stream_video(vid: str, request: Request):
         r["path"],
         media_type=_guess_mime(r["path"]),
     )
+
+
+@app.get("/stream_ios/{vid}")
+async def stream_video_ios(vid: str, request: Request):
+    """iOS 兼容流——ffmpeg 转音频为 AAC，缓存后以完整文件返回。"""
+    r = _get_media(vid)
+    if not r or not os.path.exists(r["path"]):
+        raise HTTPException(status_code=404)
+
+    src = r["path"]
+    cache_dir = os.path.join(library.DATA_DIR, "db1", "ios_cache")
+    cache_file = os.path.join(cache_dir, f"{vid}.mp4")
+
+    if not os.path.exists(cache_file):
+        os.makedirs(cache_dir, exist_ok=True)
+        ffmpeg = r"C:\Users\Administrator\Desktop\ffmpeg-8.1.2-full_build\bin\ffmpeg.exe"
+
+        loop = asyncio.get_event_loop()
+        result = await loop.run_in_executor(None, lambda: subprocess.run(
+            [ffmpeg, "-y", "-i", src,
+             "-c:v", "libx264", "-preset", "ultrafast", "-crf", "23",
+             "-c:a", "aac", "-b:a", "128k",
+             "-movflags", "+faststart", cache_file],
+            capture_output=True, timeout=600))
+
+        if result.returncode != 0 or not os.path.exists(cache_file):
+            err = (result.stderr[-400:] if result.stderr else b"no output").decode("utf-8", errors="replace")
+            log.error("[ios] ffmpeg rc=%s err=%s", result.returncode, err)
+            raise HTTPException(status_code=500, detail=f"转码失败: {err[:100]}")
+
+    return FileResponse(cache_file, media_type="video/mp4")
 
 
 @app.get("/raw/{vid}")
