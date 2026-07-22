@@ -138,6 +138,23 @@ logging.basicConfig(
 )
 log = logging.getLogger("MediaVault")
 
+# 直写日志文件 — 绕过 subprocess stdout 重定向问题
+import datetime as _dt
+_SLOG_DIR = os.path.join(library.DATA_DIR, "logs")
+_SLOG_PATH = os.path.join(_SLOG_DIR, "server.log")
+os.makedirs(_SLOG_DIR, exist_ok=True)
+
+
+def _slog(msg: str):
+    """直接写日志文件。"""
+    ts = _dt.datetime.now().strftime("%H:%M:%S")
+    line = f"{ts} {msg}\n"
+    try:
+        with open(_SLOG_PATH, "a", encoding="utf-8") as f:
+            f.write(line)
+    except Exception:
+        pass
+
 
 # ═══════════════════════════════════════════════════════════════
 # 预启动配置
@@ -567,6 +584,128 @@ async def home_page(request: Request):
 
 
 # ═══════════════════════════════════════════════════════════════
+# 页面路由：系列（视频系列 / 图集系列）
+# ═══════════════════════════════════════════════════════════════
+
+@app.get("/series", response_class=HTMLResponse)
+async def series_redirect(request: Request):
+    """旧路径重定向到视频系列。"""
+    return RedirectResponse("/video/series", status_code=302)
+
+
+@app.get("/video/series", response_class=HTMLResponse)
+async def video_series_list(request: Request):
+    """视频系列列表 — 含视频的系列。"""
+    if not _check_auth(request):
+        return RedirectResponse("/login", status_code=302)
+    return await _render_series_list(request, "video")
+
+
+@app.get("/image/series", response_class=HTMLResponse)
+async def image_series_list(request: Request):
+    """图集系列列表 — 含图集的系列。"""
+    if not _check_auth(request):
+        return RedirectResponse("/login", status_code=302)
+    return await _render_series_list(request, "image")
+
+
+async def _render_series_list(request: Request, item_type: str):
+    """渲染系列列表（按类型筛选）。"""
+    from components.database.series import list_all_series
+    import sqlite3
+    all_series = [s for s in list_all_series()
+                  if (item_type == "video" and s["video_count"] > 0) or
+                     (item_type == "image" and s["image_count"] > 0)]
+
+    vconn = sqlite3.connect(library.current_db())
+    vconn.row_factory = sqlite3.Row
+    iconn = sqlite3.connect(library._db_path("image"))
+    iconn.row_factory = sqlite3.Row
+
+    enriched = []
+    for s in all_series:
+        thumbs = []
+        if item_type == "video":
+            rows = vconn.execute(
+                "SELECT v.id FROM video_series vs JOIN videos v ON vs.video_id = v.id "
+                "WHERE vs.series_name=? ORDER BY vs.sort_order LIMIT 4",
+                (s["name"],)).fetchall()
+            for r in rows:
+                thumbs.append(f"/thumb/{r['id']}")
+        else:
+            rows = iconn.execute(
+                "SELECT a.id FROM image_series is2 JOIN albums a ON is2.album_id = a.id "
+                "WHERE is2.series_name=? ORDER BY is2.sort_order LIMIT 4",
+                (s["name"],)).fetchall()
+            for r in rows:
+                thumbs.append(f"/album_thumb/{r['id']}")
+        enriched.append({**s, "thumbs": thumbs[:4], "item_type": item_type})
+    vconn.close()
+    iconn.close()
+
+    return templates.TemplateResponse(request, "series_list.html", {
+        "request": request,
+        "series_list": enriched,
+        "item_type": item_type,
+        **_theme_vars,
+    })
+
+
+@app.get("/video/series/{name:path}", response_class=HTMLResponse)
+async def video_series_detail(request: Request, name: str):
+    """视频系列详情 — 系列内全部视频。"""
+    if not _check_auth(request):
+        return RedirectResponse("/login", status_code=302)
+    return await _render_series_detail(request, name, "video")
+
+
+@app.get("/image/series/{name:path}", response_class=HTMLResponse)
+async def image_series_detail(request: Request, name: str):
+    """图集系列详情 — 系列内全部图集。"""
+    if not _check_auth(request):
+        return RedirectResponse("/login", status_code=302)
+    return await _render_series_detail(request, name, "image")
+
+
+async def _render_series_detail(request: Request, name: str, item_type: str):
+    """渲染系列详情页（按类型筛选）。"""
+    from components.database.series import get_series_items
+    items = [it for it in get_series_items(name) if it.get("item_type") == item_type]
+    if not items:
+        raise HTTPException(status_code=404, detail=f"系列 '{name}' 无{item_type}内容")
+
+    link_base = f"/{item_type}/series/{name}"
+    enriched = []
+    for i, it in enumerate(items):
+        entry = {
+            "item_id": it["item_id"], "item_type": it["item_type"],
+            "sort_order": it["sort_order"], "ep_num": i + 1,
+        }
+        if it["item_type"] == "video":
+            entry["name"] = it.get("filename", it["item_id"])
+            entry["link"] = f"/video/{it['item_id']}?series={name}"
+            entry["thumb"] = f"/thumb/{it['item_id']}"
+            dur = it.get("duration_min", 0) or 0
+            entry["info"] = f"{int(dur)}分{int((dur%1)*60)}秒" if dur > 0 else ""
+        else:
+            entry["name"] = it.get("name", it["item_id"])
+            entry["link"] = f"/image/{it['item_id']}"
+            entry["thumb"] = f"/album_thumb/{it['item_id']}"
+            cnt = it.get("image_count", 0) or 0
+            entry["info"] = f"{cnt}张" if cnt > 0 else ""
+        sz = (it.get("file_size", 0) or 0) / (1024 * 1024)
+        entry["size"] = f"{sz:.0f}MB" if sz > 0 else ""
+        enriched.append(entry)
+
+    return templates.TemplateResponse(request, "series_detail.html", {
+        "request": request,
+        "series_name": name, "items": enriched, "total": len(enriched),
+        "item_type": item_type, "link_base": link_base,
+        **_theme_vars,
+    })
+
+
+# ═══════════════════════════════════════════════════════════════
 # 页面路由：图集列表
 # ═══════════════════════════════════════════════════════════════
 
@@ -777,11 +916,12 @@ async def video_page(
     dur_min: str = Query(""),
     dur_max: str = Query(""),
     fav: str = Query(""),
+    series: str = Query(""),
 ):
     """视频详情页——播放器 + 元数据 + 自动连播。
 
-    除了渲染 detail.html，还计算"下一个视频"的 ID（保持当前排序/筛选条件），
-    供前端实现 afterplay 自动跳转功能。
+    如果来自系列页面（series 参数），则播放列表使用系列内视频顺序，
+    上一个/下一个在系列内循环。
     """
     if not _check_auth(request):
         return RedirectResponse("/login", status_code=302)
@@ -792,57 +932,81 @@ async def video_page(
                                           status_code=404)
     r = _enrich_media(r)
 
-    # ── 查找上一个/下一个视频 + 当前位置 ──
+    # ── 播放列表：系列模式 vs 筛选模式 ──
     prev_vid = ""
     next_vid = ""
     pos_info = None
-    conn = _db_connect()
-    params = []
-    tag_names = [t.strip() for t in tags.split(",") if t.strip()]
-    if tag_names:
-        ph = ",".join("?" * len(tag_names))
-        sql = ("SELECT videos.id, videos.path FROM videos"
-               " JOIN video_tag vt ON videos.md5 = vt.video_md5"
-               " JOIN tag t ON vt.tag_id = t.id"
-               f" WHERE t.name IN ({ph})"
-               f" GROUP BY videos.md5 HAVING COUNT(DISTINCT t.name) = ?")
-        params.extend(tag_names + [len(tag_names)])
+    playlist = []
+    series_name = series
+
+    if series:
+        # 系列模式：播放列表 = 系列内全部视频（按 sort_order 排序）
+        import sqlite3
+        conn = sqlite3.connect(library.current_db())
+        conn.row_factory = sqlite3.Row
+        srows = conn.execute(
+            "SELECT v.id, v.path FROM video_series vs "
+            "JOIN videos v ON vs.video_id = v.id "
+            "WHERE vs.series_name=? ORDER BY vs.sort_order, vs.id",
+            (series,)).fetchall()
+        conn.close()
+        all_ids = [r2["id"] for r2 in srows]
+        playlist = [{"id": r2["id"], "filename": os.path.basename(r2["path"])} for r2 in srows]
+        total = len(all_ids)
+        for i, vid_id in enumerate(all_ids):
+            if vid_id == vid:
+                prev_vid = all_ids[i - 1] if i > 0 else ""
+                next_vid = all_ids[i + 1] if i + 1 < total else ""
+                pos_info = {"pos": i + 1, "total": total,
+                           "has_prev": i > 0, "has_next": i + 1 < total}
+                break
     else:
-        sql = "SELECT videos.id, videos.path FROM videos WHERE 1=1"
-    if search:
-        sql += " AND videos.path LIKE ?"
-        params.append(f"%{search}%")
-    if dur_min:
-        sql += " AND videos.duration_min >= ?"
-        params.append(float(dur_min))
-    if dur_max:
-        sql += " AND videos.duration_min <= ?"
-        params.append(float(dur_max))
-    if fav == "1":
-        fav_hashes = _all_favs()
-        if fav_hashes:
-            ph = ",".join("?" * len(fav_hashes))
-            sql += f" AND videos.md5 IN ({ph})"
-            params.extend(fav_hashes)
+        # 筛选模式：按当前筛选/排序条件构建播放列表
+        conn = _db_connect()
+        params = []
+        tag_names = [t.strip() for t in tags.split(",") if t.strip()]
+        if tag_names:
+            ph = ",".join("?" * len(tag_names))
+            sql = ("SELECT videos.id, videos.path FROM videos"
+                   " JOIN video_tag vt ON videos.md5 = vt.video_md5"
+                   " JOIN tag t ON vt.tag_id = t.id"
+                   f" WHERE t.name IN ({ph})"
+                   f" GROUP BY videos.md5 HAVING COUNT(DISTINCT t.name) = ?")
+            params.extend(tag_names + [len(tag_names)])
+        else:
+            sql = "SELECT videos.id, videos.path FROM videos WHERE 1=1"
+        if search:
+            sql += " AND videos.path LIKE ?"
+            params.append(f"%{search}%")
+        if dur_min:
+            sql += " AND videos.duration_min >= ?"
+            params.append(float(dur_min))
+        if dur_max:
+            sql += " AND videos.duration_min <= ?"
+            params.append(float(dur_max))
+        if fav == "1":
+            fav_hashes = _all_favs()
+            if fav_hashes:
+                ph = ",".join("?" * len(fav_hashes))
+                sql += f" AND videos.md5 IN ({ph})"
+                params.extend(fav_hashes)
+        order_clause = _SORT_OPTIONS.get(sort, _SORT_OPTIONS["newest"])
+        all_rows = conn.execute(f"{sql} ORDER BY {order_clause}", params).fetchall()
+        conn.close()
+        all_ids = [r2[0] for r2 in all_rows]
+        playlist = [{"id": r2[0], "filename": os.path.basename(r2[1])} for r2 in all_rows]
 
-    order_clause = _SORT_OPTIONS.get(sort, _SORT_OPTIONS["newest"])
-    all_rows = conn.execute(f"{sql} ORDER BY {order_clause}", params).fetchall()
-    conn.close()
-    all_ids = [r[0] for r in all_rows]
-    # 播放列表：id + 文件名
-    playlist = [{"id": r[0], "filename": os.path.basename(r[1])} for r in all_rows]
-
-    total = len(all_ids)
-    for i, vid_id in enumerate(all_ids):
-        if vid_id == vid:
-            has_prev = i > 0
-            has_next = i + 1 < total
-            if has_prev:
-                prev_vid = all_ids[i - 1]
-            if has_next:
-                next_vid = all_ids[i + 1]
-            pos_info = {"pos": i + 1, "total": total, "has_prev": has_prev, "has_next": has_next}
-            break
+        total = len(all_ids)
+        for i, vid_id in enumerate(all_ids):
+            if vid_id == vid:
+                has_prev = i > 0
+                has_next = i + 1 < total
+                if has_prev:
+                    prev_vid = all_ids[i - 1]
+                if has_next:
+                    next_vid = all_ids[i + 1]
+                pos_info = {"pos": i + 1, "total": total, "has_prev": has_prev, "has_next": has_next}
+                break
 
     # 随机 fallback：视频不在当前列表（如从随机推荐进入）或已到列表末尾时，
     # 自动补一个随机视频作为下一个，避免播完循环同一视频
@@ -904,6 +1068,7 @@ async def video_page(
         "dur_min": dur_min,
         "dur_max": dur_max,
         "fav": fav,
+        "series_name": series_name,
         **_get_tag_info(),
         **_theme_vars,
     })
@@ -956,17 +1121,102 @@ def _guess_mime(fp: str) -> str:
     return VIDEO_MIME.get(ext) or IMAGE_MIME.get(ext) or "application/octet-stream"
 
 
+def _ffmpeg_path() -> tuple[str, str]:
+    """返回 (ffmpeg, ffprobe) 路径。"""
+    ffmpeg = os.environ.get("FFMPEG_PATH", "")
+    if not ffmpeg or not os.path.exists(ffmpeg):
+        ffmpeg = shutil.which("ffmpeg") or ""
+    if not ffmpeg:
+        ffmpeg = r"C:\Users\Administrator\Desktop\ffmpeg-8.1.2-full_build\bin\ffmpeg.exe"
+    ffprobe = ffmpeg.replace("ffmpeg.exe", "ffprobe.exe")
+    return ffmpeg, ffprobe
+
+
+# 编码探测缓存：避免同一文件重复 ffprobe
+_probe_cache: dict[str, list[str]] = {}
+
+
+def _probe_codecs(src: str) -> list[str]:
+    """ffprobe 获取编码列表，失败返回空列表。结果缓存在内存中。"""
+    mtime = os.path.getmtime(src)
+    cache_key = f"{src}|{mtime}"
+    if cache_key in _probe_cache:
+        return _probe_cache[cache_key]
+
+    _, ffprobe = _ffmpeg_path()
+    if not ffprobe or not os.path.exists(ffprobe):
+        return []
+    try:
+        probe = subprocess.run(
+            [ffprobe, "-v", "quiet", "-show_entries", "stream=codec_name",
+             "-of", "csv=p=0", src],
+            capture_output=True, timeout=8, encoding="utf-8", errors="replace")
+        codecs = probe.stdout.strip().lower().split()
+        _probe_cache[cache_key] = codecs
+        return codecs
+    except subprocess.TimeoutExpired:
+        log.warning("[stream] ffprobe timeout: %s", os.path.basename(src)[:60])
+        return []
+    except Exception as e:
+        log.warning("[stream] ffprobe error: %s — %s", os.path.basename(src)[:60], e)
+        return []
+
+
 @app.get("/stream/{vid}")
 async def stream_video(vid: str, request: Request):
-    """视频流。"""
+    """视频流 — 直接返回原始文件。"""
+    r = _get_media(vid)
+    if not r or not os.path.exists(r["path"]):
+        _slog(f"[stream] 404 vid={vid}")
+        raise HTTPException(status_code=404)
+
+    src = r["path"]
+    fname = os.path.basename(src)
+    fsize_mb = (os.path.getsize(src) or 0) / (1024 * 1024)
+    ext = os.path.splitext(src)[1].lower()
+    ua = request.headers.get("user-agent", "")[:80]
+    _slog(f"[stream] vid={vid} file={fname[:60]} ext={ext} size={int(fsize_mb)}MB ua={ua}")
+    return FileResponse(r["path"], media_type=_guess_mime(r["path"]))
+
+
+@app.get("/stream_transcode/{vid}")
+async def stream_transcode(vid: str, request: Request):
+    """转码流 — ffmpeg 转 H.264+AAC，缓存后返回。"""
     r = _get_media(vid)
     if not r or not os.path.exists(r["path"]):
         raise HTTPException(status_code=404)
 
-    return FileResponse(
-        r["path"],
-        media_type=_guess_mime(r["path"]),
-    )
+    src = r["path"]
+    lid = library.current_id() or "db1"
+    cache_dir = os.path.join(library.DATA_DIR, lid, "stream_cache")
+    cache_file = os.path.join(cache_dir, f"{vid}.mp4")
+
+    if os.path.exists(cache_file):
+        _slog(f"[transcode] cache hit vid={vid}")
+        return FileResponse(cache_file, media_type="video/mp4")
+
+    ffmpeg, _ = _ffmpeg_path()
+    if not ffmpeg or not os.path.exists(ffmpeg):
+        raise HTTPException(status_code=503, detail="ffmpeg 不可用")
+
+    _slog(f"[transcode] start vid={vid} size={os.path.getsize(src)//1024//1024}MB")
+    os.makedirs(cache_dir, exist_ok=True)
+    loop = asyncio.get_event_loop()
+    result = await loop.run_in_executor(None, lambda: subprocess.run(
+        [ffmpeg, "-y", "-i", src,
+         "-c:v", "libx264", "-preset", "ultrafast", "-crf", "23",
+         "-threads", "2",
+         "-c:a", "aac", "-b:a", "128k",
+         "-movflags", "+faststart", cache_file],
+        capture_output=True, timeout=600))
+
+    if result.returncode != 0 or not os.path.exists(cache_file):
+        err = (result.stderr[-400:] if result.stderr else b"").decode("utf-8", errors="replace")
+        _slog(f"[transcode] FAIL vid={vid} {err}")
+        raise HTTPException(status_code=500, detail="转码失败")
+
+    _slog(f"[transcode] done vid={vid}")
+    return FileResponse(cache_file, media_type="video/mp4")
 
 
 @app.post("/api/client_log")
@@ -976,9 +1226,20 @@ async def client_log(request: Request):
         body = await request.json()
         msg = body.get("msg", "")
         ua = request.headers.get("user-agent", "")[:80]
-        log.info("[client] %s | %s", msg, ua)
-    except Exception:
-        pass
+        _slog(f"[client] {msg} | {ua}")
+    except Exception as e:
+        _slog(f"[client] parse error: {e}")
+    return {"ok": True}
+
+@app.get("/api/client_log")
+async def client_log_get(request: Request):
+    """GET 方式接收前端日志（某些环境下 POST 可能被拦截）。"""
+    try:
+        msg = request.query_params.get("msg", "")
+        ua = request.headers.get("user-agent", "")[:80]
+        _slog(f"[client-GET] {msg} | {ua}")
+    except Exception as e:
+        _slog(f"[client-GET] error: {e}")
     return {"ok": True}
 
 
@@ -1061,64 +1322,8 @@ async def list_devices():
 
 @app.get("/stream_ios/{vid}")
 async def stream_video_ios(vid: str, request: Request):
-    """iOS 兼容流——ffmpeg 转音频为 AAC，缓存后以完整文件返回。"""
-    r = _get_media(vid)
-    if not r or not os.path.exists(r["path"]):
-        log.warning("[ios] 404 vid=%s", vid)
-        raise HTTPException(status_code=404)
-
-    src = r["path"]
-    log.info("[ios] REQUEST vid=%s src=%s", vid, src[:60])
-    cache_dir = os.path.join(library.DATA_DIR, "db1", "ios_cache")
-    cache_file = os.path.join(cache_dir, f"{vid}.mp4")
-
-    # ffmpeg/ffprobe 路径
-    ffmpeg = os.environ.get("FFMPEG_PATH", "")
-    if not ffmpeg or not os.path.exists(ffmpeg):
-        ffmpeg = shutil.which("ffmpeg") or ""
-    if not ffmpeg:
-        ffmpeg = r"C:\Users\Administrator\Desktop\ffmpeg-8.1.2-full_build\bin\ffmpeg.exe"
-    ffprobe = ffmpeg.replace("ffmpeg.exe", "ffprobe.exe")
-
-    # 检测是否需要转码：已兼容的直接返回原文件
-    need_transcode = True
-    loop = asyncio.get_event_loop()
-    try:
-        probe = await loop.run_in_executor(None, lambda: subprocess.run(
-            [ffprobe, "-v", "quiet", "-show_entries", "stream=codec_name",
-             "-of", "csv=p=0", src],
-            capture_output=True, timeout=30, encoding="utf-8", errors="replace"))
-        codecs = probe.stdout.strip().lower().split()
-        log.info("[ios] ffprobe vid=%s codecs=%s", vid, codecs)
-        if "h264" in codecs and "aac" in codecs:
-            need_transcode = False
-            log.info("[ios] vid=%s 已兼容，直接返回原文件", vid)
-    except Exception as e:
-        log.warning("[ios] ffprobe failed vid=%s err=%s", vid, e)
-
-    if need_transcode and not os.path.exists(cache_file):
-        os.makedirs(cache_dir, exist_ok=True)
-        log.info("[ios] 开始转码 vid=%s size=%dMB", vid, os.path.getsize(src)//1024//1024)
-        result = await loop.run_in_executor(None, lambda: subprocess.run(
-            [ffmpeg, "-y", "-i", src,
-             "-c:v", "libx264", "-preset", "ultrafast", "-crf", "23",
-             "-threads", "2",
-             "-c:a", "aac", "-b:a", "128k",
-             "-movflags", "+faststart", cache_file],
-            capture_output=True, timeout=600))
-
-        if result.returncode != 0 or not os.path.exists(cache_file):
-            err = (result.stderr[-400:] if result.stderr else b"no output").decode("utf-8", errors="replace")
-            log.error("[ios] ffmpeg rc=%s err=%s", result.returncode, err)
-            raise HTTPException(status_code=500, detail=f"转码失败: {err[:100]}")
-
-    # 已兼容 → 直接返回原文件；需转码 → 返回缓存（或已存在缓存）
-    if not need_transcode:
-        log.info("[ios] 返回原文件 vid=%s", vid)
-        return FileResponse(src, media_type="video/mp4")
-    else:
-        log.info("[ios] 返回缓存 vid=%s cache=%s", vid, cache_file)
-        return FileResponse(cache_file, media_type="video/mp4")
+    """iOS 兼容流 — 已合并到 /stream，保留端点兼容旧链接。"""
+    return await stream_video(vid, request)
 
 
 @app.get("/raw/{vid}")
@@ -1611,6 +1816,7 @@ def main():
     也可直接 `python server.py` 独立运行。
     """
     cur = library.current()
+    _slog(f"SERVER START library={cur['name']} path={cur['path']} auth={'on' if _server_password else 'off'}")
     log.info("Library: %s (%s)", cur['name'], cur['path'])
     log.info("Auth: %s", 'enabled' if _server_password else 'disabled')
     log.info("Starting at http://0.0.0.0:8000")

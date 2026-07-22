@@ -205,8 +205,12 @@ select { color-scheme: dark; }
 <!-- ═══════════════ 非全屏顶部栏 ═══════════════ -->
 <div class="topbar">
     <div class="topbar-inner">
+        {% if series_name %}
+        <a href="/video/series/{{ series_name }}">← {{ series_name }}</a>
+        <span style="color:#c084fc;font-size:11px;font-weight:600;white-space:nowrap;">{% if pos_info %}{{ pos_info.pos }}/{{ pos_info.total }} 集{% endif %}</span>
+        {% else %}
         <a href="/video?sort={{ sort }}&tags={{ tags }}&search={{ search }}{% if dur_min %}&dur_min={{ dur_min }}{% endif %}{% if dur_max %}&dur_max={{ dur_max }}{% endif %}{% if fav %}&fav={{ fav }}{% endif %}">← 列表</a>
-        <a href="/video?sort={{ sort }}&tags={{ tags }}&search={{ search }}">📋 列表</a>
+        {% endif %}
         <span class="fn">{{ media.filename }}</span>
         {% if pos_info %}
         <span style="font-size:11px;color:#6b8aaa;white-space:nowrap;font-weight:600;">{{ pos_info.pos }}/{{ pos_info.total }}</span>
@@ -422,7 +426,8 @@ select { color-scheme: dark; }
 <script>
 var _prev='{{ prev_vid }}',_next='{{ next_vid }}',_cur='{{ media.id }}',
     _sort='{{ sort }}',_tags='{{ tags }}',_kw='{{ search }}',
-    _durMin='{{ dur_min }}',_durMax='{{ dur_max }}',_fav='{{ fav }}';
+    _durMin='{{ dur_min }}',_durMax='{{ dur_max }}',_fav='{{ fav }}',
+    _series='{{ series_name }}';
 // 播放列表：用页面已有的数据做本地导航，不依赖 API 异步
 var _playlist=[{% for p in playlist %}'{{ p.id }}'{% if not loop.last %},{% endif %}{% endfor %}];
 var _busy=false, _speeds=[0.5,1,1.5,2], _speedIdx=1;
@@ -430,7 +435,7 @@ var _busy=false, _speeds=[0.5,1,1.5,2], _speedIdx=1;
 var _isiOS=/iPad|iPhone|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
 function _streamUrl(vid){var u=_isiOS?'/stream_ios/'+vid:'/stream/'+vid;return u;}
 // 前端日志回传
-function _log(msg){console.log(msg);fetch('/api/client_log',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({msg:msg})}).catch(function(){});}
+function _log(msg){console.log(msg);fetch('/api/client_log',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({msg:msg})}).catch(function(){fetch('/api/client_log?msg='+encodeURIComponent(msg));});}
 _log('[detail] pageLoad isiOS='+_isiOS+' vid={{ media.id }}');
 // 心跳——每30秒上报在线状态+延时
 function _heartbeat(){
@@ -529,13 +534,23 @@ function jumpTo(vid){
         }).join('') || '未分类';
         var fb=document.getElementById('favBtn');
         if(fb){favOn=m.is_fav;fb.textContent=favOn?'❤️':'🤍';fb.style.color=favOn?'#e94560':'#596880';}
+        // 系列模式：从本地播放列表算 prev/next（API 不认 series）
+        if(_series && _playlist.length>1){
+            var idx=_playlist.indexOf(m.id);
+            _prev=idx>0?_playlist[idx-1]:'';
+            _next=idx+1<_playlist.length?_playlist[idx+1]:'';
+        }else{
+            _prev=m.prev_vid||'';_next=m.next_vid||'';
+        }
         // 更新 prev/next 按钮
         var pb=document.querySelector('.btn-prev'), nb=document.querySelector('.btn-next');
         if(pb) pb.style.display=_prev?'':'none';
         if(nb) nb.style.display=_next?'':'none';
-        // 更新 URL
-        history.replaceState({},'','/video/'+m.id+'?sort='+_sort+'&tags='+_tags+'&search='+_kw
-            +(_durMin?'&dur_min='+_durMin:'')+(_durMax?'&dur_max='+_durMax:'')+(_fav?'&fav='+_fav:''));
+        // 更新 URL（系列模式加 series 参数）
+        var url='/video/'+m.id+'?sort='+_sort+'&tags='+_tags+'&search='+_kw
+            +(_durMin?'&dur_min='+_durMin:'')+(_durMax?'&dur_max='+_durMax:'')+(_fav?'&fav='+_fav:'')
+            +(_series?'&series='+encodeURIComponent(_series):'');
+        history.replaceState({},'',url);
         // 更新播放列表高亮
         document.querySelectorAll('#playlist .pl-item').forEach(function(el){
             el.classList.toggle('cur', el.dataset.vid===m.id);

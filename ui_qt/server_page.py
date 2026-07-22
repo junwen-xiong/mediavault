@@ -395,9 +395,14 @@ class ServerPage(QWidget):
             if self._server and self._server.poll() is None:
                 return
             server_py = os.path.join(os.path.dirname(os.path.dirname(__file__)), "server.py")
+            from components.library import DATA_DIR
+            log_file = os.path.join(DATA_DIR, "logs", "server.log")
+            os.makedirs(os.path.dirname(log_file), exist_ok=True)
+            log_fh = open(log_file, "a", encoding="utf-8")
             self._server = subprocess.Popen(
                 [sys.executable, server_py],
-                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                stdout=log_fh, stderr=log_fh)
+            self._log_file = log_fh
         self._status_dot.setStyleSheet(
             f"background-color: {C['accent']}; border-radius: 6px;")
         self._dot_glow.setColor(QColor(C["accent"]))
@@ -419,6 +424,10 @@ class ServerPage(QWidget):
         else:
             if self._server and self._server.poll() is None:
                 self._server.terminate()
+            if getattr(self, '_log_file', None):
+                try: self._log_file.close()
+                except Exception: pass
+                self._log_file = None
         self._status_dot.setStyleSheet(
             f"background-color: {C['muted']}; border-radius: 6px;")
         self._dot_glow.setColor(QColor(C["muted"]))

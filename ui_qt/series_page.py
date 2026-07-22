@@ -9,10 +9,33 @@ from PySide6.QtWidgets import (
     QHeaderView, QDialog, QDialogButtonBox, QMessageBox, QMenu,
     QAbstractItemView,
 )
-from PySide6.QtCore import Qt, Signal, QSize
-from PySide6.QtGui import QIcon, QPixmap, QColor
+from PySide6.QtCore import Qt, Signal, QSize, QMimeData
+from PySide6.QtGui import QIcon, QPixmap, QColor, QDrag
 
 from ui_qt.styles import C
+
+
+class _DragTable(QTableWidget):
+    """支持拖拽排序的表格。"""
+    rowDropped = Signal(int, int)  # from_row, to_row
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setDragEnabled(True)
+        self.setAcceptDrops(True)
+        self.setDropIndicatorShown(True)
+        self.setDragDropMode(QAbstractItemView.InternalMove)
+        self._drag_from = -1
+
+    def dropEvent(self, event):
+        if event.source() == self:
+            target = self.indexAt(event.position().toPoint()).row()
+            if target < 0:
+                target = self.rowCount() - 1
+            source = self.currentRow()
+            if source >= 0 and target >= 0 and source != target:
+                self.rowDropped.emit(source, target)
+        event.ignore()
 
 _log = logging.getLogger("series_page")
 
@@ -159,11 +182,12 @@ class SeriesPage(QWidget):
             f"color: {C['text_dim']}; font-size: 12px; padding: 0 0 4px 0;")
         rl.addWidget(self._stats_label)
 
-        # 内容表格
-        self._table = QTableWidget()
+        # 内容表格（支持拖拽排序）
+        self._table = _DragTable()
         self._table.setColumnCount(5)
         self._table.setHorizontalHeaderLabels(["#", "类型", "名称", "信息", "操作"])
         self._table.setStyleSheet(self._table_style())
+        self._table.rowDropped.connect(self._on_row_dropped)
         self._table.horizontalHeader().setStretchLastSection(True)
         self._table.horizontalHeader().setSectionResizeMode(0, QHeaderView.Fixed)
         self._table.horizontalHeader().setSectionResizeMode(1, QHeaderView.Fixed)
@@ -280,28 +304,31 @@ class SeriesPage(QWidget):
             ops_layout.setContentsMargins(0, 0, 0, 0)
             ops_layout.setSpacing(2)
 
+            iid = item["item_id"]
+            itype = item.get("item_type", "video")
+
             up_btn = QPushButton("↑")
             up_btn.setFixedSize(24, 24)
             up_btn.setStyleSheet(self._small_btn_style())
-            up_btn.clicked.connect(lambda checked, r=row: self._move_item(r, -1))
+            up_btn.clicked.connect(lambda checked, rid=iid: self._move_by_id(rid, -1))
             ops_layout.addWidget(up_btn)
 
             down_btn = QPushButton("↓")
             down_btn.setFixedSize(24, 24)
             down_btn.setStyleSheet(self._small_btn_style())
-            down_btn.clicked.connect(lambda checked, r=row: self._move_item(r, 1))
+            down_btn.clicked.connect(lambda checked, rid=iid: self._move_by_id(rid, 1))
             ops_layout.addWidget(down_btn)
 
             rename_btn = QPushButton("✎")
             rename_btn.setFixedSize(24, 24)
             rename_btn.setStyleSheet(self._small_btn_style(C["scene_video"]))
-            rename_btn.clicked.connect(lambda checked, r=row: self._rename_item(r))
+            rename_btn.clicked.connect(lambda checked, rid=iid: self._rename_by_id(rid))
             ops_layout.addWidget(rename_btn)
 
             unbind_btn = QPushButton("✕")
             unbind_btn.setFixedSize(24, 24)
             unbind_btn.setStyleSheet(self._small_btn_style(C["danger"]))
-            unbind_btn.clicked.connect(lambda checked, r=row: self._unbind_item(r))
+            unbind_btn.clicked.connect(lambda checked, rid=iid: self._unbind_by_id(rid))
             ops_layout.addWidget(unbind_btn)
 
             self._table.setCellWidget(row, 4, ops)
@@ -397,6 +424,47 @@ class SeriesPage(QWidget):
             self._load_series_list()          # 刷新左侧（新增系列现在有数据了）
             self._load_items(self._current_series)
 
+    def _find_row(self, item_id: str) -> int:
+        """按 item_id 查找当前行号，未找到返回 -1。"""
+        for i, it in enumerate(self._all_items):
+            if it.get("item_id") == item_id:
+                return i
+        return -1
+
+    def _move_by_id(self, item_id: str, direction: int):
+        row = self._find_row(item_id)
+        if row < 0:
+            return
+        self._move_item(row, direction)
+
+    def _rename_by_id(self, item_id: str):
+        row = self._find_row(item_id)
+        if row < 0:
+            return
+        self._rename_item(row)
+
+    def _unbind_by_id(self, item_id: str):
+        row = self._find_row(item_id)
+        if row < 0:
+            return
+        self._unbind_item(row)
+
+    def _on_row_dropped(self, from_row: int, to_row: int):
+        """拖拽排序：移动行并更新数据库。"""
+        if from_row < 0 or from_row >= len(self._all_items):
+            return
+        if to_row < 0 or to_row >= len(self._all_items):
+            return
+        # 移动 _all_items
+        item = self._all_items.pop(from_row)
+        self._all_items.insert(to_row, item)
+        # 更新数据库 sort_order
+        from components.database.series import update_sort
+        for i, it in enumerate(self._all_items):
+            update_sort(self._current_series, it["item_id"], i + 1,
+                        it.get("item_type", "video"))
+        self._render_table()
+
     def _move_item(self, row: int, direction: int):
         """上移/下移一项。"""
         from components.database.series import update_sort
@@ -414,7 +482,9 @@ class SeriesPage(QWidget):
 
     def _rename_item(self, row: int):
         """重命名单项文件/文件夹。"""
-        from PySide6.QtWidgets import QInputDialog
+        from PySide6.QtWidgets import QInputDialog, QMessageBox
+        if row < 0 or row >= len(self._all_items):
+            return
         item = self._all_items[row]
         itype = item.get("item_type", "video")
         raw_name = item.get("filename") or item.get("name") or item["item_id"]
@@ -438,13 +508,16 @@ class SeriesPage(QWidget):
                 return
             new_full = new_name.strip()
 
-        from components.fileops.rename import rename_media
-        ok, msg = rename_media(item["item_id"], itype, new_full)
-        if ok:
-            self._load_items(self._current_series)
-        else:
-            from PySide6.QtWidgets import QMessageBox
-            QMessageBox.warning(self, "重命名失败", msg)
+        try:
+            from components.fileops.rename import rename_media
+            ok, msg = rename_media(item["item_id"], itype, new_full)
+            if ok:
+                self._load_items(self._current_series)
+            else:
+                QMessageBox.warning(self, "重命名失败", msg)
+        except Exception as e:
+            _log.error("rename_item failed: %s", e, exc_info=True)
+            QMessageBox.critical(self, "错误", f"重命名异常: {e}")
         """解绑单项。"""
         item = self._all_items[row]
         from components.database.series import remove_from_series
@@ -721,7 +794,8 @@ class BindDialog(QDialog):
                 font-weight: bold;
             }}
         """)
-        self._table.horizontalHeader().setStretchLastSection(True)
+        self._table.horizontalHeader().setSectionResizeMode(0, QHeaderView.Stretch)
+        self._table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeToContents)
         self._table.setSelectionBehavior(QAbstractItemView.SelectRows)
         self._table.setSelectionMode(QAbstractItemView.MultiSelection)
         self._table.setEditTriggers(QAbstractItemView.NoEditTriggers)

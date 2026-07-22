@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="zh" data-theme="{{ web_theme }}" data-bg="{{ web_bg }}"{% if web_bg_style %} style="{{ web_bg_style }}"{% endif %}>
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>{{ series_name }} - 系列 - MediaVault</title>
+<link href="https://fonts.googleapis.com/css2?family=Cinzel+Decorative:wght@700;900&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/static/theme.css">
+<style>
+:root {
+    --bg: #020510; --surface: #060e1a; --card: #0a1222;
+    --border: #1a2840; --border-hover: #283a55;
+    --text: #dde4f0; --text-dim: #8899b0; --text-muted: #556680;
+    --accent: #a855f7;
+    --radius: 14px; --radius-sm: 8px;
+}
+* { margin:0; padding:0; box-sizing:border-box; }
+body {
+    font-family: -apple-system, 'Microsoft YaHei', 'PingFang SC', sans-serif;
+    background-color: var(--bg); color: var(--text); min-height: 100vh;
+    overflow-x: hidden;
+}
+
+/* ── 粒子 ── */
+#particles { position: fixed; inset: 0; z-index: 0; pointer-events: none; }
+
+/* ── 顶栏 ── */
+.topbar {
+    position: sticky; top: 0; z-index: 100;
+    backdrop-filter: blur(20px) saturate(180%);
+    -webkit-backdrop-filter: blur(20px) saturate(180%);
+    background: rgba(6,14,26,0.72);
+    border-bottom: 1px solid var(--border);
+}
+.topbar-inner {
+    max-width: 1400px; margin: 0 auto;
+    display: flex; align-items: center; gap: 12px;
+    padding: 10px 20px;
+}
+.logo {
+    font-family: 'Cinzel Decorative', serif; font-size: 22px; font-weight: 900;
+    background: linear-gradient(135deg, #a855f7, #60a5fa, #e9a040, #34d399, #ff4088, #a855f7);
+    background-size: 250% 100%;
+    -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+    background-clip: text;
+    animation: logoShimmer 5s linear infinite;
+    text-decoration: none;
+}
+@keyframes logoShimmer { 0%{background-position:0% 50%} 100%{background-position:250% 50%} }
+.topbar .sep { color: var(--text-muted); font-size: 14px; }
+.topbar .crumb { color: var(--text-dim); text-decoration: none; font-size: 14px; }
+.topbar .crumb:hover { color: var(--text); }
+.topbar .current { color: #d8b4fe; font-size: 15px; font-weight: 600; }
+
+/* ── 内容 ── */
+.main {
+    position: relative; z-index: 1; max-width: 1400px; margin: 0 auto; padding: 20px;
+}
+.page-header {
+    display: flex; align-items: baseline; gap: 16px; margin-bottom: 20px;
+}
+.page-header h1 {
+    font-size: 24px; font-weight: 700;
+    background: linear-gradient(135deg, #d8b4fe, #c084fc);
+    -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+    background-clip: text;
+}
+.page-header .count { color: var(--text-dim); font-size: 14px; }
+
+/* ── 卡片网格 ── */
+.grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+    gap: 14px;
+}
+
+/* ── 项卡片 ── */
+.card {
+    display: flex; text-decoration: none; color: inherit;
+    background: rgba(10,18,34,0.6);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    overflow: hidden;
+    transition: all .25s ease;
+    animation: cardIn .4s ease both;
+}
+@keyframes cardIn { from { opacity:0; transform: translateY(12px); } to { opacity:1; transform: translateY(0); } }
+.card:hover {
+    transform: translateY(-3px);
+    border-color: rgba(168,85,247,0.4);
+    box-shadow: 0 12px 40px rgba(0,0,0,.35), 0 0 30px rgba(168,85,247,0.08);
+}
+
+.card .ep-num {
+    display: flex; align-items: center; justify-content: center;
+    min-width: 52px; font-size: 18px; font-weight: 800;
+    color: #c084fc; background: rgba(168,85,247,0.08);
+    border-right: 1px solid rgba(168,85,247,0.15);
+    font-family: 'Cinzel Decorative', serif;
+}
+
+.card .card-body { padding: 12px 14px; flex: 1; min-width: 0; }
+.card .card-body .type-badge {
+    display: inline-block; font-size: 10px; font-weight: 700; padding: 2px 8px;
+    border-radius: 4px; margin-bottom: 4px;
+}
+.type-badge.video { background: rgba(96,165,250,0.15); color: #60a5fa; }
+.type-badge.image { background: rgba(233,160,64,0.15); color: #e9a040; }
+
+.card .card-body .name {
+    font-size: 14px; font-weight: 600; color: var(--text);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.card .card-body .info {
+    font-size: 11px; color: var(--text-dim); margin-top: 3px;
+}
+
+/* ── 空状态 ── */
+.empty {
+    text-align: center; padding: 80px 20px; color: var(--text-muted);
+}
+</style>
+</head>
+<body>
+
+<canvas id="particles"></canvas>
+
+<!-- ── 顶栏 ── -->
+<header class="topbar">
+    <div class="topbar-inner">
+        <a href="/" class="logo">MediaVault</a>
+        <span class="sep">/</span>
+        <a href="/video/series" class="crumb">系列</a>
+        <span class="sep">/</span>
+        <span class="current">{{ series_name }}</span>
+    </div>
+</header>
+
+<div class="main">
+    <div class="page-header">
+        <h1>{{ series_name }}</h1>
+        <span class="count">共 {{ total }} 项</span>
+    </div>
+
+    {% if items %}
+    <div class="grid">
+        {% for it in items %}
+        <a href="{{ it.link }}" class="card" style="animation-delay:{{ loop.index0 * 0.04 }}s">
+            <div class="ep-num">{{ loop.index }}</div>
+            <div class="card-body">
+                {% if it.item_type == 'video' %}
+                <span class="type-badge video">▶ 视频</span>
+                {% else %}
+                <span class="type-badge image">▦ 图集</span>
+                {% endif %}
+                <div class="name" title="{{ it.name }}">{{ it.name }}</div>
+                {% if it.info or it.size %}
+                <div class="info">{{ it.info }}{% if it.info and it.size %} · {% endif %}{{ it.size }}</div>
+                {% endif %}
+            </div>
+        </a>
+        {% endfor %}
+    </div>
+    {% else %}
+    <div class="empty">
+        <p>系列为空</p>
+    </div>
+    {% endif %}
+</div>
+
+<script>
+(function(){
+var C=document.getElementById('particles'),W=window,ctx=C.getContext('2d');
+var w,h,P=[],N=30,colors=['#a855f7','#c084fc','#60a5fa','#e9a040'];
+function r(){C.width=w=W.innerWidth;C.height=h=W.innerHeight}
+r();W.addEventListener('resize',r);
+for(var i=0;i<N;i++)P.push({x:Math.random()*w,y:Math.random()*h,r:1+Math.random()*2,vx:.3-Math.random()*.6,vy:.3-Math.random()*.6,c:colors[Math.floor(Math.random()*colors.length)]});
+(function A(){
+ctx.clearRect(0,0,w,h);
+for(var i=0;i<N;i++){var p=P[i];p.x+=p.vx;p.y+=p.vy;
+if(p.x<0||p.x>w)p.vx*=-1;if(p.y<0||p.y>h)p.vy*=-1;
+var g=ctx.createRadialGradient(p.x,p.y,0,p.x,p.y,p.r*2);
+g.addColorStop(0,p.c);g.addColorStop(1,'transparent');
+ctx.beginPath();ctx.arc(p.x,p.y,p.r*2,0,Math.PI*2);
+ctx.fillStyle=g;ctx.fill();}
+requestAnimationFrame(A);
+})()
+})();
+</script>
+</body>
+</html>
