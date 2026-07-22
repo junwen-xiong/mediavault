@@ -1,15 +1,52 @@
 """
 库修复 v3 — 扫描桶目录，按MD5匹配更新路径 / 发现新文件入库 / 清理库内重复（SQLModel 版）
+支持断点续扫。
 """
 
-import os, logging
+import os, json, logging
 from datetime import datetime
 
 _log = logging.getLogger("video_repair")
 
 
-def repair_library(on_progress=None) -> dict:
-    """扫描桶目录修复视频库。"""
+def _vcp_path() -> str:
+    from components.library import DATA_DIR, current_id
+    return os.path.join(DATA_DIR, current_id(), ".video_repair_checkpoint.json")
+
+
+def _load_vcp() -> dict:
+    fp = _vcp_path()
+    if os.path.exists(fp):
+        try:
+            with open(fp, "r", encoding="utf-8") as f:
+                return json.load(f)
+        except Exception:
+            pass
+    return {"index": 0, "total": 0, "all_files": [], "updated": 0,
+            "inserted": 0, "deleted": 0, "dup_deleted": 0, "errors": 0}
+
+
+def _save_vcp(state: dict):
+    fp = _vcp_path(); tmp = fp + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(state, f, ensure_ascii=False, indent=2)
+    os.replace(tmp, fp)
+
+
+def _clear_vcp():
+    fp = _vcp_path()
+    if os.path.exists(fp):
+        try: os.remove(fp)
+        except OSError: pass
+
+
+def repair_library(on_progress=None, resume: bool = True) -> dict:
+    """扫描桶目录修复视频库。
+
+    Args:
+        on_progress: (pct, msg) 回调
+        resume: True=从断点续扫, False=全量重扫
+    """
     from components.library import current_path, current_id
     from components.hashing import file_hash
     from components.video.scanner import thumb_path_for, capture_thumb
@@ -29,69 +66,84 @@ def repair_library(on_progress=None) -> dict:
         if on_progress:
             on_progress(pct, msg)
 
-    _progress(3, "清理失效记录...")
+    cp = _load_vcp() if resume else {"index": 0, "total": 0, "all_files": [],
+                                      "updated": 0, "inserted": 0, "deleted": 0,
+                                      "dup_deleted": 0, "errors": 0}
+    updated = cp.get("updated", 0); inserted = cp.get("inserted", 0)
+    deleted = cp.get("deleted", 0); dup_deleted = cp.get("dup_deleted", 0)
+    errors = cp.get("errors", 0)
 
-    with get_session("video") as session:
-        # 1. 删除失效记录
-        all_videos = session.exec(select(Video)).all()
-        db_by_md5 = {}
-        deleted = 0
-        for v in all_videos:
-            if not os.path.exists(v.path):
-                session.delete(v)
-                deleted += 1
-            else:
-                db_by_md5[v.md5] = v
-        session.commit()
-        _progress(6, f"删除 {deleted} 条失效记录")
+    # ── 阶段1: 清理 + 扫描（仅首次）──
+    if cp["index"] == 0:
+        _progress(3, "清理失效记录...")
+        with get_session("video") as session:
+            # 1. 删除失效记录
+            all_videos = session.exec(select(Video)).all()
+            db_by_md5 = {}
+            for v in all_videos:
+                if not os.path.exists(v.path):
+                    session.delete(v)
+                    deleted += 1
+                else:
+                    db_by_md5[v.md5] = v
+            session.commit()
+            _progress(6, f"删除 {deleted} 条失效记录")
 
-        # 2. 清理库内重复 MD5
-        dup_deleted = 0
-        dup_stmt = (
-            select(Video.md5, func.count().label("cnt"))
-            .group_by(Video.md5)
-            .having(func.count() > 1)
-        )
-        dup_md5s = [r[0] for r in session.exec(dup_stmt).all()]
+            # 2. 清理库内重复 MD5
+            dup_stmt = (
+                select(Video.md5, func.count().label("cnt"))
+                .group_by(Video.md5)
+                .having(func.count() > 1)
+            )
+            dup_md5s = [r[0] for r in session.exec(dup_stmt).all()]
 
-        for md5_val in dup_md5s:
-            dup_videos = session.exec(
-                select(Video).where(Video.md5 == md5_val).order_by(Video.added_at)
-            ).all()
-            # 保留文件存在的，优先最早入库的
-            dup_videos.sort(key=lambda v: (not os.path.exists(v.path), v.added_at or ""))
-            keep = dup_videos[0]
-            for v in dup_videos[1:]:
-                session.delete(v)
-                dup_deleted += 1
-                _log.info("删除库内重复: md5=%s path=%s (保留: %s)",
-                          md5_val, v.path, keep.path)
-        session.commit()
-        _progress(9, f"删除 {dup_deleted} 条库内重复记录")
+            for md5_val in dup_md5s:
+                dup_videos = session.exec(
+                    select(Video).where(Video.md5 == md5_val).order_by(Video.added_at)
+                ).all()
+                dup_videos.sort(key=lambda v: (not os.path.exists(v.path), v.added_at or ""))
+                keep = dup_videos[0]
+                for v in dup_videos[1:]:
+                    session.delete(v)
+                    dup_deleted += 1
+                    _log.info("删除库内重复: md5=%s path=%s (保留: %s)",
+                              md5_val, v.path, keep.path)
+            session.commit()
+            _progress(9, f"删除 {dup_deleted} 条库内重复记录")
 
-        # Reload after dedup
-        all_videos = session.exec(select(Video)).all()
-        db_by_md5 = {v.md5: v for v in all_videos if os.path.exists(v.path)}
+            # Reload after dedup
+            all_videos = session.exec(select(Video)).all()
+            db_by_md5 = {v.md5: v for v in all_videos if os.path.exists(v.path)}
 
-    # 3. 扫描桶目录
-    all_files = []
-    if os.path.isdir(video_dir):
-        for name in sorted(os.listdir(video_dir)):
-            bucket_path = os.path.join(video_dir, name)
-            if not os.path.isdir(bucket_path):
-                continue
-            for fn in os.listdir(bucket_path):
-                fp = os.path.join(bucket_path, fn)
-                if os.path.isfile(fp):
-                    all_files.append(fp)
+        # 扫描桶目录文件列表
+        all_files = []
+        if os.path.isdir(video_dir):
+            for name in sorted(os.listdir(video_dir)):
+                bucket_path = os.path.join(video_dir, name)
+                if not os.path.isdir(bucket_path):
+                    continue
+                for fn in sorted(os.listdir(bucket_path)):
+                    fp = os.path.join(bucket_path, fn)
+                    if os.path.isfile(fp):
+                        all_files.append(fp)
 
-    total = len(all_files)
-    _log.info("扫描到 %d 个文件", total)
-    _progress(12, f"扫描到 {total} 个文件")
+        cp["all_files"] = all_files
+        cp["total"] = len(all_files)
+        _progress(12, f"扫描到 {len(all_files)} 个文件")
 
-    updated = inserted = errors = 0
+    # ── 阶段2: 逐文件处理（从断点继续）──
+    all_files = cp["all_files"]
+    total = cp["total"]
+    start_index = cp["index"]
 
-    for i, fp in enumerate(all_files):
+    if start_index > 0:
+        _progress(12, f"从断点续扫: {start_index}/{total}")
+        with get_session("video") as session:
+            all_videos = session.exec(select(Video)).all()
+            db_by_md5 = {v.md5: v for v in all_videos if os.path.exists(v.path)}
+
+    for i in range(start_index, total):
+        fp = all_files[i]
         pct = 15 + int(80 * (i + 1) / max(total, 1))
         fn = os.path.basename(fp)
 
@@ -209,6 +261,11 @@ def repair_library(on_progress=None) -> dict:
                     except Exception:
                         pass
 
+            # 断点: 每文件处理完写入
+            _save_vcp({"index": i + 1, "total": total, "all_files": all_files,
+                        "updated": updated, "inserted": inserted,
+                        "deleted": deleted, "dup_deleted": dup_deleted, "errors": errors})
+
             if (i + 1) % 200 == 0:
                 _progress(pct, f"{i+1}/{total}")
 
@@ -216,6 +273,7 @@ def repair_library(on_progress=None) -> dict:
             _log.error("修复失败 %s: %s", fn, e)
             errors += 1
 
+    _clear_vcp()
     result = {"total": total, "updated": updated, "inserted": inserted,
               "deleted": deleted, "dup_deleted": dup_deleted, "errors": errors}
     _log.info("修复完成: %s", result)

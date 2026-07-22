@@ -221,7 +221,7 @@ class TagManagePage(QWidget):
     def _render_stats(self):
         s = stats()
         self._stats_label.setText(
-            f"共 {s['tag_count']} 个标签 | 视频标签关联 {s['video_bindings']} 次 | 图集标签关联 {s['album_bindings']} 次")
+            f"共 {s['total']} 个 | 视频标签 {s['video_count']} 个 | 图集标签 {s['image_count']} 个")
 
     # ── 操作 ──────────────────────────────────
 

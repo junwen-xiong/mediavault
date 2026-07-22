@@ -92,7 +92,7 @@ def dump_video(lid: str):
 
 def dump_image(lid: str):
     """导出图集库到 image.json。"""
-    from components.models import Album, ImageTag, AlbumTagLink
+    from components.models import Album, ImageTag, AlbumTagLink, ImageFile
     from components.database.session import get_engine
     from sqlmodel import Session, select
 
@@ -111,16 +111,30 @@ def dump_image(lid: str):
                 "id": a.id, "name": a.name, "path": a.path,
                 "fingerprint": a.fingerprint,
                 "image_count": a.image_count, "file_size": a.file_size,
-                "tags": tag_names, "cover": a.cover,
-                "added_at": a.added_at, "notes": a.notes, "favorite": a.favorite,
+                "cover": a.cover, "cover_image_id": a.cover_image_id,
+                "tags": tag_names, "added_at": a.added_at,
+                "notes": a.notes, "favorite": a.favorite,
             })
 
-    data = {"albums": albums}
+        image_files = []
+        for img in session.exec(select(ImageFile).order_by(ImageFile.id)).all():
+            image_files.append({
+                "id": img.id, "album_id": img.album_id,
+                "filename": img.filename, "file_hash": img.file_hash,
+                "file_size": img.file_size, "width": img.width,
+                "height": img.height, "orientation": img.orientation,
+                "format": img.format, "thumb_path": img.thumb_path,
+                "thumb_status": img.thumb_status,
+                "image_status": img.image_status,
+                "sort_order": img.sort_order,
+            })
+
+    data = {"albums": albums, "image_files": image_files}
     tmp = fp + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(data, f, ensure_ascii=False, indent=2)
     os.replace(tmp, fp)
-    _log.info("image.json 已导出: %d 条", len(albums))
+    _log.info("image.json 已导出: %d 条图集, %d 张图片", len(albums), len(image_files))
 
 
 def dump_all(lid: str = ""):
@@ -215,8 +229,8 @@ def restore_video(lid: str) -> int:
 
 
 def restore_image(lid: str) -> int:
-    """从 image.json 恢复图集库。"""
-    from components.models import Album, ImageTag, AlbumTagLink
+    """从 image.json 恢复图集库（含 image_file）。"""
+    from components.models import Album, ImageTag, AlbumTagLink, ImageFile, ImageFile
     from components.database.session import get_engine
     from sqlmodel import Session, select
 
@@ -231,6 +245,7 @@ def restore_image(lid: str) -> int:
     engine = get_engine(_db_path(lid, "image"))
     with Session(engine) as session:
         session.exec(__import__("sqlmodel").delete(AlbumTagLink))
+        session.exec(__import__("sqlmodel").delete(ImageFile))
         session.exec(__import__("sqlmodel").delete(Album))
         session.exec(__import__("sqlmodel").delete(ImageTag))
 
@@ -248,7 +263,9 @@ def restore_image(lid: str) -> int:
                     fingerprint=a["fingerprint"],
                     image_count=a.get("image_count", 0),
                     file_size=a.get("file_size", 0),
-                    cover=a.get("cover", ""), added_at=a.get("added_at", ""),
+                    cover=a.get("cover", ""),
+                    cover_image_id=a.get("cover_image_id"),
+                    added_at=a.get("added_at", ""),
                     notes=a.get("notes", ""), favorite=a.get("favorite", 0),
                 )
                 session.add(album)
@@ -266,8 +283,28 @@ def restore_image(lid: str) -> int:
                 session.rollback()
                 _log.warning("恢复图集失败 %s: %s", a.get("id", "?"), e)
 
+        # image_file 恢复
+        img_count = 0
+        for img in data.get("image_files", []):
+            try:
+                session.add(ImageFile(
+                    album_id=img["album_id"], filename=img.get("filename", ""),
+                    file_hash=img.get("file_hash", ""),
+                    file_size=img.get("file_size", 0),
+                    width=img.get("width", 0), height=img.get("height", 0),
+                    orientation=img.get("orientation", 0),
+                    format=img.get("format", ""),
+                    thumb_path=img.get("thumb_path", ""),
+                    thumb_status=img.get("thumb_status", 0),
+                    image_status=img.get("image_status", 0),
+                    sort_order=img.get("sort_order", 0),
+                ))
+                img_count += 1
+            except Exception as e:
+                _log.warning("恢复图片失败 %s: %s", img.get("id", "?"), e)
+
         session.commit()
-    _log.info("image.json 恢复完成: %d 条", count)
+    _log.info("image.json 恢复完成: %d 条图集, %d 张图片", count, img_count)
     return count
 
 

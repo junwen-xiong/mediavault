@@ -60,9 +60,9 @@ D:\ProgramData\MediaVault\          ← SSD
 ├── db2/                            ← 库2（完全独立）
 └── logs/
 
-<库目录>\                            ← HDD
-├── 视频/喜欢/3D/AI制作/短/a/*.mp4
-└── 图集/喜欢/3D/漫画/短/a/[图集名]/
+<库目录>\                            ← HDD (桶目录, 每桶≤1000文件)
+├── video/a/*.mp4  video/b/*.mp4  ...
+└── image/a/[图集名]/  image/b/[图集名]/  ...
 ```
 
 ## 架构
@@ -70,36 +70,42 @@ D:\ProgramData\MediaVault\          ← SSD
 ```
 components/ (纯数据层，零 UI 依赖)     ui_qt/ (PySide6 控件层)
 ──────────────────────────────────    ──────────────────────────
-library.py     库管理/切换/初始化       main_window.py     主窗口
-config.py      偏好(按库隔离)/选目录    import_page.py     入库(视频+图集)
-tagger.py      标签树/级联/时长         manage_page.py     视频管理
-tag_manager.py 标签持久化              album_manage_page.py 图集管理
-hashing.py     MD5/fingerprint         db_page.py         数据库(查看/修复/录入)
-storage.py     分桶分配                server_page.py     Web服务
-backup.py      JSON备份               settings_dialog    设置弹窗
-database/                             preprocess/        预处理工具
-  video.py     视频CRUD                 organizer.py     文件整理(重命名/拆分/去重)
-  image.py     图集CRUD                 archive.py       批量解压
-video/                                  password.py      密码管理
-  scanner.py   扫描/截图/时长            tag_manage.py    标签管理
-  ingest.py    视频入库引擎             widgets/          共享组件
-  repair.py    库修复+去重               worker.py        QThread线程池
-image/                                  styles.py        色板+QSS
-  scanner.py   图集扫描/指纹             title_bar.py     自定义标题栏
-  ingest.py    图集入库引擎
-  repair.py    图集修复+去重
+models.py       SQLModel 表定义        main_window.py     主窗口
+library.py     库管理/切换/初始化       import_page.py     入库(视频+图集)
+config.py      偏好(按库隔离)/选目录    manage_page.py     视频管理
+tagger.py      标签CRUD+时长判定        album_manage_page.py 图集管理
+tag_manager.py 标签持久化              db_page.py         数据库(查看/修复/录入)
+hashing.py     MD5/fingerprint         server_page.py     Web服务
+storage.py     分桶分配                settings_dialog    设置弹窗
+transcode.py   ffmpeg封装+编码探测     preprocess/        预处理工具
+backup.py      JSON备份               widgets/            共享组件
+database/                             worker.py          QThread线程池
+  session.py   双engine+get_session    styles.py          色板+QSS
+  video.py     视频CRUD(SQLModel)      title_bar.py       自定义标题栏
+  image.py     图集+ImageFile CRUD
+  series.py    系列CRUD
+video/scanner.py 扫描/截图/时长/分辨率
+image/scanner.py 扫描/指纹/WebP缩略图
+app/                  ← 应用层编排
+  video_ingest.py    视频入库工作流
+  image_ingest.py    图集入库工作流（ImageFile明细）
+  video_repair.py    视频修复（断点续扫）
+  image_repair.py    图集修复（断点续扫，以DB为准）
 
-入口: main_qt.py    Web服务: server.py (FastAPI + Jinja2)
+入口: main_qt.py    Web服务: server.py (FastAPI + Jinja2 + SQLModel)
 ```
 
 ## 设计原则
 1. `components/` 不 import `ui_qt/`，不 import `PySide6`/`FastAPI`——完全可移植到任何框架
 2. `ui_qt/` 只做控件，SQL/文件/hash/标签全部走 `components/`
-3. 日志统一用 `logging.getLogger`，禁止 `print()`
-4. 所有文件操作走 `components/fileops/`（重命名/移动/删除），禁止 UI 直接调 `os/send2trash/shutil`
-5. **线程模型**: 批量任务用 `BatchWorker(QThreadPool)`，长任务用 `LongWorker(QThread)`，禁止主线程阻塞
-6. **库隔离**: prefs.json / favorites.db 都按库存储在 `dbN/` 下，切换库后偏好和收藏独立
-7. **存储组织分离**: 物理文件(分桶/指纹) ←→ 逻辑组织(标签/系列/收藏) ←→ UI(Web/Qt)
+3. **数据库层统一 SQLModel** — 模型定义在 `models.py`，查询用 `select()/.where()`，session 走 `get_session()`
+4. **应用层在 `app/`** — 入库/修复等工作流编排不放 `video/` `image/` 目录
+5. 日志统一用 `logging.getLogger`，禁止 `print()`
+6. 文件操作走 `components/fileops/`
+7. **线程模型**: 批量任务用 `BatchWorker(QThreadPool)`，长任务用 `LongWorker(QThread)`
+8. **库隔离**: prefs.json / favorites.db 按 `dbN/` 存储
+9. **存储分离**: HDD 原始文件 ←→ SSD 数据库+缩略图，浏览不碰 HDD
+10. **图集图片逐张追踪**: `image_file` 表记录每张图的 hash/宽高/方向/缩略图状态
 
 ## 窗口与贴靠（Windows Snap）
 - 使用 `Qt.Window`（原生窗口），**不用** `FramelessWindowHint`
@@ -122,37 +128,75 @@ library.current_path() / current_db() / current_id()
 SHARD_SIZE = 1000                     # 分片文件数上限
 ```
 
-### database/video.py — 视频 CRUD
+### database/video.py — 视频 CRUD (SQLModel)
 ```python
 add_one(path, md5_val, **kw) -> str|None
 add_batch(items) -> int
 delete_one(vid) / delete_batch(vids)
 update_one(vid, **kw) / update_tags_batch(vids, tags)
 get_one(vid) / get_by_md5(md5)
-hashes_exist(md5_values) -> set  # 查重用
-repair_record(vid, on_step) -> dict  # 单条修复
-repair_all_records(on_progress) -> dict  # 批量修复
+hashes_exist(md5_values) -> set
+repair_record(vid, on_step) -> dict
+repair_all_records(on_progress) -> dict
+check_all_records(on_progress) -> dict
 stats() -> dict
+_resolution_tag(w, h) -> str  # "4K"/"1080p"/"720p"/"SD"
 ```
 
-### database/image.py — 图集 CRUD
+### database/image.py — 图集 CRUD + ImageFile CRUD (SQLModel)
 ```python
+# albums
 add_one(path, name, fingerprint, **kw) -> str|None
 get_album(aid) / get_by_fingerprint(fp)
 find_albums(page, limit, search, tags, sort) -> (list, total)
 delete_one(aid) / delete_albums_batch(aids)
-repair_record(aid, on_step) / repair_all_records(on_progress)
+update_one(aid, **kw) / update_album_tags(aid, tags)
 album_stats() -> dict
+
+# image_file
+add_images_batch(album_id, images) -> int
+get_album_images(album_id) -> list[dict]
+find_duplicate_hashes(hashes) -> set[str]
+find_dup_details(hashes) -> list[dict]  # 重复详情含归属图集
+delete_image(file_id) -> bool           # 删单张+缩略图+更新计数
+delete_album_images(album_id) -> int    # 删图集全部图片
+update_thumb(file_id, path, status)
+update_image_status(file_id, status)
 ```
 
-### tagger.py — 标签
+### database/series.py — 系列 CRUD (SQLModel)
 ```python
-load_tree() -> dict / save_tree(tree)
-children(tree, *tags) -> list  # 下级选项
-cascade(tree, tags, level, value) -> list  # 补全
-duration_tag(minutes, production) -> str  # 短/长判定
+add_video_to_series / add_album_to_series / add_batch_to_series
+get_series_items / list_all_series / get_item_series
+search_items / update_sort / reorder_series
+rename_series / remove_from_series / delete_series
+```
+
+### transcode.py — ffmpeg 封装
+```python
+probe(filepath) -> dict  # vcodec/acodec/width/height/bitrate/has_audio/has_subtitle/rotate/stream_count
+transcode_to_mp4(src, dst) -> str|None
+is_browser_compatible(vcodec, acodec, ext) -> bool
+```
+
+### app/ — 应用层工作流
+```python
+from components.app import ingest_files, ingest_albums, video_repair, image_repair
+# ingest_files(files, dur_config, on_file) -> {ok, dup, invalid, error, moved, total}
+# ingest_albums(albums, on_album) -> {ok, dup, invalid, error, total}
+# video_repair(on_progress, resume=True) -> dict
+# image_repair(on_progress, resume=True) -> dict  # 以DB为准，支持断点续扫
+```
+
+### tagger.py — 标签 (SQLModel)
+```python
+tag_create / tag_find_or_create / tag_get / tag_list / tag_search / tag_update / tag_delete
+get_tags_for_video(md5) / set_tags_for_video(md5, names)
+get_tags_for_album(fp) / set_tags_for_album(fp, names)
+tag_usage_stats() / merge_tags(old_name, new_name)
+duration_tag(minutes, production) -> str
 load_duration() / save_duration(config)
-TAG_EN  # 中→英标签名映射
+image_scale_tag(count, category) -> str
 ```
 
 ### video/ingest.py — 视频入库引擎
@@ -248,44 +292,88 @@ ui_qt/
 ```
 D:\ProgramData\MediaVault\           ← SSD
 ├── libraries.json                   ← 注册表 {name: {path, created}}
-├── favorites.db                     ← 收藏(按hash)
 ├── db1/
-│   ├── config.json                  ← 标签树+时长
-│   ├── data.db                      ← SQLite
-│   └── thumbs/                      ← 封面(按英文标签+分片)
+│   ├── video.db / image.db          ← SQLite (SQLModel)
+│   ├── config.json                  ← 时长/张数阈值配置
+│   ├── prefs.json / favorites.db    ← 按库隔离
+│   └── thumbs/
+│       ├── video/                   ← 视频封面
+│       └── image/                   ← WebP缩略图 {bucket}/{album_id}/{sort_order}.webp
 ├── db2/ ...
 └── logs/
 
-<用户选择的库目录>\                   ← HDD
-└── 视频/喜欢/3D/AI制作/短/a/*.mp4   ← 分片≤1000
+<用户选择的库目录>\                   ← HDD (桶目录, 每桶≤1000)
+├── video/a/  video/b/  ...
+└── image/a/  image/b/  ...
 ```
 
 ## 标签系统
 
-```
-喜好: 喜欢/无感/不喜欢
-  类型: 真人/2D/3D/未知
-    制作: AI制作/传统CG/实拍/后期特效/VAM/未知
-      时长: 短/长（自动判定）
+v3 扁平多对多标签，无层级。tag 表 + video_tag/album_tag 中间表。
 
-时长阈值: AI制作≤2min→短  传统CG≤30min→短  实拍≤20min→短  后期特效≤20min→短
-```
+**预设标签**: 喜欢/无感/不喜欢/垃圾, 真人/2D/3D, AI制作/传统CG/实拍/后期特效/VAM, 漫画/写真/cosplay, 横屏/竖屏
 
-## 数据库表 videos
+**自动标签**（入库时追加）:
+- 编码: h264/hevc/aac/mp3...
+- 分辨率: 4K/2K/1080p/720p/SD
+- 特征: 旋转90度/270度, 多音轨, 内嵌字幕, 无音频
+
+**时长阈值**: AI制作≤2min→短  传统CG≤30min→短  实拍≤20min→短  后期特效≤20min→短
+**张数阈值**: 漫画≤50张→短  写真≤80张→短  cosplay≤30张→短
+
+## 数据库表
+
+**video.db** — videos / tag / video_tag / video_series
+**image.db** — albums / tag / album_tag / image_series / image_file
+
+### videos 表
 
 | 列 | 类型 | 说明 |
 |----|------|------|
 | id | TEXT PK | v{YYYYMMDDHHMMSS}{序号} |
-| path | TEXT | 文件在库中的完整路径 |
 | md5 | TEXT UNIQUE | 完整MD5(去重键) |
-| quick_hash | TEXT | 前4KB MD5(快速预筛) |
-| file_size | INTEGER | 字节数 |
-| duration_min | REAL | 视频时长(分钟) |
-| thumb | TEXT | 封面路径 |
-| added_at | TEXT | 入库时间 |
-| notes | TEXT | 备注 |
+| path, file_size, duration_min | | 基本信息 |
+| **vcodec, acodec** | TEXT | 视频/音频编码(h264/aac...) |
+| **width, height** | INT | 分辨率 |
+| **bitrate** | INT | 码率(bps) |
+| **has_audio, has_subtitle** | INT | 0/1 |
+| **rotate** | INT | 旋转角度(0/90/180/270) |
+| **video/audio/subtitle_stream_count** | INT | 流数量 |
+| thumb, added_at, notes, favorite | | 其他 |
+
+### albums 表
+
+| 列 | 类型 | 说明 |
+|----|------|------|
+| id | TEXT PK | a{YYYYMMDDHHMMSS}{序号} |
+| name, path, fingerprint(unique) | | 基本信息 |
+| image_count, file_size | | 缓存值 |
+| **cover_image_id** | INT | → image_file.id（封面图） |
+| cover | TEXT | 旧封面路径（fallback） |
+
+### image_file 表（新增）
+
+| 列 | 类型 | 说明 |
+|----|------|------|
+| id | INT PK auto | |
+| album_id | TEXT FK→albums.id | 归属图集 |
+| filename, file_hash(index) | | 文件名 + MD5 全局查重 |
+| file_size, width, height, orientation | | 元数据 |
+| format | TEXT | jpg/png/webp... |
+| thumb_path | TEXT | SSD WebP 缩略图路径 |
+| thumb_status | INT | 0待生成/1成功/-1失败 |
+| image_status | INT | 0正常/1缺失/2损坏 |
+| sort_order | INT | 图集内排序 |
 
 **注意**：`_enrich_media` 需要统一字段名 `r["hash"] = r.get("md5", "")`，模板和 JS 用 `media.hash`。
+
+### 缩略图存储
+
+```
+SSD: D:\ProgramData\MediaVault\dbN\thumbs\image\{bucket}/{album_id}/{sort_order:03d}.webp
+桶: 每桶最多 999 个图集子目录
+格式: WebP, 480px 宽, 80% 质量
+```
 
 ## iOS 视频兼容
 
@@ -354,9 +442,11 @@ ffmpeg -i src -c:v libx264 -preset ultrafast -crf 23 -c:a aac -b:a 128k -movflag
 | `.tag-mini` CSS 孤立属性 | 历史遗留 bad merge | 清理 |
 
 ## 注意事项
-1. **sqlite3 连接不能跨线程**: QThread worker 里自己 `_connect()`，不要共享连接
-2. **数据页面异步加载**: ManagePage/DbPage 用后台 QThread 加载，避免主线程阻塞
-3. **入库预览截图**: 扫描完成后 BatchWorker 批量截图，入库时 `capture_thumb` 检测文件存在自动跳过
-4. **目录选择统一**: 所有选目录操作用 `core.config.pick_dir`/`pick_files`，自动持久化偏好
-5. **QSS 主题**: 深色主题集中定义在 `ui_qt/styles.py`，控件不用逐个设 color
-6. **打包**: `pyinstaller --windowed main_qt.py` 单文件 exe
+1. **SQLModel session 用 get_session()** — 每次操作独立 session，不共享跨线程
+2. **数据页面异步加载**: 后台 QThread 里自己 `get_session()`，不共享连接
+3. **新增字段改 `models.py` + `library.py::_migrate_new_columns()` + CRUD + backup**
+4. **入库预览截图**: 扫描完成 BatchWorker 批量截图，入库时检测文件存在自动跳过
+5. **目录选择统一**: 用 `components.config.pick_dir/pick_files`
+6. **QSS 主题**: 集中在 `ui_qt/styles.py`
+7. **图集修复以 DB 为准**: 遍历 albums 表，不依赖文件系统发现新图集
+8. **存量子图集跑修复即可填充 image_file**: 不需要重新入库

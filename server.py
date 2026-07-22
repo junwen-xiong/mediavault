@@ -380,13 +380,15 @@ async def home_page(request: Request):
         with get_session("image") as session:
             image_count = session.exec(select(func.count()).select_from(Album)).one()
             rows = session.exec(
-                select(Album.id, Album.name, Album.cover, Album.image_count)
+                select(Album.id, Album.name, Album.cover, Album.cover_image_id, Album.image_count)
                 .order_by(Album.id.desc()).limit(6)
             ).all()
             recent_albums = [{
                 "id": r[0], "name": r[1],
-                "has_cover": bool(r[2] and os.path.exists(r[2])),
-                "image_count": r[3],
+                "has_cover": bool(
+                    r[3] or (r[2] and os.path.exists(r[2]))
+                ),
+                "image_count": r[4],
             } for r in rows]
     except Exception:
         pass
@@ -536,7 +538,10 @@ async def albums_page(
     for a in albums:
         a["hash"] = a.get("fingerprint", "")
         a["is_fav"] = _is_fav(a["fingerprint"])
-        a["has_cover"] = bool(a.get("cover") and os.path.exists(a["cover"]))
+        a["has_cover"] = bool(
+            a.get("cover_image_id") or
+            (a.get("cover") and os.path.exists(a["cover"]))
+        )
         try:
             a["size_mb"] = f"{a['file_size']/1024/1024:.1f}MB" if a.get("file_size") else "?"
         except Exception:
@@ -546,7 +551,7 @@ async def albums_page(
         except Exception:
             a["tags_list"] = []
         a["filename"] = a.get("name", "")
-        a["thumb_url"] = f"/album_thumb/{a['id']}" if a.get("cover") and os.path.exists(a["cover"]) else ""
+        a["thumb_url"] = f"/album_thumb/{a['id']}"  # 始终有 URL，album_thumb 自带 SVG 兜底
 
     tag_info = _get_tag_info()
 
@@ -837,9 +842,28 @@ async def stream_video(vid: str, request: Request):
     fname = os.path.basename(src)
     fsize_mb = (os.path.getsize(src) or 0) / (1024 * 1024)
     ext = os.path.splitext(src)[1].lower()
+    vc = r.get("vcodec", "") or ""
+    ac = r.get("acodec", "") or ""
+
     _slog(f"[stream] vid={vid} file={fname[:60]} ext={ext} size={int(fsize_mb)}MB "
-          f"vcodec={r.get('vcodec','?')} acodec={r.get('acodec','?')}")
-    return FileResponse(r["path"], media_type=_guess_mime(r["path"]))
+          f"vcodec={vc} acodec={ac}")
+
+    # 智能路由：有编码数据直接用，无数据才 probe
+    from components.transcode import is_browser_compatible
+    if vc and ac:
+        ok = is_browser_compatible(vc, ac, ext)
+    else:
+        from components.transcode import probe as _probe
+        info = _probe(src)
+        ok = is_browser_compatible(
+            info.get("vcodec", ""), info.get("acodec", ""), ext
+        ) if info else True  # probe 失败默认直出
+
+    if ok:
+        return FileResponse(src, media_type=_guess_mime(src))
+    else:
+        _slog(f"[stream] redirect to transcode: {vc}+{ac}")
+        return RedirectResponse(f"/stream_transcode/{vid}", status_code=302)
 
 
 @app.get("/stream_transcode/{vid}")
@@ -983,6 +1007,45 @@ async def thumb(vid: str):
 
 
 # ═══════════════════════════════════════════════════════════════
+# 图集辅助 — 查 ImageFile
+# ═══════════════════════════════════════════════════════════════
+
+def _get_album_images(aid: str) -> dict | None:
+    """获取图集数据 + image_file 列表 + 下一个图集 ID。"""
+    from components.database.image import get_album_images as _gai
+    album = get_album(aid)
+    if not album:
+        return None
+    album["hash"] = album.get("fingerprint", "")
+    album["is_fav"] = _is_fav(album["hash"])
+
+    # 查 image_file 表
+    img_rows = _gai(aid)
+    if img_rows:
+        album["_images"] = [
+            os.path.join(album["path"], r["filename"]) for r in img_rows
+        ]
+    else:
+        # 旧数据 fallback: 直接 glob 文件夹
+        import glob as _glob
+        imgs = []
+        for ext in ("*.jpg", "*.jpeg", "*.png", "*.webp", "*.bmp", "*.gif"):
+            imgs.extend(sorted(_glob.glob(os.path.join(album["path"], ext))))
+        album["_images"] = imgs
+
+    # 下一个图集
+    next_aid = ""
+    with get_session("image") as session:
+        nxt = session.exec(
+            select(Album.id).where(Album.id > aid).order_by(Album.id).limit(1)
+        ).first()
+        if nxt:
+            next_aid = nxt
+    album["_next_aid"] = next_aid
+    return album
+
+
+# ═══════════════════════════════════════════════════════════════
 # 图集浏览
 # ═══════════════════════════════════════════════════════════════
 
@@ -991,30 +1054,15 @@ async def album_gallery(request: Request, aid: str, tags: str = Query("")):
     if not _check_auth(request):
         return RedirectResponse("/login", status_code=302)
     try:
-        album = get_album(aid)
+        album = _get_album_images(aid)
         if not album:
             return templates.TemplateResponse(request, "404.html",
                 {"request": request, **_theme_vars}, status_code=404)
-        album["hash"] = album.get("fingerprint", "")
-        album["is_fav"] = _is_fav(album["hash"])
-
-        # next album
-        next_aid = ""
-        with get_session("image") as session:
-            nxt = session.exec(
-                select(Album.id).where(Album.id > aid).order_by(Album.id).limit(1)
-            ).first()
-            if nxt:
-                next_aid = nxt
-
-        import glob as _glob
-        images = []
-        for ext in ("*.jpg", "*.jpeg", "*.png", "*.webp", "*.bmp", "*.gif"):
-            images.extend(sorted(_glob.glob(os.path.join(album["path"], ext))))
-
         return templates.TemplateResponse(request, "album_gallery.html", {
-            "request": request, "album": album, "images": images,
-            "tags": tags, "next_aid": next_aid, **_theme_vars,
+            "request": request, "album": album,
+            "images": album["_images"],
+            "tags": tags, "next_aid": album["_next_aid"],
+            **_theme_vars,
         })
     except Exception:
         log.error(f"album_gallery: {traceback.format_exc()}")
@@ -1026,32 +1074,15 @@ async def album_detail(request: Request, aid: str, tags: str = Query("")):
     if not _check_auth(request):
         return RedirectResponse("/login", status_code=302)
     try:
-        album = get_album(aid)
+        album = _get_album_images(aid)
         if not album:
             return templates.TemplateResponse(request, "404.html",
                 {"request": request, **_theme_vars}, status_code=404)
-        album["hash"] = album.get("fingerprint", "")
-        album["is_fav"] = _is_fav(album["hash"])
-
-        # next
-        next_aid = ""
-        with get_session("image") as session:
-            nxt = session.exec(
-                select(Album.id).where(Album.id > aid).order_by(Album.id).limit(1)
-            ).first()
-            if nxt:
-                next_aid = nxt
 
         try:
             album["tags_list"] = [t["name"] for t in get_tags_for_album(album.get("fingerprint", ""))]
         except Exception:
             album["tags_list"] = []
-
-        import glob as _glob
-        img_exts = ("*.jpg", "*.jpeg", "*.png", "*.webp", "*.bmp", "*.gif")
-        images = []
-        for ext in img_exts:
-            images.extend(sorted(_glob.glob(os.path.join(album["path"], ext))))
 
         # recommendations
         cat_recs = {}
@@ -1072,8 +1103,10 @@ async def album_detail(request: Request, aid: str, tags: str = Query("")):
                 pass
 
         return templates.TemplateResponse(request, "album_detail.html", {
-            "request": request, "album": album, "images": images,
-            "tags": tags, "next_aid": next_aid, "cat_recs": cat_recs,
+            "request": request, "album": album,
+            "images": album["_images"],
+            "tags": tags, "next_aid": album["_next_aid"],
+            "cat_recs": cat_recs,
             **_get_tag_info(), **_theme_vars,
         })
     except Exception:
@@ -1093,15 +1126,16 @@ async def api_next_album(after: str = Query(""), tags: str = Query("")):
             album = session.exec(stmt.order_by(Album.id).limit(1)).first()
             if not album:
                 return {"aid": "", "name": "", "image_count": 0, "images": []}
-            import glob as _glob
-            img_exts = ("*.jpg", "*.jpeg", "*.png", "*.webp", "*.bmp", "*.gif")
-            images = []
-            for ext in img_exts:
-                images.extend(sorted(_glob.glob(os.path.join(album.path, ext))))
+            from components.database.image import get_album_images as _gai
+            imgs = _gai(album.id)
+            if imgs:
+                images = [f"/album_img/{album.id}/{r['sort_order']}" for r in imgs]
+            else:
+                images = [f"/album_img/{album.id}/{i}" for i in range(album.image_count)]
             return {
                 "aid": album.id, "name": album.name,
                 "image_count": album.image_count,
-                "images": [f"/album_img/{album.id}/{i}" for i in range(len(images))],
+                "images": images,
             }
     except Exception:
         return {"aid": "", "name": "", "image_count": 0, "images": []}
@@ -1110,26 +1144,41 @@ async def api_next_album(after: str = Query(""), tags: str = Query("")):
 @app.get("/album_img/{aid}/{idx}")
 async def album_img(aid: str, idx: int, full: str = Query("")):
     try:
+        from components.database.image import get_album_images as _gai
         with get_session("image") as session:
             album = session.get(Album, aid)
             if not album:
                 raise HTTPException(status_code=404)
+
+        # 优先查 image_file
+        imgs = _gai(aid)
+        if imgs and 0 <= idx < len(imgs):
+            r = imgs[idx]
+            fp = os.path.join(album.path, r["filename"])
+            if full == "thumb" and r.get("thumb_path"):
+                fp = r["thumb_path"]
+            elif full == "thumb":
+                fp = r.get("thumb_path", "") or fp
+        else:
+            # fallback: glob 文件夹
             import glob as _glob
-            img_exts = ("*.jpg", "*.jpeg", "*.png", "*.webp", "*.bmp", "*.gif")
             images = []
-            for ext in img_exts:
+            for ext in ("*.jpg", "*.jpeg", "*.png", "*.webp", "*.bmp", "*.gif"):
                 images.extend(sorted(_glob.glob(os.path.join(album.path, ext))))
-            if 0 <= idx < len(images):
-                fp = images[idx]
-                if full == "thumb":
-                    thumb_dir = os.path.join(album.path, ".thumbs")
-                    thumb_name = os.path.splitext(os.path.basename(fp))[0] + ".jpg"
-                    thumb_fp = os.path.join(thumb_dir, thumb_name)
-                    if os.path.exists(thumb_fp):
-                        return FileResponse(thumb_fp, media_type="image/jpeg")
-                ext = os.path.splitext(fp)[1].lower()
-                mime = IMAGE_MIME.get(ext, "image/jpeg")
-                return FileResponse(fp, media_type=mime)
+            if not (0 <= idx < len(images)):
+                raise HTTPException(status_code=404)
+            fp = images[idx]
+            if full == "thumb":
+                thumb_dir = os.path.join(album.path, ".thumbs")
+                thumb_name = os.path.splitext(os.path.basename(fp))[0] + ".jpg"
+                thumb_fp = os.path.join(thumb_dir, thumb_name)
+                if os.path.exists(thumb_fp):
+                    fp = thumb_fp
+
+        if os.path.exists(fp):
+            ext = os.path.splitext(fp)[1].lower()
+            mime = IMAGE_MIME.get(ext, "image/jpeg")
+            return FileResponse(fp, media_type=mime)
     except HTTPException:
         raise
     except Exception:
@@ -1142,7 +1191,16 @@ async def album_thumb(aid: str):
     try:
         with get_session("image") as session:
             album = session.get(Album, aid)
-            if album and album.cover and os.path.exists(album.cover):
+            if not album:
+                raise HTTPException(status_code=404)
+            # 优先 cover_image_id → ImageFile.thumb_path
+            if album.cover_image_id:
+                from components.models import ImageFile as _IF
+                img = session.get(_IF, album.cover_image_id)
+                if img and img.thumb_path and os.path.exists(img.thumb_path):
+                    return FileResponse(img.thumb_path, media_type="image/webp")
+            # fallback: 旧 cover 路径
+            if album.cover and os.path.exists(album.cover):
                 ext = os.path.splitext(album.cover)[1].lower()
                 mime = IMAGE_MIME.get(ext, "image/jpeg")
                 return FileResponse(album.cover, media_type=mime)

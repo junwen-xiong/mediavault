@@ -7,8 +7,22 @@ from PySide6.QtWidgets import (
     QPushButton, QLineEdit, QLabel, QCheckBox, QDialog, QSizePolicy,
 )
 from PySide6.QtCore import Qt, QTimer, QThread, Signal as QtSignal
+from PySide6.QtGui import QPixmap
 
 _log = logging.getLogger("album_manage")
+
+
+class _AlbumLoader(QThread):
+    """加载图集列表的后台线程（复用，不每次创建新类）。"""
+    loaded = QtSignal(list)
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+
+    def run(self):
+        rows, _ = find_albums(page=1, limit=99999, sort="newest")
+        self.loaded.emit(rows)
+
 
 from components.database.image import find_albums, delete_albums_batch, update_album_tags
 from components import library
@@ -221,26 +235,19 @@ class AlbumManagePage(QWidget):
     # ── 数据加载 ────────────────────────────────────────────
 
     def _start_async_load(self):
-        self.st.setText("加载中...")
-
-        class _Loader(QThread):
-            loaded = QtSignal(list)
-            def run(self):
-                rows, _ = find_albums(page=1, limit=99999, sort="newest")
-                self.loaded.emit(rows)
-
-        self._loader = _Loader(self)
-        self._loader.loaded.connect(self._on_data_loaded)
-        self._loader.start()
+        self._reload()
 
     def _reload(self):
-        class _Loader(QThread):
-            loaded = QtSignal(list)
-            def run(self):
-                rows, _ = find_albums(page=1, limit=99999, sort="newest")
-                self.loaded.emit(rows)
+        self.st.setText("加载中...")
 
-        self._loader = _Loader(self)
+        # 杀旧线程，断开连接，防止并发触发
+        old = getattr(self, '_loader', None)
+        if old and old.isRunning():
+            old.loaded.disconnect()
+            old.quit()
+            old.wait(2000)
+
+        self._loader = _AlbumLoader(self)
         self._loader.loaded.connect(self._on_data_loaded)
         self._loader.start()
 
@@ -372,6 +379,26 @@ class AlbumManagePage(QWidget):
         cb.stateChanged.connect(
             lambda state, eid=entry["id"]: self._checks.__setitem__(eid, bool(state)))
         layout.addWidget(cb)
+
+        # ── 封面缩略图 ──
+        thumb = QLabel()
+        thumb.setFixedSize(48, 32)
+        thumb.setAlignment(Qt.AlignCenter)
+        thumb.setStyleSheet(
+            f"background: {C['card']}; border: 1px solid {C['border']}; border-radius: 3px;"
+        )
+        cover_path = _get_cover_path(entry)
+        if cover_path:
+            pix = QPixmap(cover_path)
+            if not pix.isNull():
+                thumb.setPixmap(pix.scaled(46, 30, Qt.KeepAspectRatio, Qt.SmoothTransformation))
+        else:
+            thumb.setText("🖼")
+            thumb.setStyleSheet(
+                f"color: {C['muted']}; font-size: 16px; background: {C['card']}; "
+                f"border: 1px solid {C['border']}; border-radius: 3px;"
+            )
+        layout.addWidget(thumb)
 
         # ── 名称（文件夹丢失标红）──
         exists = os.path.exists(entry["path"])
@@ -763,3 +790,22 @@ class AlbumManagePage(QWidget):
         self.st.setText(f"已删除 {n} 条记录")
         self.st.setStyleSheet(f"color: {C['accent']}; font-size: 12px;")
         self._reload()
+
+
+def _get_cover_path(entry: dict) -> str:
+    """取封面路径：优先 cover_image_id→SSD WebP，fallback 旧 cover。"""
+    cover_id = entry.get("cover_image_id")
+    if cover_id:
+        try:
+            from components.database.session import get_session
+            from components.models import ImageFile
+            with get_session("image") as session:
+                img = session.get(ImageFile, cover_id)
+                if img and img.thumb_path and os.path.exists(img.thumb_path):
+                    return img.thumb_path
+        except Exception:
+            pass
+    old = entry.get("cover", "")
+    if old and os.path.exists(old):
+        return old
+    return ""

@@ -17,7 +17,51 @@ from datetime import datetime
 
 _log = logging.getLogger("library")
 
-DATA_DIR = os.environ.get("MV_DATA_DIR", r"D:\ProgramData\MediaVault")
+
+def _resolve_data_dir() -> str:
+    """解析 DATA_DIR: 环境变量 > prefs.json > 默认值。"""
+    # 1. 环境变量（最高优先级）
+    env = os.environ.get("MV_DATA_DIR", "")
+    if env:
+        return env
+
+    # 2. data/prefs.json 中保存的路径
+    try:
+        pf = os.path.join(os.path.dirname(os.path.dirname(__file__)),
+                          "data", "prefs.json")
+        if os.path.exists(pf):
+            with open(pf, "r", encoding="utf-8") as f:
+                saved = json.load(f).get("data_dir", "")
+            if saved and os.path.isdir(os.path.dirname(saved)):
+                return saved
+    except Exception:
+        pass
+
+    # 3. 默认
+    return r"D:\ProgramData\MediaVault"
+
+
+DATA_DIR = _resolve_data_dir()
+
+
+def save_data_dir(path: str):
+    """持久化 DATA_DIR 到 data/prefs.json。"""
+    pf = os.path.join(os.path.dirname(os.path.dirname(__file__)),
+                      "data", "prefs.json")
+    prefs = {}
+    if os.path.exists(pf):
+        try:
+            with open(pf, "r", encoding="utf-8") as f:
+                prefs = json.load(f)
+        except Exception:
+            pass
+    prefs["data_dir"] = os.path.normpath(path)
+    os.makedirs(os.path.dirname(pf), exist_ok=True)
+    with open(pf, "w", encoding="utf-8") as f:
+        json.dump(prefs, f, ensure_ascii=False, indent=2)
+    global DATA_DIR
+    DATA_DIR = os.path.normpath(path)
+    _log.info("DATA_DIR 已更新: %s", DATA_DIR)
 
 _current: dict = {"id": "", "name": "", "path": "", "type": "video"}
 SHARD_SIZE = 1000
@@ -130,6 +174,55 @@ def _migrate_new_columns(lib_dir: str):
         "audio_stream_count INTEGER DEFAULT 1",
         "subtitle_stream_count INTEGER DEFAULT 0",
     ]
+
+    # image.db 新表/新列
+    _ensure_image_migration(lib_dir)
+
+
+def _ensure_image_migration(lib_dir: str):
+    """image.db 新增 image_file 表 + albums.cover_image_id 列。"""
+    import sqlite3
+
+    fp = os.path.join(lib_dir, "image.db")
+    if not os.path.exists(fp):
+        return
+    conn = sqlite3.connect(fp)
+
+    # albums.cover_image_id
+    cols = {r[1] for r in conn.execute("PRAGMA table_info(albums)").fetchall()}
+    if "cover_image_id" not in cols:
+        try:
+            conn.execute("ALTER TABLE albums ADD COLUMN cover_image_id INTEGER")
+        except Exception:
+            pass
+
+    # image_file 表
+    tables = {r[0] for r in conn.execute(
+        "SELECT name FROM sqlite_master WHERE type='table'").fetchall()}
+    if "image_file" not in tables:
+        conn.execute("""
+            CREATE TABLE image_file (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                album_id TEXT NOT NULL,
+                filename TEXT DEFAULT '',
+                file_hash TEXT DEFAULT '',
+                file_size INTEGER DEFAULT 0,
+                width INTEGER DEFAULT 0,
+                height INTEGER DEFAULT 0,
+                orientation INTEGER DEFAULT 0,
+                format TEXT DEFAULT '',
+                thumb_path TEXT DEFAULT '',
+                thumb_status INTEGER DEFAULT 0,
+                image_status INTEGER DEFAULT 0,
+                sort_order INTEGER DEFAULT 0,
+                FOREIGN KEY (album_id) REFERENCES albums(id)
+            )
+        """)
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_if_album ON image_file(album_id)")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_if_hash ON image_file(file_hash)")
+
+    conn.commit()
+    conn.close()
 
     for db_name, table in [("video.db", "videos")]:
         fp = os.path.join(lib_dir, db_name)

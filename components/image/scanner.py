@@ -28,6 +28,82 @@ def scan_album_folders(root: str) -> list[dict]:
     return result
 
 
+def scan_album_images(folder: str, name: str = "") -> dict | None:
+    """扫描文件夹，返回图集数据 + 逐张图片元数据。
+
+    Returns:
+        {
+            "name": str, "path": str, "fingerprint": str,
+            "image_count": int, "total_size": int,
+            "images": [{
+                "filename": str, "path": str, "file_hash": str,
+                "file_size": int, "width": int, "height": int,
+                "orientation": int, "format": str,
+            }, ...]
+        }
+        无图片时返回 None。
+    """
+    from components.hashing import file_hash
+
+    image_count = 0; total_size = 0
+    entries = []   # for fingerprint
+    images = []    # for ImageFile rows
+
+    try:
+        for rp, _, fns in os.walk(folder):
+            for fn in fns:
+                ext = os.path.splitext(fn)[1].lower()
+                if ext not in IMAGE_EXT:
+                    continue
+                fp = os.path.join(rp, fn)
+                try:
+                    sz = os.path.getsize(fp)
+                    total_size += sz; image_count += 1
+                    rel = os.path.relpath(fp, folder).replace("\\", "/")
+                    entries.append(f"{rel}:{sz}")
+
+                    # 逐张元数据
+                    img_meta = {"filename": fn, "path": fp,
+                                "file_hash": "", "file_size": sz,
+                                "width": 0, "height": 0,
+                                "orientation": 0, "format": ext.lstrip(".")}
+                    # 哈希（跳过超大文件 >500MB）
+                    if sz < 500 * 1024 * 1024:
+                        img_meta["file_hash"] = file_hash(fp) or ""
+                    # 宽高 + 方向
+                    try:
+                        pil_img = _open_image_safe(fp)
+                        if pil_img:
+                            w, h = pil_img.size
+                            img_meta["width"] = w
+                            img_meta["height"] = h
+                            # EXIF orientation
+                            exif = pil_img.getexif()
+                            img_meta["orientation"] = exif.get(0x0112, 0) or 0
+                            pil_img.close()
+                    except Exception:
+                        pass
+                    images.append(img_meta)
+                except OSError:
+                    pass
+    except OSError:
+        return None
+
+    if image_count == 0:
+        return None
+
+    entries.sort()
+    payload = f"{image_count}|{'|'.join(entries)}"
+    import hashlib
+    fingerprint = hashlib.md5(payload.encode("utf-8")).hexdigest()
+
+    return {
+        "name": name or os.path.basename(folder), "path": folder,
+        "fingerprint": fingerprint, "image_count": image_count,
+        "total_size": total_size, "images": images,
+    }
+
+
 def _scan_single_album(folder: str, name: str) -> dict | None:
     image_count = 0; total_size = 0; entries = []
     try:
@@ -101,6 +177,70 @@ def album_thumb_path(album_path: str, fingerprint: str) -> str:
     name = os.path.basename(album_path)
     base = thumb_bucket_dir(DATA_DIR, current_id(), "image", fingerprint)
     return os.path.join(base, f"{name}.jpg")
+
+
+def image_thumb_path(album_id: str, sort_order: int) -> str:
+    """SSD 缩略图路径：{dbN}/thumbs/image/{bucket}/{album_id}/{sort_order:03d}.webp
+
+    桶规则: 一个桶最多 999 个图集子目录，满了切下一个数字桶。
+    """
+    from components.library import DATA_DIR, current_id
+    lid = current_id()
+    base = os.path.join(DATA_DIR, lid, "thumbs", "image")
+    os.makedirs(base, exist_ok=True)
+
+    # 找第一个未满 999 的桶
+    for bucket in range(1, 10000):
+        bucket_dir = os.path.join(base, str(bucket))
+        if not os.path.isdir(bucket_dir):
+            os.makedirs(bucket_dir, exist_ok=True)
+            return os.path.join(bucket_dir, album_id, f"{sort_order:03d}.webp")
+        subdirs = [d for d in os.listdir(bucket_dir)
+                   if os.path.isdir(os.path.join(bucket_dir, d))]
+        if len(subdirs) < 999:
+            return os.path.join(bucket_dir, album_id, f"{sort_order:03d}.webp")
+    # 极端情况
+    fallback = os.path.join(base, "9999", album_id, f"{sort_order:03d}.webp")
+    os.makedirs(os.path.dirname(fallback), exist_ok=True)
+    return fallback
+
+
+def album_thumb_dir(album_id: str) -> str:
+    """返回图集缩略图所在目录路径（用于删图集时清理）。"""
+    from components.library import DATA_DIR, current_id
+    lid = current_id()
+    base = os.path.join(DATA_DIR, lid, "thumbs", "image")
+    for bucket in range(1, 10000):
+        bucket_dir = os.path.join(base, str(bucket))
+        album_dir = os.path.join(bucket_dir, album_id)
+        if os.path.isdir(album_dir):
+            return album_dir
+    return ""
+
+
+def generate_webp_thumb(src: str, dst: str, width: int = 480, quality: int = 80) -> bool:
+    """生成单张 WebP 缩略图。成功返回 True。"""
+    try:
+        img = _open_image_safe(src)
+        if img is None:
+            return False
+        w, h = img.size
+        if w <= 0 or h <= 0:
+            return False
+        img.thumbnail((width, 99999), Image.LANCZOS)
+        if img.mode in ("RGBA", "P", "LA"):
+            img = img.convert("RGBA")
+        elif img.mode not in ("RGB", "L"):
+            img = img.convert("RGB")
+        else:
+            img = img.convert("RGB")
+        os.makedirs(os.path.dirname(dst), exist_ok=True)
+        img.save(dst, "WEBP", quality=quality)
+        img.close()
+        return True
+    except Exception as e:
+        _log.warning("WebP缩略图生成失败: %s — %s", src, e)
+        return False
 
 
 def generate_album_thumb(first_image: str, thumb_dst: str, width: int = 300) -> bool:

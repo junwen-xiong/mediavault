@@ -143,10 +143,16 @@ class Album(ImageModel, table=True):
     image_count: int = Field(default=0)
     file_size: int = Field(default=0)
     cover: str = Field(default="")
+    cover_image_id: Optional[int] = Field(default=None, index=True)  # → ImageFile.id
     added_at: str = Field(default="")
     notes: str = Field(default="")
     favorite: int = Field(default=0)
 
+    images: list["ImageFile"] = Relationship(
+        back_populates="album",
+        sa_relationship_kwargs={"lazy": "selectin",
+                                "foreign_keys": "[ImageFile.album_id]"},
+    )
     tags: list[ImageTag] = Relationship(
         link_model=AlbumTagLink,
         sa_relationship_kwargs={"lazy": "selectin"},
@@ -157,6 +163,7 @@ class Album(ImageModel, table=True):
             "id": self.id, "name": self.name, "path": self.path,
             "fingerprint": self.fingerprint, "image_count": self.image_count,
             "file_size": self.file_size, "cover": self.cover,
+            "cover_image_id": self.cover_image_id,
             "added_at": self.added_at, "notes": self.notes,
             "favorite": self.favorite,
         }
@@ -165,6 +172,29 @@ class Album(ImageModel, table=True):
         else:
             d["tags"] = []
         return d
+
+
+class ImageFile(ImageModel, table=True):
+    """单张图片明细 — 每张原图一条记录。"""
+    __tablename__ = "image_file"
+    id: Optional[int] = Field(default=None, primary_key=True)
+    album_id: str = Field(foreign_key="albums.id", index=True)
+    filename: str = ""
+    file_hash: str = Field(default="", index=True)
+    file_size: int = Field(default=0)
+    width: int = Field(default=0)
+    height: int = Field(default=0)
+    orientation: int = Field(default=0)       # EXIF 方向 1-8
+    format: str = Field(default="")           # jpg/png/webp...
+    thumb_path: str = Field(default="")       # SSD WebP 缩略图路径
+    thumb_status: int = Field(default=0)      # 0待生成 1成功 -1失败
+    image_status: int = Field(default=0)      # 0正常 1缺失 2损坏
+    sort_order: int = Field(default=0)
+
+    album: Album = Relationship(
+        back_populates="images",
+        sa_relationship_kwargs={"foreign_keys": "[ImageFile.album_id]"},
+    )
 
 
 class ImageSeriesItem(ImageModel, table=True):

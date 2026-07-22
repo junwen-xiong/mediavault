@@ -952,8 +952,14 @@ class ImportPage(QWidget):
 
         from components.app import ingest_albums
 
+        dup_collector = []  # 收集所有跳过的重复图
+
         def task(report):
-            return ingest_albums(albums, on_album=report)
+            def _on_album(done_t, total_t, info):
+                if isinstance(info, dict) and info.get("dup_details"):
+                    dup_collector.extend(info["dup_details"])
+                report(done_t, total_t, info)
+            return ingest_albums(albums, on_album=_on_album)
 
         def on_progress(done_t, total_t, info):
             if isinstance(info, dict):
@@ -972,6 +978,8 @@ class ImportPage(QWidget):
                 self._img_batch_picker.setVisible(len(self._albums) > 0)
                 self._img_import_btn.setVisible(len(self._albums) > 0)
                 self._show_album_list()
+                if dup_collector:
+                    _show_dup_dialog(self, dup_collector)
 
         def on_error(msg):
             progress_dlg._import_active = False
@@ -1815,4 +1823,252 @@ class ImportPage(QWidget):
         self._import_worker.signals.finished.connect(on_done, Qt.QueuedConnection)
         self._import_worker.signals.error.connect(on_error, Qt.QueuedConnection)
         self._import_worker.finished.connect(self._import_worker.deleteLater)
-        QTimer.singleShot(100, self._import_worker.start)
+
+
+def _show_dup_dialog(parent, dup_details: list[dict]):
+    """弹窗展示入库跳过的重复图片，支持预览/删除/补录。"""
+    from PySide6.QtWidgets import (
+        QDialog, QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QScrollArea, QFrame,
+        QMessageBox,
+    )
+    from PySide6.QtGui import QPixmap
+    from PySide6.QtCore import Qt as Qt2
+
+    dlg = QDialog(parent)
+    dlg.setWindowTitle(f"跳过 {len(dup_details)} 张重复图片")
+    dlg.setMinimumWidth(700)
+    dlg.setMaximumHeight(750)
+    dlg.setStyleSheet("QDialog { background-color: #1a1d2e; }")
+
+    layout = QVBoxLayout(dlg)
+    layout.setSpacing(8)
+
+    tip = QLabel(
+        f"以下 {len(dup_details)} 张图片与库中已有图片重复（MD5 一致），已自动跳过。\n"
+        "可预览确认后删除源文件，或强制补录到当前图集。"
+    )
+    tip.setWordWrap(True)
+    tip.setStyleSheet("color: #e9a040; font-size: 12px; padding: 8px;")
+    layout.addWidget(tip)
+
+    scroll = QScrollArea()
+    scroll.setWidgetResizable(True)
+    scroll.setStyleSheet("QScrollArea { border: none; background: transparent; }")
+
+    container = QFrame()
+    container.setStyleSheet("background: transparent;")
+    clayout = QVBoxLayout(container)
+    clayout.setSpacing(6)
+
+    pending_del = []      # (source_path, row_widget)
+    pending_reingest = [] # dup_detail dict
+
+    for d in dup_details:
+        row = QFrame()
+        row.setStyleSheet(
+            "QFrame { background: #222640; border: 1px solid #333; border-radius: 6px; }"
+        )
+        rl = QHBoxLayout(row)
+        rl.setContentsMargins(8, 6, 8, 6)
+        rl.setSpacing(8)
+
+        src_path = d.get("source_path", "")
+        src_name = d.get("source_name", "")
+        exist_path = os.path.join(d.get("album_path", ""), d.get("filename", ""))
+        exist_name = d.get("filename", "")
+        exist_image_id = d.get("image_id", 0)
+        exist_thumb = d.get("thumb_path", "")
+
+        # ── 左: 新图（源文件）──
+        src_col = _make_image_card(
+            src_path, f"新导入: {src_name}", "#60a5fa", "源文件",
+            lambda p=src_path: os.startfile(p) if p and os.path.exists(p) else None,
+            lambda p=src_path, r=row: _do_delete_file(p, r),
+        )
+        rl.addWidget(src_col, 1)
+
+        # ── VS 分隔 ──
+        vs = QLabel("VS")
+        vs.setFixedWidth(30)
+        vs.setAlignment(Qt2.AlignCenter)
+        vs.setStyleSheet("color: #e9a040; font-size: 14px; font-weight: bold;")
+        rl.addWidget(vs)
+
+        # ── 右: 库中已有 ──
+        exist_col = _make_image_card(
+            exist_thumb or exist_path,
+            f"库中: {d.get('album_name', '?')} / {exist_name}",
+            "#e9a040", "库中已有",
+            lambda p=exist_path: os.startfile(p) if p and os.path.exists(p) else (
+                os.startfile(exist_thumb) if exist_thumb and os.path.exists(exist_thumb) else None
+            ),
+            lambda r=row, eid=exist_image_id, aid=d.get('album_id',''):
+                _do_delete_existing(eid, aid, r, parent),
+        )
+        rl.addWidget(exist_col, 1)
+
+        # ── 补录按钮 ──
+        re_btn = QPushButton("补录")
+        re_btn.setFixedSize(50, 24)
+        re_btn.setStyleSheet(
+            "QPushButton { background: #2a4a2a; color: #34d399; border: none; "
+            "border-radius: 3px; font-size: 11px; }"
+            "QPushButton:hover { background: #3a5a3a; }"
+        )
+        re_btn.clicked.connect(
+            lambda checked=False, d=d, r=row:
+            _do_reingest_dup(d, r, parent)
+        )
+        rl.addWidget(re_btn)
+
+        clayout.addWidget(row)
+
+    scroll.setWidget(container)
+    layout.addWidget(scroll)
+
+    close_btn = QPushButton("关闭")
+    close_btn.setFixedWidth(80)
+    close_btn.setStyleSheet(
+        "QPushButton { background: #333; color: #ccc; border: 1px solid #555; "
+        "border-radius: 4px; padding: 6px 16px; font-size: 12px; }"
+        "QPushButton:hover { background: #444; }"
+    )
+    close_btn.clicked.connect(dlg.accept)
+    layout.addWidget(close_btn, alignment=Qt2.AlignRight)
+
+    dlg.exec()
+
+
+def _make_image_card(img_path: str, label: str, accent: str, tag: str,
+                     on_preview, on_delete):
+    """创建图片卡片: 预览图 + 标签 + 预览/删除按钮。"""
+    from PySide6.QtGui import QPixmap
+    from PySide6.QtCore import Qt as Qt2
+
+    card = QFrame()
+    card.setStyleSheet("background: transparent;")
+    cl = QVBoxLayout(card)
+    cl.setContentsMargins(0, 0, 0, 0)
+    cl.setSpacing(4)
+
+    # 预览图
+    thumb = QLabel()
+    thumb.setFixedSize(120, 90)
+    thumb.setAlignment(Qt2.AlignCenter)
+    thumb.setStyleSheet(
+        f"background: #1a1d2e; border: 1px solid {accent}; border-radius: 4px;"
+    )
+    if img_path and os.path.exists(img_path):
+        pix = QPixmap(img_path)
+        if not pix.isNull():
+            thumb.setPixmap(pix.scaled(118, 88, Qt2.KeepAspectRatio, Qt2.SmoothTransformation))
+    else:
+        thumb.setText("无预览")
+        thumb.setStyleSheet("color: #444; font-size: 10px; background: #1a1d2e; "
+                           f"border: 1px solid {accent}; border-radius: 4px;")
+    cl.addWidget(thumb)
+
+    # 标签
+    tag_lbl = QLabel(tag)
+    tag_lbl.setAlignment(Qt2.AlignCenter)
+    tag_lbl.setStyleSheet(f"color: {accent}; font-size: 9px; font-weight: bold;")
+    cl.addWidget(tag_lbl)
+
+    # 文件名
+    name_lbl = QLabel(label)
+    name_lbl.setWordWrap(True)
+    name_lbl.setMaximumHeight(30)
+    name_lbl.setStyleSheet("color: #999; font-size: 10px;")
+    cl.addWidget(name_lbl)
+
+    # 按钮行
+    bl = QHBoxLayout()
+    bl.setSpacing(4)
+
+    pv = QPushButton("预览")
+    pv.setFixedSize(50, 22)
+    pv.setStyleSheet(
+        f"QPushButton {{ background: #2a3a5c; color: {accent}; border: none; "
+        "border-radius: 3px; font-size: 10px; }}"
+        "QPushButton:hover { background: #3a4a6c; }"
+    )
+    pv.clicked.connect(on_preview)
+    bl.addWidget(pv)
+
+    dl = QPushButton("删除")
+    dl.setFixedSize(50, 22)
+    dl.setStyleSheet(
+        "QPushButton { background: #4a2020; color: #e17055; border: none; "
+        "border-radius: 3px; font-size: 10px; }"
+        "QPushButton:hover { background: #5a3030; }"
+    )
+    dl.clicked.connect(on_delete)
+    bl.addWidget(dl)
+
+    cl.addLayout(bl)
+    return card
+
+
+def _do_delete_file(path: str, row):
+    """删除磁盘文件并隐藏行。"""
+    if path and os.path.exists(path):
+        try:
+            os.remove(path)
+        except OSError:
+            pass
+    row.setVisible(False)
+
+
+def _do_delete_existing(image_id: int, album_id: str, row, parent):
+    """从库中删除已有图片（image_file + SSD 缩略图 + 更新计数）。"""
+    from PySide6.QtWidgets import QMessageBox
+
+    reply = QMessageBox.question(
+        parent, "确认删除",
+        f"将从库中删除该图片记录。\n原图文件和缩略图将被移除。\n确认？",
+        QMessageBox.Yes | QMessageBox.No
+    )
+    if reply != QMessageBox.Yes:
+        return
+
+    from components.database.image import delete_image
+    if delete_image(image_id):
+        row.setVisible(False)
+
+
+def _do_reingest_dup(d: dict, row, parent):
+    """补录：强行写入 image_file，允许同 hash 存在于两个图集。"""
+    from PySide6.QtWidgets import QMessageBox
+    from components.database.image import add_images_batch, update_one, get_album_images
+
+    new_aid = d.get("new_album_id", "")
+    source_name = d.get("source_name", "")
+    source_path = d.get("source_path", "")
+
+    if not new_aid:
+        QMessageBox.warning(parent, "补录失败", "缺少新图集信息")
+        return
+
+    reply = QMessageBox.question(
+        parent, "确认补录",
+        f"将 {source_name} 强制写入新图集。\n"
+        "同 hash 图片可能已存在于其他图集。\n\n确认？",
+        QMessageBox.Yes | QMessageBox.No
+    )
+    if reply != QMessageBox.Yes:
+        return
+
+    img_meta = {
+        "filename": source_name,
+        "file_hash": d.get("source_hash", d.get("file_hash", "")),
+        "file_size": os.path.getsize(source_path) if source_path and os.path.exists(source_path) else 0,
+        "width": d.get("width", 0),
+        "height": d.get("height", 0),
+        "orientation": d.get("orientation", 0),
+        "format": d.get("format", os.path.splitext(source_name)[1].lstrip(".").lower()),
+    }
+    add_images_batch(new_aid, [img_meta])
+    update_one(new_aid, image_count=len(get_album_images(new_aid)))
+
+    row.setVisible(False)
+    QMessageBox.information(parent, "补录完成", f"{source_name} 已写入图集")

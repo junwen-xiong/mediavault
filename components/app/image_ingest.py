@@ -1,16 +1,16 @@
-"""图集入库引擎 — 逐个文件夹处理
+"""
+图集入库引擎 — 新流程（ImageFile 明细版）
 
 流程:
   ① 文件夹名校验
-  ② 扫描统计
-  ③ 展平子目录（图片全提最外层，删空目录）
-  ④ 展平后重新统计
-  ⑤ 库内查重（展平后的指纹）
-  ⑥ 可选：判定 短/长 标签 (image_scale_tag)
-  ⑦ 移动 → LIBRARY/bucket/ (assign_bucket)
-  ⑧ 生成缩略图
-  ⑨ 写入 albums 表 + 多对多标签
-  ⑩ 备份 image.json
+  ② 扫描 → 逐张 hash + 宽高 + EXIF方向
+  ③ 展平子目录
+  ④ 全局查重 (image_file.file_hash)
+  ⑤ 先落库: INSERT album + INSERT image_file × N（事务）
+  ⑥ 移动文件夹到 HDD 桶目录
+  ⑦ 生成封面 + 逐张 WebP 缩略图 → SSD
+  ⑧ 写入标签
+  ⑨ 备份 image.json
 """
 
 import os, shutil, logging
@@ -18,14 +18,18 @@ from datetime import datetime
 
 _log = logging.getLogger("album_ingest")
 
-from components.image.scanner import _scan_single_album
-from components.tagger import image_scale_tag, set_tags_for_album
+from components.image.scanner import scan_album_images, image_thumb_path, generate_webp_thumb
+from components.tagger import set_tags_for_album
 from components.library import current_path, current_id
 from components.storage import assign_bucket
 from components.backup import dump_image
-from components.database.image import add_one
-from components.models import Album
+from components.database.image import (
+    add_one as album_add,
+    add_images_batch, find_duplicate_hashes, find_dup_details,
+    update_thumb, get_album_images,
+)
 from components.database.session import get_session
+from components.models import Album
 from sqlmodel import select
 
 
@@ -54,8 +58,8 @@ def ingest_albums(albums: list[dict], on_album=None) -> dict:
                          "match": None, "error": "文件夹名含非法字符"})
             continue
 
-        # ── ② 扫描统计 ──
-        info = _scan_single_album(folder_path, name)
+        # ── ② 扫描（含逐张 hash/宽高/方向）──
+        info = scan_album_images(folder_path, name)
         if not info:
             error += 1
             if on_album:
@@ -63,14 +67,19 @@ def ingest_albums(albums: list[dict], on_album=None) -> dict:
                          "match": None, "error": "无法扫描文件夹"})
             continue
 
-        # ── ③ 展平：图片全部提到最外层 ──
+        image_count = info["image_count"]
+        total_size = info["total_size"]
+        fingerprint = info["fingerprint"]
+        images = info["images"]
+
+        # ── ③ 展平（移动子目录图片到最外层）──
         try:
             _flatten_folder(folder_path)
         except Exception as e:
             _log.warning("展平失败 %s: %s", name, e)
 
-        # ── ④ 展平后重新统计 ──
-        info2 = _scan_single_album(folder_path, name)
+        # ── ④ 展平后重新扫描 ──
+        info2 = scan_album_images(folder_path, name)
         if not info2:
             error += 1
             if on_album:
@@ -81,24 +90,54 @@ def ingest_albums(albums: list[dict], on_album=None) -> dict:
         image_count = info2["image_count"]
         total_size = info2["total_size"]
         fingerprint = info2["fingerprint"]
+        images = info2["images"]
+        images.sort(key=lambda x: x["filename"])
 
-        # ── ⑤ 库内查重（展平后的指纹）──
-        with get_session("image") as session:
-            dup_row = session.exec(
-                select(Album.name).where(Album.fingerprint == fingerprint)
-            ).first()
-        if dup_row:
+        # ── ⑤ 全局查重（按 file_hash）──
+        dup_details = []
+        hashes = [img["file_hash"] for img in images if img["file_hash"]]
+        if hashes:
+            existing_hashes = find_duplicate_hashes(hashes)
+            if existing_hashes:
+                # 分离重复图，获取详情供 Qt 弹窗
+                dup_imgs = [img for img in images if img["file_hash"] in existing_hashes]
+                images = [img for img in images if img["file_hash"] not in existing_hashes]
+                # 查重复图归属
+                dup_hashes_only = [img["file_hash"] for img in dup_imgs if img["file_hash"]]
+                dup_details = find_dup_details(dup_hashes_only)
+                for d in dup_details:
+                    for di in dup_imgs:
+                        if di["file_hash"] == d["file_hash"]:
+                            d["source_path"] = di["path"]
+                            d["source_name"] = di["filename"]
+                            d["source_hash"] = di["file_hash"]
+                            break
+
+        if not images:
             dup += 1
             if on_album:
                 on_album(done, total, {"status": "dup", "name": name,
-                         "match": dup_row, "error": "与库中已有图集重复"})
+                         "match": f"全部{len(dup_details)}张重复",
+                         "error": "所有图片均与库中已有图片重复",
+                         "dup_details": dup_details})
             continue
 
-        # ── ⑥ 可选：补充 短/长 标签 ──
-        # tags 保留用户传入的原始列表，不做强制 padding
-        # 如果用户已传入 tags 且想自动补 短/长，可在此调用 image_scale_tag
+        # ── ⑥ 先落库: INSERT album + image_file 批量 ──
+        aid = album_add(
+            path=folder_path, name=name, fingerprint=fingerprint,
+            image_count=image_count, file_size=total_size,
+            cover="",
+        )
+        if aid is None:
+            error += 1
+            if on_album:
+                on_album(done, total, {"status": "error", "name": name,
+                         "match": None, "error": "图集写入失败"})
+            continue
 
-        # ── ⑦ 移动到编号桶目录 ──
+        add_images_batch(aid, images)
+
+        # ── ⑦ 移动文件夹到 HDD 桶目录 ──
         image_base = os.path.join(library_root, "image") if library_root else ""
         bucket_dir = assign_bucket(image_base) if image_base else library_root
         new_path = os.path.join(bucket_dir, name)
@@ -120,41 +159,52 @@ def ingest_albums(albums: list[dict], on_album=None) -> dict:
                          "match": None, "error": f"移动失败: {e}"})
             continue
 
-        # ── ⑧ 生成缩略图 ──
-        from components.image.scanner import album_thumb_path, generate_album_thumb, generate_album_thumbs
-        first = _find_first_image(new_path)
-        thumb_dst = album_thumb_path(new_path, fingerprint)
-        cover_val = ""
-        if first and generate_album_thumb(first, thumb_dst):
-            cover_val = thumb_dst
-        # 批量生成所有图片缩略图
-        thumb_ok, _ = generate_album_thumbs(new_path, width=480)
-        _log.info("缩略图 %s: %d/%d", name, thumb_ok, image_count)
+        # 更新 path
+        from components.database.image import update_one
+        update_one(aid, path=new_path)
 
-        # ── ⑨ 写入数据库 ──
-        aid = add_one(
-            path=new_path, name=name, fingerprint=fingerprint,
-            image_count=image_count, file_size=total_size,
-            cover=cover_val,
-        )
-        if aid is None:
-            error += 1
-            if on_album:
-                on_album(done, total, {"status": "error", "name": name,
-                         "match": None, "error": "数据库写入失败"})
-            continue
+        # ── ⑧ 封面缩略图（仅生成第一张，其余标记待生成）──
+        album_images = get_album_images(aid)
+        cover_id = None
 
-        # 多对多标签
+        for img in album_images:
+            if not img["file_hash"]:
+                continue
+            thumb_path = image_thumb_path(aid, img["sort_order"])
+            if os.path.exists(thumb_path):
+                update_thumb(img["id"], thumb_path, 1)
+                if cover_id is None:
+                    cover_id = img["id"]
+            elif cover_id is None:
+                src = os.path.join(new_path, img["filename"])
+                if os.path.exists(src) and generate_webp_thumb(src, thumb_path):
+                    update_thumb(img["id"], thumb_path, 1)
+                    cover_id = img["id"]
+            # 其余: thumb_status=0 由修复流程异步补
+
+        if cover_id:
+            update_one(aid, cover_image_id=cover_id)
+
+        # ── ⑨ 标签 ──
         if tags:
             set_tags_for_album(fingerprint, tags)
 
+        # 补上新的图集信息到 dup_details
+        for d in dup_details:
+            d["new_album_id"] = aid
+            d["new_album_path"] = new_path
+
         ok += 1
         if on_album:
-            on_album(done, total, {"status": "ok", "name": name,
-                     "match": None, "error": None,
-                     "tags": "/".join(tags) if tags else ""})
+            msg = {"status": "ok", "name": name,
+                   "match": None, "error": None,
+                   "tags": "/".join(tags) if tags else ""}
+            if dup_details:
+                msg["dup_details"] = dup_details
+                msg["match"] = f"跳过{len(dup_details)}张重复"
+            on_album(done, total, msg)
 
-    # ── ⑩ 入库完成，备份到 image.json ──
+    # ── ⑨ 备份 ──
     try:
         dump_image(lid)
     except Exception as e:
@@ -166,20 +216,7 @@ def ingest_albums(albums: list[dict], on_album=None) -> dict:
     return result
 
 
-def _find_first_image(folder: str) -> str:
-    from components.config import IMAGE_EXT
-    for rp, _, fns in os.walk(folder):
-        for fn in sorted(fns):
-            if os.path.splitext(fn)[1].lower() in IMAGE_EXT:
-                return os.path.join(rp, fn)
-    return ""
-
-
 def _flatten_folder(root: str):
-    """将文件夹内所有子目录的图片提到最外层，删除空子目录。
-
-    重名处理：先保留的保留原名，后到的加父目录前缀。
-    """
     from components.config import IMAGE_EXT
     to_move = []
     for rp, _, fns in os.walk(root):
@@ -196,13 +233,13 @@ def _flatten_folder(root: str):
             shutil.move(src, dst)
         else:
             parent = os.path.basename(os.path.dirname(src))
-            name, ext = os.path.splitext(os.path.basename(src))
-            alt = os.path.join(root, f"{parent}_{name}{ext}")
+            n, ext = os.path.splitext(os.path.basename(src))
+            alt = os.path.join(root, f"{parent}_{n}{ext}")
             if os.path.exists(alt):
-                n = 1
-                while os.path.exists(os.path.join(root, f"{parent}_{name}_{n}{ext}")):
-                    n += 1
-                alt = os.path.join(root, f"{parent}_{name}_{n}{ext}")
+                c = 1
+                while os.path.exists(os.path.join(root, f"{parent}_{n}_{c}{ext}")):
+                    c += 1
+                alt = os.path.join(root, f"{parent}_{n}_{c}{ext}")
             shutil.move(src, alt)
 
     for rp, dirs, _ in os.walk(root, topdown=False):
@@ -213,5 +250,3 @@ def _flatten_folder(root: str):
                 os.rmdir(rp)
         except OSError:
             pass
-
-

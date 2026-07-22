@@ -158,26 +158,61 @@ def find_albums(page: int = 1, limit: int = 100, search: str = "",
 # ══════════════════════════════════════════════════════════════════
 
 def delete_one(aid: str):
-    """删除一个图集。"""
+    """删除一个图集（含 image_file + SSD 缩略图目录）。"""
+    import shutil
+    from components.image.scanner import album_thumb_dir
+
     with get_session("image") as session:
         album = session.get(Album, aid)
         if album:
+            # 1. 删 image_file 记录
+            imgs = session.exec(
+                select(ImageFile).where(ImageFile.album_id == aid)
+            ).all()
+            for img in imgs:
+                session.delete(img)
+            # 2. 删 SSD 缩略图整目录
+            thumb_dir = album_thumb_dir(aid)
+            if thumb_dir and os.path.isdir(thumb_dir):
+                try:
+                    shutil.rmtree(thumb_dir)
+                except OSError:
+                    pass
+            # 3. 删旧封面文件
             if album.cover and os.path.isfile(album.cover):
                 try:
                     os.remove(album.cover)
                 except OSError:
                     pass
+            # 4. 删图集
             session.delete(album)
             session.commit()
 
 
 def delete_albums_batch(aids: list[str]) -> int:
-    """批量删除图集。"""
+    """批量删除图集（含 image_file + SSD 缩略图目录）。"""
+    import shutil
+    from components.image.scanner import album_thumb_dir
+
     if not aids:
         return 0
     with get_session("image") as session:
-        stmt = select(Album).where(Album.id.in_(aids))
-        albums = session.exec(stmt).all()
+        # 删 image_file 记录
+        imgs = session.exec(
+            select(ImageFile).where(ImageFile.album_id.in_(aids))
+        ).all()
+        for img in imgs:
+            session.delete(img)
+        # 删 SSD 缩略图目录
+        for aid in aids:
+            thumb_dir = album_thumb_dir(aid)
+            if thumb_dir and os.path.isdir(thumb_dir):
+                try:
+                    shutil.rmtree(thumb_dir)
+                except OSError:
+                    pass
+        # 删图集
+        albums = session.exec(select(Album).where(Album.id.in_(aids))).all()
         for a in albums:
             if a.cover and os.path.isfile(a.cover):
                 try:
@@ -194,7 +229,7 @@ def delete_albums_batch(aids: list[str]) -> int:
 # ══════════════════════════════════════════════════════════════════
 
 _ALLOWED_FIELDS = {
-    "name", "path", "image_count", "file_size", "cover",
+    "name", "path", "image_count", "file_size", "cover", "cover_image_id",
     "notes", "favorite", "added_at",
 }
 
@@ -435,6 +470,177 @@ def repair_all_records(on_progress=None) -> dict:
                         f"[{i+1}/{total}] 修复{fixed} 跳过{skipped} 失败{errors}")
 
     return {"total": total, "fixed": fixed, "skipped": skipped, "errors": errors}
+
+
+# ══════════════════════════════════════════════════════════════════
+# ImageFile CRUD — 单张图片明细
+# ══════════════════════════════════════════════════════════════════
+
+from components.models import ImageFile
+
+
+def add_images_batch(album_id: str, images: list[dict]) -> int:
+    """批量插入图片记录。每项: {filename, file_hash, file_size, width, height, orientation, format, sort_order}"""
+    if not images:
+        return 0
+    with get_session("image") as session:
+        for i, img in enumerate(images):
+            f = ImageFile(
+                album_id=album_id,
+                filename=img.get("filename", ""),
+                file_hash=img.get("file_hash", ""),
+                file_size=img.get("file_size", 0),
+                width=img.get("width", 0),
+                height=img.get("height", 0),
+                orientation=img.get("orientation", 0),
+                format=img.get("format", ""),
+                thumb_status=0,
+                image_status=0,
+                sort_order=img.get("sort_order", i),
+            )
+            session.add(f)
+        session.commit()
+    return len(images)
+
+
+def get_album_images(album_id: str) -> list[dict]:
+    """获取图集内全部图片，按 sort_order 排序。"""
+    with get_session("image") as session:
+        stmt = select(ImageFile).where(
+            ImageFile.album_id == album_id
+        ).order_by(ImageFile.sort_order)
+        rows = session.exec(stmt).all()
+        return [{
+            "id": r.id, "album_id": r.album_id, "filename": r.filename,
+            "file_hash": r.file_hash, "file_size": r.file_size,
+            "width": r.width, "height": r.height,
+            "orientation": r.orientation, "format": r.format,
+            "thumb_path": r.thumb_path, "thumb_status": r.thumb_status,
+            "image_status": r.image_status, "sort_order": r.sort_order,
+        } for r in rows]
+
+
+def find_duplicate_hashes(hashes: list[str]) -> set[str]:
+    """全局查重 — 返回已存在的 file_hash 集合。"""
+    if not hashes:
+        return set()
+    with get_session("image") as session:
+        rows = session.exec(
+            select(ImageFile.file_hash).where(ImageFile.file_hash.in_(hashes))
+        ).all()
+    return set(rows)
+
+
+def find_dup_details(hashes: list[str]) -> list[dict]:
+    """查重详情 — 返回每张重复图的归属图集信息。
+
+    Returns: [{"file_hash": str, "filename": str, "thumb_path": str,
+                "album_id": str, "album_name": str, "album_path": str}, ...]
+    """
+    if not hashes:
+        return []
+    with get_session("image") as session:
+        stmt = (
+            select(ImageFile, Album)
+            .join(Album, ImageFile.album_id == Album.id)
+            .where(ImageFile.file_hash.in_(hashes))
+        )
+        rows = session.exec(stmt).all()
+        return [{
+            "image_id": img.id, "file_hash": img.file_hash,
+            "filename": img.filename, "thumb_path": img.thumb_path,
+            "album_id": album.id, "album_name": album.name,
+            "album_path": album.path,
+        } for img, album in rows]
+
+
+def update_thumb(file_id: int, thumb_path: str, status: int = 1):
+    """更新缩略图路径和状态。"""
+    with get_session("image") as session:
+        f = session.get(ImageFile, file_id)
+        if f:
+            f.thumb_path = thumb_path
+            f.thumb_status = status
+            session.add(f)
+            session.commit()
+
+
+def update_image_status(file_id: int, status: int):
+    """更新图片状态 (0正常/1缺失/2损坏)。"""
+    with get_session("image") as session:
+        f = session.get(ImageFile, file_id)
+        if f:
+            f.image_status = status
+            session.add(f)
+            session.commit()
+
+
+def delete_image(file_id: int) -> bool:
+    """删除单张图片：清缩略图 + 删记录 + 更新图集计数和封面。
+
+    如果删的是封面图，自动用下一张替换 cover_image_id。
+    """
+    with get_session("image") as session:
+        img = session.get(ImageFile, file_id)
+        if not img:
+            return False
+        album_id = img.album_id
+
+        # 1. 清 SSD 缩略图
+        if img.thumb_path and os.path.isfile(img.thumb_path):
+            try:
+                os.remove(img.thumb_path)
+            except OSError:
+                pass
+
+        # 2. 删记录
+        session.delete(img)
+        session.flush()
+
+        # 3. 更新图集计数
+        album = session.get(Album, album_id)
+        if album:
+            remaining = session.exec(
+                select(func.count()).select_from(ImageFile).where(
+                    ImageFile.album_id == album_id)
+            ).one()
+            album.image_count = remaining
+
+            # 4. 如果删的是封面，换第一张
+            if album.cover_image_id == file_id:
+                next_img = session.exec(
+                    select(ImageFile).where(
+                        ImageFile.album_id == album_id,
+                        ImageFile.thumb_status == 1,
+                    ).order_by(ImageFile.sort_order).limit(1)
+                ).first()
+                album.cover_image_id = next_img.id if next_img else None
+
+            session.add(album)
+        session.commit()
+    return True
+
+
+def delete_album_images(album_id: str) -> int:
+    """删除图集下所有图片记录。返回删除数。"""
+    with get_session("image") as session:
+        stmt = select(ImageFile).where(ImageFile.album_id == album_id)
+        rows = session.exec(stmt).all()
+        for r in rows:
+            if r.thumb_path and os.path.isfile(r.thumb_path):
+                try:
+                    os.remove(r.thumb_path)
+                except OSError:
+                    pass
+            session.delete(r)
+        # 重置图集计数和封面
+        album = session.get(Album, album_id)
+        if album:
+            album.image_count = 0
+            album.cover_image_id = None
+            session.add(album)
+        session.commit()
+    return len(rows)
 
 
 def check_all_records(on_progress=None) -> dict:

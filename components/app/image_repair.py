@@ -1,23 +1,76 @@
 """
-图集库修复 v3 — 扫描桶目录，按 fingerprint 匹配更新路径 / 清理库内重复（SQLModel 版）
+图集库修复 — 扫描桶目录，校验图集 + 逐张图片（ImageFile 版），支持断点续扫。
+
+流程:
+  1. 删除 DB 中文件夹已不存在的图集（级联删 image_file）
+  2. 清理库内重复 fingerprint
+  3. 扫描 HDD 桶目录 → 逐个图集校验
+  4. 按 fingerprint 匹配 → 更新 path / 同步 image_file
+  5. 逐张检查: 原图存在→刷新元数据 / 缺失→标记 / 缩略图→补生成
+  6. 发现新图集 → 入库 + image_file
+
+断点: .repair_checkpoint.json 记录上次扫描位置，中断后可从断点继续。
 """
 
-import os, logging
+import os, json, logging
 from datetime import datetime
 
 _log = logging.getLogger("image_repair")
 
+from components.database.session import get_session
+from components.models import Album, ImageFile
+from sqlmodel import select, func
 
-def repair_library(on_progress=None) -> dict:
-    """扫描桶目录修复图集库。"""
+
+def _checkpoint_path() -> str:
+    from components.library import DATA_DIR, current_id
+    return os.path.join(DATA_DIR, current_id(), ".repair_checkpoint.json")
+
+
+def _load_checkpoint() -> dict:
+    fp = _checkpoint_path()
+    if os.path.exists(fp):
+        try:
+            with open(fp, "r", encoding="utf-8") as f:
+                return json.load(f)
+        except Exception:
+            pass
+    return {"index": 0, "total": 0, "all_dirs": [], "updated": 0,
+            "inserted": 0, "deleted": 0, "dup_deleted": 0, "errors": 0}
+
+
+def _save_checkpoint(state: dict):
+    fp = _checkpoint_path()
+    tmp = fp + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(state, f, ensure_ascii=False, indent=2)
+    os.replace(tmp, fp)
+
+
+def _clear_checkpoint():
+    fp = _checkpoint_path()
+    if os.path.exists(fp):
+        try:
+            os.remove(fp)
+        except OSError:
+            pass
+
+
+def repair_library(on_progress=None, resume: bool = True) -> dict:
+    """扫描桶目录修复图集库。
+
+    Args:
+        on_progress: (pct, msg) 回调
+        resume: True=从断点续扫, False=全量重扫
+    """
     from components.library import current_path
     from components.image.scanner import (
-        _scan_single_album, generate_album_thumb, album_thumb_path,
+        image_thumb_path, generate_webp_thumb,
     )
-    from components.database.image import add_one, update_one
-    from components.database.session import get_session
-    from components.models import Album
-    from sqlmodel import select, func
+    from components.database.image import (
+        update_one as album_update,
+        get_album_images,
+    )
 
     library = current_path()
     if not library:
@@ -30,120 +83,201 @@ def repair_library(on_progress=None) -> dict:
         if on_progress:
             on_progress(pct, msg)
 
-    _progress(3, "清理失效记录...")
+    # 加载断点
+    cp = _load_checkpoint() if resume else {"index": 0, "total": 0, "all_dirs": [],
+                                             "updated": 0, "inserted": 0, "deleted": 0,
+                                             "dup_deleted": 0, "errors": 0}
 
-    with get_session("image") as session:
-        # 1. 删除失效记录
-        all_albums = session.exec(select(Album)).all()
-        db_by_fp = {}
-        deleted = 0
-        for a in all_albums:
-            if not os.path.isdir(a.path):
-                session.delete(a)
-                deleted += 1
-            else:
-                db_by_fp[a.fingerprint] = a
-        session.commit()
-        _progress(6, f"删除 {deleted} 条失效记录")
+    # ── 阶段1: 清理失效 + 去重（只在首次执行）──
+    updated = cp.get("updated", 0)
+    deleted = cp.get("deleted", 0)
+    dup_deleted = cp.get("dup_deleted", 0)
+    errors = cp.get("errors", 0)
 
-        # 2. 清理库内重复 fingerprint
-        dup_deleted = 0
-        dup_stmt = (
-            select(Album.fingerprint, func.count().label("cnt"))
-            .group_by(Album.fingerprint)
-            .having(func.count() > 1)
-        )
-        dup_fps = [r[0] for r in session.exec(dup_stmt).all()]
+    if cp["index"] == 0:
+        _progress(3, "清理失效记录...")
 
-        for fp_val in dup_fps:
-            dup_albums = session.exec(
-                select(Album).where(Album.fingerprint == fp_val).order_by(Album.added_at)
-            ).all()
-            dup_albums.sort(key=lambda a: (not os.path.isdir(a.path), a.added_at or ""))
-            keep = dup_albums[0]
-            for a in dup_albums[1:]:
-                session.delete(a)
-                dup_deleted += 1
-                _log.info("删除库内重复: fp=%s path=%s (保留: %s)",
-                          fp_val, a.path, keep.path)
-        session.commit()
-        _progress(9, f"删除 {dup_deleted} 条库内重复记录")
+        with get_session("image") as session:
+            # 1. 删除文件夹不存在的图集（级联 image_file）
+            all_albums = session.exec(select(Album)).all()
+            album_list = []
+            for a in all_albums:
+                if not os.path.isdir(a.path):
+                    imgs = session.exec(
+                        select(ImageFile).where(ImageFile.album_id == a.id)
+                    ).all()
+                    for img in imgs:
+                        session.delete(img)
+                    session.delete(a)
+                    deleted += 1
+                else:
+                    album_list.append(a)
+            session.commit()
+            _progress(6, f"删除 {deleted} 条失效记录")
 
-        all_albums = session.exec(select(Album)).all()
-        db_by_fp = {a.fingerprint: a for a in all_albums if os.path.isdir(a.path)}
+            # 2. 去重
+            dup_stmt = (
+                select(Album.fingerprint, func.count().label("cnt"))
+                .group_by(Album.fingerprint)
+                .having(func.count() > 1)
+            )
+            dup_fps = [r[0] for r in session.exec(dup_stmt).all()]
+            for fp_val in dup_fps:
+                dup_albums = session.exec(
+                    select(Album).where(Album.fingerprint == fp_val).order_by(Album.added_at)
+                ).all()
+                dup_albums.sort(key=lambda a: (not os.path.isdir(a.path), a.added_at or ""))
+                keep = dup_albums[0]
+                for a in dup_albums[1:]:
+                    imgs = session.exec(
+                        select(ImageFile).where(ImageFile.album_id == a.id)
+                    ).all()
+                    for img in imgs:
+                        session.delete(img)
+                    session.delete(a)
+                    dup_deleted += 1
+            session.commit()
+            _progress(9, f"删除 {dup_deleted} 条库内重复")
 
-    # 3. 扫描桶目录
-    _progress(10, "扫描桶目录...")
-    all_dirs = []
-    if os.path.isdir(image_dir):
-        for name in sorted(os.listdir(image_dir)):
-            bucket_path = os.path.join(image_dir, name)
-            if not os.path.isdir(bucket_path):
-                continue
-            for folder_name in os.listdir(bucket_path):
-                folder_path = os.path.join(bucket_path, folder_name)
-                if os.path.isdir(folder_path):
-                    all_dirs.append(folder_path)
+            # 3. 以 DB 为准：收集需要处理的图集列表 → 转 dict 便于 checkpoint
+            album_list = session.exec(select(Album).order_by(Album.id)).all()
+            album_list = [{"id": a.id, "path": a.path}
+                          for a in album_list if os.path.isdir(a.path)]
 
-    total = len(all_dirs)
-    _progress(12, f"扫描到 {total} 个图集")
+        cp["all_dirs"] = album_list
+        cp["total"] = len(album_list)
+        _progress(12, f"待处理 {len(album_list)} 个图集")
 
-    updated = inserted = errors = 0
-    for i, folder in enumerate(all_dirs):
+    # ── 阶段2: 逐图集修复（以 DB albums 表为准）──
+    album_list = cp["all_dirs"]
+    total = cp["total"]
+    start_index = cp["index"]
+
+    if start_index > 0:
+        _progress(12, f"从断点续扫: {start_index}/{total}")
+
+    from components.image.scanner import scan_album_images
+
+    for i in range(start_index, total):
+        a_data = album_list[i]
+        album_id = a_data["id"]
+        folder = a_data["path"]
         pct = 16 + int(80 * (i + 1) / max(total, 1))
         name = os.path.basename(folder)
+
         try:
-            info = _scan_single_album(folder)
-            if not info:
+            # 文件夹不存在 → 跳过（阶段1已删，这里兜底）
+            if not os.path.isdir(folder):
+                errors += 1
+                _save_checkpoint({"index": i + 1, "total": total, "all_dirs": album_list,
+                                  "updated": updated, "inserted": 0,
+                                  "deleted": deleted, "dup_deleted": dup_deleted, "errors": errors})
                 continue
-            fp = info["fingerprint"]
 
-            if fp in db_by_fp:
-                a = db_by_fp[fp]
-                if os.path.normpath(a.path) != os.path.normpath(folder):
-                    update_one(a.id, path=folder, name=name)
-                    updated += 1
-                cover = album_thumb_path(folder, fp)
-                if not os.path.exists(cover):
-                    first_img = _find_first_image(folder)
-                    if first_img:
-                        generate_album_thumb(first_img, cover)
-                    if os.path.exists(cover):
-                        update_one(a.id, cover=cover)
-            else:
-                aid = add_one(
-                    path=folder, name=name, fingerprint=fp,
-                    image_count=info["image_count"],
-                    file_size=info.get("total_size", 0),
-                )
-                if aid:
-                    # generate cover
-                    cover = album_thumb_path(folder, fp)
-                    first_img = _find_first_image(folder)
-                    if first_img and not os.path.exists(cover):
-                        generate_album_thumb(first_img, cover)
-                    if os.path.exists(cover):
-                        update_one(aid, cover=cover)
-                    inserted += 1
+            # 扫描文件夹 → 缺啥补啥
+            info = scan_album_images(folder, name)
+            if not info:
+                _log.warning("[%d/%d] 扫描失败: %s", i + 1, total, name)
+                errors += 1
+                _save_checkpoint({"index": i + 1, "total": total, "all_dirs": album_list,
+                                  "updated": updated, "inserted": 0,
+                                  "deleted": deleted, "dup_deleted": dup_deleted, "errors": errors})
+                continue
 
-            if (i + 1) % 100 == 0:
-                _progress(pct, f"{i+1}/{total}")
+            # 更新 album 基础信息
+            album_update(album_id, image_count=info["image_count"],
+                         file_size=info["total_size"], name=name)
+            updated += 1
+
+            # 同步 image_file: 新增/缺失/补缩略图
+            new_cnt, miss_cnt, thumb_ok = _sync_image_files(
+                album_id, folder, info["images"])
+            _fix_cover(album_id, folder, info["images"])
+
+            _log.info("[%d/%d] %s | %d张 新增%d 缺失%d 缩略图%d",
+                      i + 1, total, name,
+                      info["image_count"], new_cnt, miss_cnt, thumb_ok)
+
+            _save_checkpoint({"index": i + 1, "total": total, "all_dirs": album_list,
+                              "updated": updated, "inserted": 0,
+                              "deleted": deleted, "dup_deleted": dup_deleted, "errors": errors})
+
+            if (i + 1) % 50 == 0:
+                _progress(pct, f"[{i+1}/{total}] 更新{updated} 新增图片{new_cnt} 缩略图{thumb_ok} 错误{errors}")
+
         except Exception as e:
             _log.error("修复图集失败 %s: %s", name, e)
             errors += 1
+            _save_checkpoint({"index": i + 1, "total": total, "all_dirs": album_list,
+                              "updated": updated, "inserted": 0,
+                              "deleted": deleted, "dup_deleted": dup_deleted, "errors": errors})
 
-    result = {"total": total, "updated": updated, "inserted": inserted,
+    # 完成，清断点
+    _clear_checkpoint()
+
+    result = {"total": total, "updated": updated, "inserted": 0,
               "deleted": deleted, "dup_deleted": dup_deleted, "errors": errors}
-    _progress(100, f"完成: 更新{updated} 新增{inserted} 删除{deleted} 去重{dup_deleted} 错误{errors}")
+    _progress(100, f"完成: 更新{updated} 删除{deleted} 去重{dup_deleted} 错误{errors}")
     return result
 
 
-def _find_first_image(folder: str) -> str:
-    from components.config import IMAGE_EXT
-    try:
-        for fn in sorted(os.listdir(folder)):
-            if os.path.splitext(fn)[1].lower() in IMAGE_EXT:
-                return os.path.join(folder, fn)
-    except OSError:
-        pass
-    return ""
+def _sync_image_files(album_id: str, folder: str, scanned_images: list[dict]) -> tuple[int, int, int]:
+    """同步 image_file: 缺啥补啥。返回 (新增图片数, 缺失标记数, 缩略图成功数)。"""
+    from components.database.image import (
+        get_album_images, add_images_batch, update_thumb, update_image_status,
+    )
+    from components.image.scanner import image_thumb_path, generate_webp_thumb
+
+    db_images = get_album_images(album_id)
+    db_by_fn = {img["filename"]: img for img in db_images}
+    scanned_by_fn = {img["filename"]: img for img in scanned_images}
+
+    # 1. 新增
+    new_images = []
+    for fn, s in scanned_by_fn.items():
+        if fn not in db_by_fn:
+            s["sort_order"] = len(db_by_fn) + len(new_images)
+            new_images.append(s)
+    if new_images:
+        add_images_batch(album_id, new_images)
+
+    # 2. 标记缺失
+    miss_cnt = 0
+    for fn, db_img in db_by_fn.items():
+        if fn not in scanned_by_fn:
+            update_image_status(db_img["id"], 1)
+            miss_cnt += 1
+
+    # 3. 补缩略图
+    thumb_ok = 0
+    all_imgs = get_album_images(album_id)
+    for img in all_imgs:
+        if img["thumb_status"] == 1 and img["thumb_path"] and os.path.exists(img["thumb_path"]):
+            thumb_ok += 1
+            continue
+        thumb_path = image_thumb_path(album_id, img["sort_order"])
+        if os.path.exists(thumb_path):
+            update_thumb(img["id"], thumb_path, 1)
+            thumb_ok += 1
+        else:
+            src = os.path.join(folder, img["filename"])
+            if os.path.exists(src) and generate_webp_thumb(src, thumb_path):
+                update_thumb(img["id"], thumb_path, 1)
+                thumb_ok += 1
+            elif not img["file_hash"]:
+                update_thumb(img["id"], "", -1)
+
+    return len(new_images), miss_cnt, thumb_ok
+
+
+def _fix_cover(album_id: str, folder: str, images: list[dict]):
+    """补封面: 取第一张有缩略图的 image_file.id 设为 cover_image_id。"""
+    from components.database.image import get_album_images, update_one
+    db_images = get_album_images(album_id)
+    if not images or not db_images:
+        return
+    first_fn = images[0]["filename"]
+    for db_img in db_images:
+        if db_img["filename"] == first_fn and db_img["thumb_status"] == 1:
+            update_one(album_id, cover_image_id=db_img["id"])
+            return

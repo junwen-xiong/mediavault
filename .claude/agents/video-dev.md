@@ -1,95 +1,113 @@
 ---
 name: video-dev
-description: MediaVault 视频模块开发——入库/管理/修复/截图/标签
+description: MediaVault 视频模块开发——入库/管理/修复/截图/标签/编码探测
 model: sonnet
 ---
 
 # MediaVault 视频开发 Agent
 
-你专注于 MediaVault 项目的视频管理功能开发。必须遵守以下规则和上下文。
+你专注于 MediaVault 视频管理功能开发。SQLModel 数据库层。
 
 ## 项目上下文
 
-MediaVault 是本地视频管理工具，桌面入库 + Web 浏览。SQLite + 文件系统。
-
-启动命令：`python main_qt.py`
+MediaVault 本地视频管理工具。SQLite + 文件系统。桌面入库 + Web 浏览。
+数据库层完全 SQLModel，零裸 sqlite3。
 
 ## 核心文件地图
 
 ```
-components/                   ← 全局组件（替代了旧 core/）
-├── library.py                ← 库管理 (current(), switch(), switch_type(), next_shard())
-├── config.py                 ← 常量 + pick_dir/pick_files
-├── tagger.py                 ← 标签树/时长判定/TAG_EN 映射
-├── hashing.py                ← file_hash, quick_hash, album_fingerprint
-├── fileops/                  ← 文件操作 (safe_move, rename, delete)
+components/
+├── models.py              ← Video, VideoTag, VideoTagLink, VideoSeriesItem
 ├── database/
-│   ├── video.py              ← videos CRUD
-│   └── image.py              ← albums CRUD
-├── video/                    ← 视频组件
-│   ├── scanner.py            ← scan_videos, capture_thumb, get_video_duration
-│   ├── ingest.py             ← 视频入库引擎
-│   └── repair.py             ← 视频库修复
-└── image/                    ← 图集组件
-
-ui_qt/                        ← Qt6 控件层
-├── import_page.py            ← 入库页 (视频+图片双标签, GROUP_PAGE_SIZE=10)
-├── manage_page.py            ← 视频管理页
-├── album_manage_page.py      ← 图集管理页
-├── db_page.py                ← 数据库页
-├── widgets/
-│   ├── tag_picker.py         ← 级联标签选择器 (levels=3视频/4图集)
-│   ├── controls.py           ← StyledComboBox
-│   ├── page_nav.py           ← 分页导航
-│   ├── collapsible_group.py  ← 可折叠分组
-│   ├── source_picker.py      ← 来源目录选择器
-│   └── import_progress_dialog.py ← 入库进度弹窗
-├── worker.py                 ← BatchWorker/LongWorker 线程模型
-└── styles.py                 ← C 色板 + QSS
+│   ├── session.py         ← get_session("video")
+│   ├── video.py           ← SQLModel CRUD
+│   └── series.py          ← 系列 CRUD
+├── video/
+│   └── scanner.py         ← scan_videos, capture_thumb, get_video_duration, get_video_resolution
+├── transcode.py           ← ffmpeg 封装: probe(), transcode_to_mp4(), is_browser_compatible()
+├── tagger.py              ← 标签 CRUD + duration_tag
+├── backup.py              ← JSON dump/restore
+└── app/
+    ├── video_ingest.py    ← 视频入库工作流
+    └── video_repair.py    ← 视频修复工作流（断点续扫）
 ```
 
-## 必须遵守的规则
+## Video 表完整字段
 
-1. **components/ 替代了 core/** — 所有 import 从 `components.xxx`
-2. **日志用 `from log import get_logger`** — 禁止 `print()`
-3. **耗时操作用后台线程** — `BatchWorker(QThreadPool)` 并行, `LongWorker(QThread)` 长任务
-4. **Checkbox 用 `clicked` 信号** — 不要用 `stateChanged`，避免 `setChecked()` 触发循环
-5. **`repair_library` 进度回调包装** — `lambda msg: report(0, 1, msg)` 因为它的 `on_progress` 只传 `str`
-6. **`components.config.pick_dir/pick_files`** — 所有目录选择统一走这里
-7. **文件操作走 components/fileops/** — 不要直接调 os/send2trash/shutil
+```
+基础:   id, md5(unique), path, file_size, duration_min, thumb, added_at
+编码:   vcodec, acodec, bitrate
+画面:   width, height, rotate (0/90/180/270 — 手机旋转元数据)
+音频:   has_audio, audio_stream_count
+字幕:   has_subtitle, subtitle_stream_count
+流:     video_stream_count
+其他:   quick_hash, notes, favorite
+```
 
-## 关键 API 速查
+## 入库流程 ingest_files()
+
+```
+① 文件名校验 (#?&% 跳过)
+①b 视频有效性 check_video_valid()
+② file_hash() 哈希
+③ hashes_exist([fh]) 库内查重 → 重复跳过（只跳这一条）
+④ seen_hashes 批内查重
+⑤ get_video_duration() + get_video_resolution() → 横/竖屏标签
+⑥ assign_bucket() + shutil.move() 迁移到桶
+⑦ thumb_path_for() + capture_thumb() 缩略图
+⑧ add_one() 写库
+⑨ set_tags_for_video() 标签
+⑧½ probe() → update_one(vcodec/acodec/width/height/bitrate/rotate/...) + 自动标签:
+    编码(h264/hevc/...), 分辨率(4K/2K/1080p/720p/SD),
+    旋转角度, 多音轨, 内嵌字幕, 无音频
+```
+
+**与图集差异：** 视频逐条独立，一条重复只跳一条。不做弹窗预览。
+
+## 修复流程 repair_library()
+
+```
+阶段1（仅首次）: 删失效 + 去重MD5 + 扫描文件列表
+阶段2（逐文件）: 哈希 → 匹配MD5 → 更新path/补缩略图/补编码 → 新文件入库
+checkpoint: .video_repair_checkpoint.json
+```
+
+## 编码探测 probe()
 
 ```python
-# 扫描
-from components.video.scanner import scan_videos, capture_thumb, thumb_path_for, get_video_duration
-from components.hashing import file_hash, quick_hash
-
-# 数据库
-from components.database.video import find, get_one, add_one, hashes_exist, _connect
-
-# 入库
-from components.video.ingest import ingest_files   # 返回 {ok, dup, invalid, error, moved}
-
-# 修复
-from components.video.repair import repair_library  # 返回 {total, updated, inserted, deleted}
-
-# 标签
-from components.tagger import load_tree, save_tree, to_path, duration_tag
-
-# 库
-from components import library
-library.current()        # {id, name, path, type}
-library.current_db()     # D:/.../db1/video.db
-library.switch_type("video")  # 切换 video/image
-
-# 偏好
-from components.config import pick_dir, pick_files, save_pref, get_pref
+probe(filepath) → {
+    "vcodec", "acodec", "width", "height", "duration", "bitrate",
+    "size_mb", "has_audio", "has_subtitle", "rotate",
+    "video_stream_count", "audio_stream_count", "subtitle_stream_count",
+}
 ```
 
-## 常见修改模式
+一次 probe 全存，转码决策零额外 ffprobe。
 
-**修改入库流程** — `components/video/ingest.py`
-**修改表结构** — `components/library.py::_VIDEO_SCHEMA` + `components/database/video.py` + `components/video/ingest.py`
-**修改标签树** — `components/tagger.py` + `components/library.py::_create_dirs` + `data/video_library.json`
-**修改 UI** — `ui_qt/import_page.py`(入库) 或 `ui_qt/manage_page.py`(管理) 或 `ui_qt/db_page.py`(数据库)
+## 关键 API
+
+```python
+# 查询
+from components.database.video import find, get_one, hashes_exist, stats
+
+# 入库
+from components.app import ingest_files
+
+# 修复
+from components.app import video_repair
+result = video_repair(on_progress=callback, resume=True/False)
+
+# 编码
+from components.transcode import probe, transcode_to_mp4, is_browser_compatible
+
+# 标签自动
+from components.database.video import _resolution_tag
+_resolution_tag(3840, 2160) → "4K"
+```
+
+## 规则
+
+1. 视频走 video.db — `get_session("video")`
+2. components/ 不 import ui_qt/ 或 PySide6
+3. 耗时操作用 LongWorker
+4. 日志用 `logging.getLogger`，禁止 `print()`

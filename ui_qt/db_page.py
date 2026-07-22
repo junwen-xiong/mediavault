@@ -228,7 +228,8 @@ class DbPage(QWidget):
             else:
                 entries = [e for e in entries if not e.get("fingerprint")
                           or not e.get("image_count") or not e.get("file_size")
-                          or not e.get("cover") or not os.path.exists(e.get("cover", ""))]
+                          or (not e.get("cover_image_id")
+                              and (not e.get("cover") or not os.path.exists(e.get("cover", ""))))]
 
         if getattr(self, '_check_filter_ids', None):
             entries = [e for e in entries if e["id"] in self._check_filter_ids]
@@ -361,8 +362,24 @@ class DbPage(QWidget):
         exists = os.path.isdir(e["path"])
         cnt = e.get("image_count") or 0
         sz = f"{e.get('file_size', 0) / 1024 / 1024:.1f}MB" if e.get("file_size") else "?"
-        has_cover = bool(e.get("cover") and os.path.exists(e["cover"]))
         color = C['text'] if exists else C['danger']
+
+        # 封面路径：优先 cover_image_id → SSD WebP，fallback 旧 cover
+        cover_path = ""
+        cover_id = e.get("cover_image_id")
+        if cover_id:
+            try:
+                from components.database.session import get_session
+                from components.models import ImageFile
+                with get_session("image") as session:
+                    img = session.get(ImageFile, cover_id)
+                    if img and img.thumb_path and os.path.exists(img.thumb_path):
+                        cover_path = img.thumb_path
+            except Exception:
+                pass
+        if not cover_path:
+            cover_path = e.get("cover", "")
+        has_cover = bool(cover_path and os.path.exists(cover_path))
 
         row = QFrame()
         row.setMinimumHeight(62)
@@ -377,7 +394,7 @@ class DbPage(QWidget):
         thumb_label.setStyleSheet(f"QLabel {{ background-color: {C['card']}; border: 1px solid {C['border']}; border-radius: 4px; font-size: 22px; }}")
         if has_cover:
             from PySide6.QtGui import QPixmap
-            pix = QPixmap(e["cover"])
+            pix = QPixmap(cover_path)
             if not pix.isNull():
                 thumb_label.setPixmap(pix.scaled(100, 60, Qt.KeepAspectRatio, Qt.SmoothTransformation))
             else:
@@ -473,16 +490,34 @@ class DbPage(QWidget):
             if not os.path.isdir(video_dir):
                 self._st.setText("视频目录不存在!")
                 return
-            reply = QMessageBox.question(self, "确认修复", "将扫描库目录，按文件哈希匹配数据库——清理失效记录、去重、更新路径、补录新文件。",
-                                         QMessageBox.Yes | QMessageBox.No)
-            if reply != QMessageBox.Yes:
-                return
+            resume_v = True
+            from components.app.video_repair import _vcp_path, _load_vcp
+            if os.path.exists(_vcp_path()):
+                ckp = _load_vcp()
+                box = QMessageBox(self)
+                box.setWindowTitle("发现上次修复进度")
+                box.setText(f"上次修复中断于 {ckp['index']}/{ckp['total']} 个文件。\n是否继续上次进度？")
+                resume_btn = box.addButton("继续上次", QMessageBox.YesRole)
+                restart_btn = box.addButton("全部重扫", QMessageBox.NoRole)
+                cancel_btn = box.addButton("取消", QMessageBox.RejectRole)
+                box.exec()
+                if box.clickedButton() == cancel_btn:
+                    return
+                resume_v = (box.clickedButton() == resume_btn)
+            else:
+                reply = QMessageBox.question(self, "确认修复",
+                    "将扫描库目录，按文件哈希匹配数据库——清理失效记录、去重、更新路径、补录新文件。",
+                    QMessageBox.Yes | QMessageBox.No)
+                if reply != QMessageBox.Yes:
+                    return
+                resume_v = False
             pd = ProgressDialog(self, "修复中..."); pd.show()
             from components.app import video_repair
+            _resume = resume_v
             def task(report):
                 def progress(pct, msg):
                     report(pct, 100, str(msg))
-                return video_repair(on_progress=progress)
+                return video_repair(on_progress=progress, resume=_resume)
             self._repair_worker = LongWorker(task)
             self._repair_worker.signals.progress.connect(lambda d, t, m: pd.update_progress(d, t, str(m)))
             self._repair_worker.signals.error.connect(lambda e: pd.finish(f"修复出错: {e}"))
@@ -493,16 +528,34 @@ class DbPage(QWidget):
             if not os.path.isdir(image_dir):
                 self._st.setText("图集目录不存在!")
                 return
-            reply = QMessageBox.question(self, "确认修复", "将扫描图集目录，按文件夹指纹匹配数据库——清理失效记录、去重、更新路径、补录新图集。",
-                                         QMessageBox.Yes | QMessageBox.No)
-            if reply != QMessageBox.Yes:
-                return
+            resume_i = True
+            from components.app.image_repair import _checkpoint_path, _load_checkpoint
+            if os.path.exists(_checkpoint_path()):
+                ckp = _load_checkpoint()
+                box = QMessageBox(self)
+                box.setWindowTitle("发现上次修复进度")
+                box.setText(f"上次修复中断于 {ckp['index']}/{ckp['total']} 个图集。\n是否继续上次进度？")
+                resume_btn = box.addButton("继续上次", QMessageBox.YesRole)
+                restart_btn = box.addButton("全部重扫", QMessageBox.NoRole)
+                cancel_btn = box.addButton("取消", QMessageBox.RejectRole)
+                box.exec()
+                if box.clickedButton() == cancel_btn:
+                    return
+                resume_i = (box.clickedButton() == resume_btn)
+            else:
+                reply = QMessageBox.question(self, "确认修复",
+                    "将扫描图集目录，按文件夹指纹匹配数据库——清理失效记录、去重、更新路径、补录新图集。",
+                    QMessageBox.Yes | QMessageBox.No)
+                if reply != QMessageBox.Yes:
+                    return
+                resume_i = False
             pd = ProgressDialog(self, "修复中..."); pd.show()
             from components.app import image_repair
+            _resume = resume_i
             def task(report):
                 def progress(pct, msg):
                     report(pct, 100, str(msg))
-                return image_repair(on_progress=progress)
+                return image_repair(on_progress=progress, resume=_resume)
             self._repair_worker = LongWorker(task)
             self._repair_worker.signals.progress.connect(lambda d, t, m: pd.update_progress(d, t, str(m)))
             self._repair_worker.signals.error.connect(lambda e: pd.finish(f"修复出错: {e}"))
@@ -651,6 +704,8 @@ class DbPage(QWidget):
             ("流数量", f"视频{entry.get('video_stream_count',1)} 音频{entry.get('audio_stream_count',1)} 字幕{entry.get('subtitle_stream_count',0)}"),
             ("封面", entry.get("thumb","") or "❌缺失"),
             ("入库时间", entry.get("added_at","")),
+            ("备注", entry.get("notes","") or "无"),
+            ("收藏", "是" if entry.get("favorite") else "否"),
             ("文件存在", "是" if os.path.exists(entry["path"]) else "否"),
             ("封面存在", "是" if entry.get("thumb") and os.path.exists(entry["thumb"]) else "否"),
         ]
@@ -683,6 +738,11 @@ class DbPage(QWidget):
         dlg.setStyleSheet(f"QDialog {{ background-color: {C['bg']}; }}")
         layout = QVBoxLayout(dlg); layout.setContentsMargins(16, 16, 16, 16); layout.setSpacing(4)
 
+        cover_id = entry.get("cover_image_id")
+        cover_ok = bool(
+            cover_id or
+            (entry.get("cover") and os.path.exists(entry["cover"]))
+        )
         fields = [
             ("ID", entry.get("id","")),
             ("名称", name),
@@ -690,10 +750,13 @@ class DbPage(QWidget):
             ("指纹", entry.get("fingerprint","")[:16]+"..." if entry.get("fingerprint") else "❌缺失"),
             ("图片数量", str(entry.get("image_count") or 0)),
             ("文件大小", f"{entry.get('file_size',0)/1024/1024:.1f}MB" if entry.get("file_size") else "❌缺失"),
-            ("封面", entry.get("cover","") or "❌缺失"),
+            ("封面ID", f"→ {cover_id}" if cover_id else "❌缺失"),
+            ("旧封面路径", entry.get("cover","") or "无"),
             ("入库时间", entry.get("added_at","")),
+            ("备注", entry.get("notes","") or "无"),
+            ("收藏", "是" if entry.get("favorite") else "否"),
             ("文件夹存在", "是" if os.path.isdir(entry["path"]) else "否"),
-            ("封面存在", "是" if entry.get("cover") and os.path.exists(entry["cover"]) else "否"),
+            ("封面存在", "是" if cover_ok else "否"),
         ]
         for label, value in fields:
             rw = QWidget(); rw.setStyleSheet("background: transparent;")
@@ -705,10 +768,23 @@ class DbPage(QWidget):
             vl.setWordWrap(True); vl.setTextInteractionFlags(Qt.TextSelectableByMouse); rl.addWidget(vl, 1)
             layout.addWidget(rw)
 
-        cover = entry.get("cover","")
-        if cover and os.path.exists(cover):
+        # 封面预览：优先 cover_image_id → SSD WebP，fallback 旧 cover 路径
+        cover_path = ""
+        cover_id = entry.get("cover_image_id")
+        if cover_id:
+            from components.models import ImageFile as _IF
+            from components.database.session import get_session
+            with get_session("image") as session:
+                img = session.get(_IF, cover_id)
+                if img and img.thumb_path and os.path.exists(img.thumb_path):
+                    cover_path = img.thumb_path
+        if not cover_path:
+            cover_path = entry.get("cover", "")
+        if not (cover_path and os.path.exists(cover_path)):
+            cover_path = ""
+        if cover_path:
             from PySide6.QtGui import QPixmap
-            pix = QPixmap(cover)
+            pix = QPixmap(cover_path)
             if not pix.isNull():
                 pv = QLabel(); pv.setPixmap(pix.scaledToWidth(480, Qt.SmoothTransformation))
                 pv.setAlignment(Qt.AlignCenter); layout.addWidget(pv)

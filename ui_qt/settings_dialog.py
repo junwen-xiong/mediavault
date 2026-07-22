@@ -69,6 +69,22 @@ class SettingsDialog(QDialog):
                 row.setStyleSheet(f"color: {color}; font-size: 11px;")
                 lib_layout.addWidget(row)
 
+        # ── 数据目录 ──
+        data_row = QHBoxLayout()
+        data_lbl = QLabel(f"数据目录: {library.DATA_DIR}")
+        data_lbl.setStyleSheet(f"color: {C['muted']}; font-size: 11px;")
+        data_lbl.setWordWrap(True)
+        data_row.addWidget(data_lbl, 1)
+
+        change_data_btn = QPushButton("更改...")
+        change_data_btn.setFixedWidth(60)
+        change_data_btn.setStyleSheet(
+            "QPushButton { font-size: 11px; padding: 2px 8px; }")
+        change_data_btn.clicked.connect(
+            lambda: self._change_data_dir(data_lbl))
+        data_row.addWidget(change_data_btn)
+        lib_layout.addLayout(data_row)
+
         create_row = QHBoxLayout()
         self._name_field = QLineEdit()
         self._name_field.setPlaceholderText("库名(英文)")
@@ -227,6 +243,22 @@ class SettingsDialog(QDialog):
         close_btn = QPushButton("关闭")
         close_btn.clicked.connect(self.accept)
         main_layout.addWidget(close_btn, alignment=Qt.AlignRight)
+
+    def _change_data_dir(self, label: QLabel):
+        """更改数据库存储目录（需重启生效）。"""
+        from PySide6.QtWidgets import QFileDialog, QMessageBox
+        from components.library import DATA_DIR, save_data_dir
+
+        path = QFileDialog.getExistingDirectory(
+            self, "选择数据存储目录", DATA_DIR)
+        if not path:
+            return
+
+        save_data_dir(path)
+        label.setText(f"数据目录: {path}")
+        QMessageBox.information(
+            self, "已保存",
+            f"数据目录已更改为:\n{path}\n\n重启应用后生效。")
 
     def _create_lib(self):
         from PySide6.QtWidgets import QFileDialog
