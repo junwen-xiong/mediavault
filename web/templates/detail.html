@@ -433,7 +433,17 @@ var _playlist=[{% for p in playlist %}'{{ p.id }}'{% if not loop.last %},{% endi
 var _busy=false, _speeds=[0.5,1,1.5,2], _speedIdx=1;
 // iPad/iOS 检测 → 自动用转码流
 var _isiOS=/iPad|iPhone|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
-function _streamUrl(vid){var u=_isiOS?'/stream_ios/'+vid:'/stream/'+vid;return u;}
+var _vcodec='{{ media.vcodec }}',_acodec='{{ media.acodec }}',_ext='{{ media.ext }}';
+function _streamUrl(vid){
+    // iOS 全走转码
+    if(_isiOS) return '/stream_ios/'+vid;
+    // 非 MP4 → 必须转码
+    if(_ext!='.mp4') return '/stream_transcode/'+vid;
+    // 浏览器兼容 → 直出
+    if(_vcodec=='h264' && (_acodec=='aac'||_acodec=='mp3')) return '/stream/'+vid;
+    // 不兼容 → 转码
+    return '/stream_transcode/'+vid;
+}
 // 前端日志回传
 function _log(msg){console.log(msg);fetch('/api/client_log',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({msg:msg})}).catch(function(){fetch('/api/client_log?msg='+encodeURIComponent(msg));});}
 _log('[detail] pageLoad isiOS='+_isiOS+' vid={{ media.id }}');
@@ -597,7 +607,15 @@ document.addEventListener('DOMContentLoaded',function(){
         p.addEventListener('loadedmetadata',function(){_log('[video] loadedmeta dur='+p.duration+'s');});
         p.addEventListener('waiting',function(){_log('[video] waiting/buffering');});
         p.addEventListener('stalled',function(){_log('[video] STALLED');});
-        p.addEventListener('error',function(){var e=p.error;_log('[video] ERROR code='+(e?e.code:'?')+' msg='+(e?e.message:'?'));});
+        p.addEventListener('error',function(){
+            var e=p.error;_log('[video] ERROR code='+(e?e.code:'?')+' msg='+(e?e.message:'?'));
+            // 直出失败 → 自动切转码流
+            if(p.src.indexOf('/stream_transcode/')<0 && p.src.indexOf('/stream_ios/')<0){
+                var turl=p.src.replace('/stream/','/stream_transcode/');
+                _log('[video] fallback to transcode: '+turl);
+                p.src=turl;
+            }
+        });
         p.addEventListener('suspend',function(){_log('[video] suspend (stopped fetching)');});
         p.play().catch(function(e){_log('[video] play rejected: '+e.message);});
     }

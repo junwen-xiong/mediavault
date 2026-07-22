@@ -301,7 +301,8 @@ def update_one(vid: str, **kw):
     Allowed fields: path, file_size, duration_min, thumb, notes, favorite, added_at.
     Tags are managed via tagger.set_tags_for_video() — do NOT pass tags here.
     """
-    allowed = {"path", "file_size", "duration_min", "thumb", "notes", "favorite", "added_at"}
+    allowed = {"path", "file_size", "duration_min", "thumb", "notes", "favorite", "added_at",
+               "vcodec", "acodec"}
     updates = {k: v for k, v in kw.items() if k in allowed}
     if not updates:
         return
@@ -480,6 +481,24 @@ def repair_record(vid: str, on_step=None) -> dict:
             if capture_thumb(fp, tp):
                 conn.execute("UPDATE videos SET thumb=? WHERE id=?", (tp, vid))
                 result["fixed"].append("截图")
+
+        # 补编码信息
+        if not entry.get("vcodec") or not entry.get("acodec"):
+            _step("④ 探测编码")
+            try:
+                from components.transcode import probe
+                info = probe(fp)
+                if info:
+                    up = {}
+                    if info.get("vcodec"): up["vcodec"] = info["vcodec"]
+                    if info.get("acodec"): up["acodec"] = info["acodec"]
+                    if up:
+                        conn.execute(
+                            f"UPDATE videos SET {', '.join(f'{k}=?' for k in up)} WHERE id=?",
+                            list(up.values()) + [vid])
+                        result["fixed"].append("编码")
+            except Exception:
+                pass
 
         # 补横竖屏标签
         if entry.get("md5"):

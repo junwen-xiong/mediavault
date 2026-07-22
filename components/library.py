@@ -49,7 +49,9 @@ _VIDEO_SCHEMA = """
         thumb TEXT DEFAULT '',
         added_at TEXT,
         notes TEXT DEFAULT '',
-        favorite INTEGER DEFAULT 0
+        favorite INTEGER DEFAULT 0,
+        vcodec TEXT DEFAULT '',
+        acodec TEXT DEFAULT ''
     );
     CREATE INDEX IF NOT EXISTS idx_videos_md5 ON videos(md5);
     CREATE INDEX IF NOT EXISTS idx_videos_qhash ON videos(quick_hash);
@@ -215,6 +217,10 @@ def _migrate_columns(conn, db_name: str):
             conn.execute("ALTER TABLE videos RENAME COLUMN hash TO md5")
         if "quick_hash" not in cols:
             conn.execute("ALTER TABLE videos ADD COLUMN quick_hash TEXT DEFAULT ''")
+        if "vcodec" not in cols:
+            conn.execute("ALTER TABLE videos ADD COLUMN vcodec TEXT DEFAULT ''")
+        if "acodec" not in cols:
+            conn.execute("ALTER TABLE videos ADD COLUMN acodec TEXT DEFAULT ''")
     except Exception:
         pass
 

@@ -1121,50 +1121,12 @@ def _guess_mime(fp: str) -> str:
     return VIDEO_MIME.get(ext) or IMAGE_MIME.get(ext) or "application/octet-stream"
 
 
-def _ffmpeg_path() -> tuple[str, str]:
-    """返回 (ffmpeg, ffprobe) 路径。"""
-    ffmpeg = os.environ.get("FFMPEG_PATH", "")
-    if not ffmpeg or not os.path.exists(ffmpeg):
-        ffmpeg = shutil.which("ffmpeg") or ""
-    if not ffmpeg:
-        ffmpeg = r"C:\Users\Administrator\Desktop\ffmpeg-8.1.2-full_build\bin\ffmpeg.exe"
-    ffprobe = ffmpeg.replace("ffmpeg.exe", "ffprobe.exe")
-    return ffmpeg, ffprobe
-
-
-# 编码探测缓存：避免同一文件重复 ffprobe
-_probe_cache: dict[str, list[str]] = {}
-
-
-def _probe_codecs(src: str) -> list[str]:
-    """ffprobe 获取编码列表，失败返回空列表。结果缓存在内存中。"""
-    mtime = os.path.getmtime(src)
-    cache_key = f"{src}|{mtime}"
-    if cache_key in _probe_cache:
-        return _probe_cache[cache_key]
-
-    _, ffprobe = _ffmpeg_path()
-    if not ffprobe or not os.path.exists(ffprobe):
-        return []
-    try:
-        probe = subprocess.run(
-            [ffprobe, "-v", "quiet", "-show_entries", "stream=codec_name",
-             "-of", "csv=p=0", src],
-            capture_output=True, timeout=8, encoding="utf-8", errors="replace")
-        codecs = probe.stdout.strip().lower().split()
-        _probe_cache[cache_key] = codecs
-        return codecs
-    except subprocess.TimeoutExpired:
-        log.warning("[stream] ffprobe timeout: %s", os.path.basename(src)[:60])
-        return []
-    except Exception as e:
-        log.warning("[stream] ffprobe error: %s — %s", os.path.basename(src)[:60], e)
-        return []
+# 编码探测均走 components/transcode.py (ffmpeg-python 封装)
 
 
 @app.get("/stream/{vid}")
 async def stream_video(vid: str, request: Request):
-    """视频流 — 直接返回原始文件。"""
+    """视频流 — 直接返回原始文件（用于浏览器兼容的视频）。"""
     r = _get_media(vid)
     if not r or not os.path.exists(r["path"]):
         _slog(f"[stream] 404 vid={vid}")
@@ -1174,8 +1136,8 @@ async def stream_video(vid: str, request: Request):
     fname = os.path.basename(src)
     fsize_mb = (os.path.getsize(src) or 0) / (1024 * 1024)
     ext = os.path.splitext(src)[1].lower()
-    ua = request.headers.get("user-agent", "")[:80]
-    _slog(f"[stream] vid={vid} file={fname[:60]} ext={ext} size={int(fsize_mb)}MB ua={ua}")
+    _slog(f"[stream] vid={vid} file={fname[:60]} ext={ext} size={int(fsize_mb)}MB "
+          f"vcodec={r.get('vcodec','?')} acodec={r.get('acodec','?')}")
     return FileResponse(r["path"], media_type=_guess_mime(r["path"]))
 
 
@@ -1186,37 +1148,21 @@ async def stream_transcode(vid: str, request: Request):
     if not r or not os.path.exists(r["path"]):
         raise HTTPException(status_code=404)
 
-    src = r["path"]
-    lid = library.current_id() or "db1"
-    cache_dir = os.path.join(library.DATA_DIR, lid, "stream_cache")
-    cache_file = os.path.join(cache_dir, f"{vid}.mp4")
-
-    if os.path.exists(cache_file):
+    from components.transcode import transcode_to_mp4, cache_path
+    dst = cache_path(vid)
+    if os.path.exists(dst):
         _slog(f"[transcode] cache hit vid={vid}")
-        return FileResponse(cache_file, media_type="video/mp4")
+        return FileResponse(dst, media_type="video/mp4")
 
-    ffmpeg, _ = _ffmpeg_path()
-    if not ffmpeg or not os.path.exists(ffmpeg):
-        raise HTTPException(status_code=503, detail="ffmpeg 不可用")
-
-    _slog(f"[transcode] start vid={vid} size={os.path.getsize(src)//1024//1024}MB")
-    os.makedirs(cache_dir, exist_ok=True)
+    _slog(f"[transcode] start vid={vid} size={os.path.getsize(r['path'])//1024//1024}MB")
     loop = asyncio.get_event_loop()
-    result = await loop.run_in_executor(None, lambda: subprocess.run(
-        [ffmpeg, "-y", "-i", src,
-         "-c:v", "libx264", "-preset", "ultrafast", "-crf", "23",
-         "-threads", "2",
-         "-c:a", "aac", "-b:a", "128k",
-         "-movflags", "+faststart", cache_file],
-        capture_output=True, timeout=600))
-
-    if result.returncode != 0 or not os.path.exists(cache_file):
-        err = (result.stderr[-400:] if result.stderr else b"").decode("utf-8", errors="replace")
-        _slog(f"[transcode] FAIL vid={vid} {err}")
-        raise HTTPException(status_code=500, detail="转码失败")
+    result = await loop.run_in_executor(None, lambda: transcode_to_mp4(r["path"], dst))
+    if not result:
+        _slog(f"[transcode] FAIL vid={vid} — fallback to original")
+        return FileResponse(r["path"], media_type=_guess_mime(r["path"]))
 
     _slog(f"[transcode] done vid={vid}")
-    return FileResponse(cache_file, media_type="video/mp4")
+    return FileResponse(result, media_type="video/mp4")
 
 
 @app.post("/api/client_log")

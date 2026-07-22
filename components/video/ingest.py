@@ -186,6 +186,15 @@ def ingest_files(
         # 写入标签
         set_tags_for_video(fh, tags)
 
+        # ── ⑧½ 编码探测 ──
+        try:
+            from components.transcode import probe
+            info = probe(new_path)
+            if info and (info.get("vcodec") or info.get("acodec")):
+                update_one(vid, vcodec=info["vcodec"], acodec=info["acodec"])
+        except Exception:
+            pass  # ffprobe 不可用也不影响入库
+
         # ── ⑨ 成功 ──
         ok += 1
         tag_path = "/".join(tags)
