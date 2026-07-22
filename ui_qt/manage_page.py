@@ -30,7 +30,7 @@ from PySide6.QtCore import Qt, QTimer, QThread, Signal as QtSignal
 
 _log = logging.getLogger("manage")
 
-from components.database.video import _connect, find
+from components.database.video import find
 from components import library
 from components.tagger import load_duration, merge_tags, tag_list
 from components.video.scanner import get_video_duration

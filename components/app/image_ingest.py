@@ -13,7 +13,7 @@
   ⑩ 备份 image.json
 """
 
-import os, shutil, logging, sqlite3
+import os, shutil, logging
 from datetime import datetime
 
 _log = logging.getLogger("album_ingest")
@@ -23,6 +23,10 @@ from components.tagger import image_scale_tag, set_tags_for_album
 from components.library import current_path, current_id
 from components.storage import assign_bucket
 from components.backup import dump_image
+from components.database.image import add_one
+from components.models import Album
+from components.database.session import get_session
+from sqlmodel import select
 
 
 def ingest_albums(albums: list[dict], on_album=None) -> dict:
@@ -79,16 +83,15 @@ def ingest_albums(albums: list[dict], on_album=None) -> dict:
         fingerprint = info2["fingerprint"]
 
         # ── ⑤ 库内查重（展平后的指纹）──
-        from components.library import _db_path as _img_db_path
-        conn = sqlite3.connect(_img_db_path("image"))
-        dup_row = conn.execute(
-            "SELECT name FROM albums WHERE fingerprint=?", (fingerprint,)).fetchone()
-        conn.close()
+        with get_session("image") as session:
+            dup_row = session.exec(
+                select(Album.name).where(Album.fingerprint == fingerprint)
+            ).first()
         if dup_row:
             dup += 1
             if on_album:
                 on_album(done, total, {"status": "dup", "name": name,
-                         "match": dup_row[0], "error": "与库中已有图集重复"})
+                         "match": dup_row, "error": "与库中已有图集重复"})
             continue
 
         # ── ⑥ 可选：补充 短/长 标签 ──
@@ -128,30 +131,22 @@ def ingest_albums(albums: list[dict], on_album=None) -> dict:
         thumb_ok, _ = generate_album_thumbs(new_path, width=480)
         _log.info("缩略图 %s: %d/%d", name, thumb_ok, image_count)
 
-        # ── ⑨ 写入数据库（新 schema：无 tags/tag1~4 列，多对多标签）──
-        try:
-            conn = sqlite3.connect(_img_db_path("image"))
-            conn.execute("PRAGMA foreign_keys=ON")
-            conn.execute(
-                "INSERT INTO albums(id, name, path, fingerprint, "
-                "image_count, file_size, cover, added_at) "
-                "VALUES(?,?,?,?,?,?,?,?)",
-                (_gen_id(), name, new_path, fingerprint,
-                 image_count, total_size,
-                 cover_val,
-                 datetime.now().strftime("%Y-%m-%d %H:%M")))
-            conn.commit()
-            conn.close()
-
-            # 多对多标签
-            if tags:
-                set_tags_for_album(fingerprint, tags)
-        except Exception as e:
+        # ── ⑨ 写入数据库 ──
+        aid = add_one(
+            path=new_path, name=name, fingerprint=fingerprint,
+            image_count=image_count, file_size=total_size,
+            cover=cover_val,
+        )
+        if aid is None:
             error += 1
             if on_album:
                 on_album(done, total, {"status": "error", "name": name,
-                         "match": None, "error": f"数据库写入失败: {e}"})
+                         "match": None, "error": "数据库写入失败"})
             continue
+
+        # 多对多标签
+        if tags:
+            set_tags_for_album(fingerprint, tags)
 
         ok += 1
         if on_album:
@@ -220,6 +215,3 @@ def _flatten_folder(root: str):
             pass
 
 
-def _gen_id() -> str:
-    import random
-    return f"a{datetime.now().strftime('%Y%m%d%H%M%S')}{random.randint(0, 9999):04d}"

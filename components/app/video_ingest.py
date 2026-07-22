@@ -13,7 +13,7 @@
   ⑨ 回调报告: ✅ 成功 / ⚠ 重复(与xxx) / ❌ 失败(原因)
 
 用法:
-    from components.video.ingest import ingest_files
+    from components.app import ingest_files
 
     def on_file(done, total, info):
         # info = {"status":"ok"|"dup"|"invalid"|"error",
@@ -27,7 +27,8 @@ import os, shutil, logging
 
 from components.video.scanner import capture_thumb, thumb_path_for, get_video_duration, check_video_valid
 from components.hashing import file_hash
-from components.database.video import add_one, hashes_exist, _connect
+from components.database.video import add_one, hashes_exist, update_one
+from components.database.session import get_session
 from components.tagger import duration_tag as _dur_tag, load_duration, set_tags_for_video
 from components.storage import assign_bucket
 from components.backup import dump_video
@@ -186,12 +187,18 @@ def ingest_files(
         # 写入标签
         set_tags_for_video(fh, tags)
 
-        # ── ⑧½ 编码探测 ──
+        # ── ⑧½ 编码探测 → 写字段 + 追加为标签 ──
         try:
             from components.transcode import probe
             info = probe(new_path)
             if info and (info.get("vcodec") or info.get("acodec")):
                 update_one(vid, vcodec=info["vcodec"], acodec=info["acodec"])
+                # 编码方式追加为标签，替换写入
+                for c in (info.get("vcodec", ""), info.get("acodec", "")):
+                    if c and c not in tags:
+                        tags.append(c)
+                if any(c in tags for c in (info.get("vcodec", ""), info.get("acodec", ""))):
+                    set_tags_for_video(fh, tags)
         except Exception:
             pass  # ffprobe 不可用也不影响入库
 
@@ -221,14 +228,15 @@ def ingest_files(
 
 def _find_dup_info(md5_val: str) -> str:
     """查库中与该 md5 重复的文件名，用于报告。"""
+    from components.models import Video
+    from sqlmodel import select
     try:
-        conn = _connect()
-        row = conn.execute(
-            "SELECT path FROM videos WHERE md5=?", (md5_val,)
-        ).fetchone()
-        conn.close()
-        if row:
-            return os.path.basename(row["path"])
+        with get_session("video") as session:
+            video = session.exec(
+                select(Video).where(Video.md5 == md5_val)
+            ).first()
+            if video:
+                return os.path.basename(video.path)
     except Exception:
         pass
     return "未知"

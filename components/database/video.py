@@ -1,118 +1,105 @@
 """
-Video database module — CRUD for videos table with many-to-many tag support (v3).
+Video database module — SQLModel CRUD for videos table with many-to-many tag support.
 
-Schema (from components/library.py _VIDEO_SCHEMA):
-    videos(id TEXT PK, md5 TEXT UNIQUE, path TEXT, file_size INTEGER,
-           duration_min REAL, thumb TEXT, added_at TEXT, notes TEXT, favorite INTEGER)
-    video_tag(video_md5 TEXT FK->videos(md5), tag_id INTEGER FK->tag(id),
-              PK(video_md5, tag_id))
-    tag(id INTEGER PK, name TEXT UNIQUE, slug TEXT, color TEXT, icon TEXT, created_at TEXT)
-
-Tags are managed via the tagger module (set_tags_for_video/get_tags_for_video).
-This module handles basic video CRUD + join table updates.
-No file-move logic — tags are metadata only in v3.
+视频 CRUD: add_one / add_batch / get_one / find / delete_one / delete_batch /
+           update_one / update_tags_batch / stats / repair / check
 """
 
-import os, sqlite3, logging
+import os, logging, random
 from datetime import datetime
+from typing import Optional
+
+from sqlmodel import Session, select, func, or_
+
+from components.models import Video, VideoTag, VideoTagLink, video_metadata
+from components.database.session import get_session, get_engine, ensure_tables
 
 _log = logging.getLogger("video_db")
 
 
-def _connect():
-    """Get a connection to the current video.db (WAL + foreign_keys enabled).
-
-    Returns a sqlite3.Connection with row_factory = sqlite3.Row.
-    """
-    from components.library import current_db
-    conn = sqlite3.connect(current_db(), timeout=10)
-    conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA journal_mode=WAL")
-    conn.execute("PRAGMA foreign_keys=ON")
-    conn.execute("PRAGMA busy_timeout=5000")
-    return conn
-
 
 def _gen_id() -> str:
-    """Generate a unique video ID: v{YYYYMMDDHHMMSS}{0001-9999}"""
-    import random
+    """v{YYYYMMDDHHMMSS}{0001-9999}"""
     ts = datetime.now().strftime("%Y%m%d%H%M%S")
     seq = random.randint(0, 9999)
     return f"v{ts}{seq:04d}"
 
 
 # ══════════════════════════════════════════════════════════════════
+# SORT MAP
+# ══════════════════════════════════════════════════════════════════
+
+SORT_MAP = {
+    "newest": Video.id.desc(),
+    "oldest": Video.id.asc(),
+    "name": Video.path.asc(),
+    "duration": Video.duration_min.asc(),
+    "size": Video.file_size.desc(),
+}
+
+
+# ══════════════════════════════════════════════════════════════════
 # CREATE
 # ══════════════════════════════════════════════════════════════════
 
+def add_one(path: str, md5_val: str, **kw) -> Optional[str]:
+    """插入一条视频记录。返回 vid 或 None（重复）。"""
+    vid = kw.pop("id", _gen_id())
+    now = datetime.now().strftime("%Y-%m-%d %H:%M")
 
-def add_one(path: str, md5_val: str, **kw) -> str | None:
-    """Insert one video record.
-
-    Tags are set separately via tagger.set_tags_for_video() after insertion.
-
-    Args:
-        path: full path of the video file in the library.
-        md5_val: MD5 hash of the file (used for dedup).
-        **kw: optional fields --
-            id, file_size, duration_min, thumb, added_at, notes, favorite.
-
-    Returns:
-        The generated vid (str) on success, or None on duplicate md5.
-    """
-    conn = _connect()
-    try:
-        vid = kw.pop("id", _gen_id())
-        now = datetime.now().strftime("%Y-%m-%d %H:%M")
-        conn.execute(
-            "INSERT INTO videos(id, md5, quick_hash, path, file_size, duration_min, "
-            "thumb, added_at, notes, favorite) VALUES(?,?,?,?,?,?,?,?,?,?)",
-            (vid, md5_val, kw.get("quick_hash", ""), path,
-             kw.get("file_size", 0),
-             kw.get("duration_min", 0.0),
-             kw.get("thumb", ""),
-             kw.get("added_at", now),
-             kw.get("notes", ""),
-             kw.get("favorite", 0)))
-        conn.commit()
-        return vid
-    except sqlite3.IntegrityError:
-        return None
-    finally:
-        conn.close()
+    video = Video(
+        id=vid,
+        md5=md5_val,
+        quick_hash=kw.get("quick_hash", ""),
+        path=path,
+        file_size=kw.get("file_size", 0),
+        duration_min=kw.get("duration_min", 0.0),
+        thumb=kw.get("thumb", ""),
+        added_at=kw.get("added_at", now),
+        notes=kw.get("notes", ""),
+        favorite=kw.get("favorite", 0),
+        vcodec=kw.get("vcodec", ""),
+        acodec=kw.get("acodec", ""),
+    )
+    with get_session("video") as session:
+        try:
+            session.add(video)
+            session.commit()
+            return vid
+        except Exception:
+            session.rollback()
+            return None
 
 
 def add_batch(items: list[dict]) -> int:
-    """Insert multiple videos in a single transaction.
-
-    Each item dict must contain: path, md5.
-    Optional keys: id, file_size, duration_min, thumb, added_at, notes, favorite.
-
-    Returns: count of successfully inserted rows (duplicates skipped).
-    """
+    """批量插入视频。每项必须含 path, md5。返回成功数。"""
     if not items:
         return 0
-    conn = _connect()
     now = datetime.now().strftime("%Y-%m-%d %H:%M")
     ok = 0
-    for v in items:
-        try:
+    with get_session("video") as session:
+        for v in items:
             vid = v.get("id", _gen_id())
-            conn.execute(
-                "INSERT INTO videos(id, md5, path, file_size, duration_min, "
-                "thumb, added_at, notes, favorite) VALUES(?,?,?,?,?,?,?,?,?)",
-                (vid, v["md5"], v["path"],
-                 v.get("file_size", 0),
-                 v.get("duration_min", 0.0),
-                 v.get("thumb", ""),
-                 v.get("added_at", now),
-                 v.get("notes", ""),
-                 v.get("favorite", 0)))
-            ok += 1
-        except sqlite3.IntegrityError:
-            pass
-    conn.commit()
-    conn.close()
+            video = Video(
+                id=vid,
+                md5=v["md5"],
+                path=v["path"],
+                quick_hash=v.get("quick_hash", ""),
+                file_size=v.get("file_size", 0),
+                duration_min=v.get("duration_min", 0.0),
+                thumb=v.get("thumb", ""),
+                added_at=v.get("added_at", now),
+                notes=v.get("notes", ""),
+                favorite=v.get("favorite", 0),
+            )
+            try:
+                session.add(video)
+                session.flush()
+                ok += 1
+            except Exception:
+                session.rollback()
+        if ok:
+            session.commit()
     return ok
 
 
@@ -120,173 +107,106 @@ def add_batch(items: list[dict]) -> int:
 # READ
 # ══════════════════════════════════════════════════════════════════
 
-
-def get_one(vid: str) -> dict | None:
-    """Get a single video by id, with tags list attached.
-
-    Returns: dict with all videos columns + 'tags' (list of tag name strings),
-             or None if not found.
-    """
-    conn = _connect()
-    row = conn.execute("SELECT * FROM videos WHERE id=?", (vid,)).fetchone()
-    if not row:
-        conn.close()
-        return None
-    result = dict(row)
-    # Attach tag names from the join table
-    tag_rows = conn.execute(
-        "SELECT t.name FROM tag t "
-        "JOIN video_tag vt ON t.id = vt.tag_id "
-        "WHERE vt.video_md5 = ? ORDER BY t.name",
-        (result["md5"],)).fetchall()
-    result["tags"] = [r[0] for r in tag_rows]
-    conn.close()
-    return result
+def get_one(vid: str) -> Optional[dict]:
+    """按 ID 获取视频（含 tags 列表）。"""
+    with get_session("video") as session:
+        video = session.get(Video, vid)
+        if video is None:
+            return None
+        # 加载 tags
+        _ = video.tags if video.tags is not None else []
+        return video.to_dict()
 
 
-def get_by_md5(md5_val: str) -> dict | None:
-    """Get a single video by md5 hash, with tags list attached."""
-    conn = _connect()
-    row = conn.execute("SELECT * FROM videos WHERE md5=?", (md5_val,)).fetchone()
-    if not row:
-        conn.close()
-        return None
-    result = dict(row)
-    tag_rows = conn.execute(
-        "SELECT t.name FROM tag t "
-        "JOIN video_tag vt ON t.id = vt.tag_id "
-        "WHERE vt.video_md5 = ? ORDER BY t.name",
-        (result["md5"],)).fetchall()
-    result["tags"] = [r[0] for r in tag_rows]
-    conn.close()
-    return result
+def get_by_md5(md5_val: str) -> Optional[dict]:
+    """按 MD5 获取视频（含 tags 列表）。"""
+    with get_session("video") as session:
+        stmt = select(Video).where(Video.md5 == md5_val)
+        video = session.exec(stmt).first()
+        if video is None:
+            return None
+        _ = video.tags if video.tags is not None else []
+        return video.to_dict()
 
 
 def hashes_exist(md5_values: list[str]) -> set[str]:
-    """Check which md5 values already exist in the database (dedup check).
-
-    Args:
-        md5_values: list of md5 hash strings to check.
-
-    Returns:
-        Set of md5 values that already exist in the videos table.
-    """
+    """检查哪些 MD5 已在库中。"""
     if not md5_values:
         return set()
-    conn = _connect()
-    ph = ",".join("?" * len(md5_values))
-    rows = conn.execute(f"SELECT md5 FROM videos WHERE md5 IN ({ph})", md5_values).fetchall()
-    conn.close()
-    return {r[0] for r in rows}
+    with get_session("video") as session:
+        stmt = select(Video.md5).where(Video.md5.in_(md5_values))
+        rows = session.exec(stmt).all()
+        return set(rows)
 
 
 def find(page: int = 1, limit: int = 100, search: str = "",
-         tags: list[str] | None = None, sort: str = "newest") -> tuple[list[dict], int]:
-    """Paginated video search with optional multi-tag filtering (AND semantics).
+         tags: Optional[list[str]] = None,
+         sort: str = "newest") -> tuple[list[dict], int]:
+    """分页搜索视频，支持多标签 AND 筛选。"""
+    with get_session("video") as session:
+        stmt = select(Video)
 
-    When `tags` is provided, only videos tagged with ALL of the specified tag
-    names are returned (via JOIN + GROUP BY + HAVING).
+        if search:
+            stmt = stmt.where(Video.path.contains(search))
 
-    Args:
-        page: 1-based page number.
-        limit: items per page.
-        search: filter by path containing this substring.
-        tags: list of tag name strings (AND filter). Pass None or empty for no tag filter.
-        sort: sort order key — "newest", "oldest", "name", "duration", "size".
+        if tags:
+            from sqlmodel import col
+            for tag_name in tags:
+                stmt = stmt.where(
+                    Video.tags.any(VideoTag.name == tag_name)
+                )
 
-    Returns:
-        (list of dict rows, total count).
-    """
-    ORDER = {
-        "newest": "v.id DESC",
-        "oldest": "v.id ASC",
-        "name": "v.path ASC",
-        "duration": "v.duration_min ASC",
-        "size": "v.file_size DESC",
-    }
-    conn = _connect()
+        # 总数
+        count_stmt = select(func.count()).select_from(stmt.subquery())
+        total = session.exec(count_stmt).one()
 
-    base_from = "FROM videos v"
-    base_where = "WHERE 1=1"
-    params: list = []
+        # 排序 + 分页
+        order = SORT_MAP.get(sort, SORT_MAP["newest"])
+        offset = (page - 1) * limit
+        stmt = stmt.order_by(order).offset(offset).limit(limit)
+        videos = session.exec(stmt).all()
 
-    if search:
-        base_where += " AND v.path LIKE ?"
-        params.append(f"%{search}%")
+        # 预加载 tags
+        for v in videos:
+            _ = v.tags if v.tags is not None else []
 
-    if tags:
-        ph = ",".join("?" * len(tags))
-        tag_join = (" JOIN video_tag vt ON v.md5 = vt.video_md5"
-                    " JOIN tag t ON vt.tag_id = t.id")
-        tag_where = f" AND t.name IN ({ph})"
-        count_sql = ("SELECT COUNT(*) FROM ("
-                     f" SELECT v.id {base_from}{tag_join}{base_where}{tag_where}"
-                     f" GROUP BY v.md5 HAVING COUNT(DISTINCT t.name) = ?"
-                     ")")
-        data_sql = (f"SELECT v.* {base_from}{tag_join}{base_where}{tag_where}"
-                    f" GROUP BY v.md5 HAVING COUNT(DISTINCT t.name) = ?")
-        total_params = params + list(tags) + [len(tags)]
-        data_params = params + list(tags) + [len(tags)]
-    else:
-        count_sql = f"SELECT COUNT(*) {base_from} {base_where}"
-        data_sql = f"SELECT v.* {base_from} {base_where}"
-        total_params = list(params)
-        data_params = list(params)
-
-    total = conn.execute(count_sql, total_params).fetchone()[0]
-    offset = (page - 1) * limit
-    order = ORDER.get(sort, ORDER["newest"])
-    rows = conn.execute(
-        f"{data_sql} ORDER BY {order} LIMIT ? OFFSET ?",
-        data_params + [limit, offset]
-    ).fetchall()
-    conn.close()
-    return [dict(r) for r in rows], total
+        return [v.to_dict() for v in videos], total
 
 
 # ══════════════════════════════════════════════════════════════════
 # DELETE
 # ══════════════════════════════════════════════════════════════════
 
-
 def delete_one(vid: str):
-    """Delete a video by id.
-
-    CASCADE removes associated video_tag rows. The thumb file on disk is
-    also removed if it exists.
-    """
-    conn = _connect()
-    row = conn.execute("SELECT thumb FROM videos WHERE id=?", (vid,)).fetchone()
-    if row and row["thumb"] and os.path.isfile(row["thumb"]):
-        try:
-            os.remove(row["thumb"])
-        except OSError:
-            pass
-    conn.execute("DELETE FROM videos WHERE id=?", (vid,))
-    conn.commit()
-    conn.close()
+    """删除一条视频（级联删除 video_tag，清理缩略图文件）。"""
+    with get_session("video") as session:
+        video = session.get(Video, vid)
+        if video:
+            # 清理缩略图文件
+            if video.thumb and os.path.isfile(video.thumb):
+                try:
+                    os.remove(video.thumb)
+                except OSError:
+                    pass
+            session.delete(video)
+            session.commit()
 
 
 def delete_batch(vids: list[str]) -> int:
-    """Delete multiple videos by id.
-
-    CASCADE handles video_tag cleanup. Thumb files are also removed.
-    Returns: number of vids passed (regardless of whether they existed).
-    """
+    """批量删除视频。返回传入的数量。"""
     if not vids:
         return 0
-    conn = _connect()
-    ph = ",".join("?" * len(vids))
-    rows = conn.execute(f"SELECT thumb FROM videos WHERE id IN ({ph})", vids).fetchall()
-    for r in rows:
-        if r["thumb"] and os.path.isfile(r["thumb"]):
-            try:
-                os.remove(r["thumb"])
-            except OSError:
-                pass
-    conn.execute(f"DELETE FROM videos WHERE id IN ({ph})", vids)
-    conn.commit()
-    conn.close()
+    with get_session("video") as session:
+        stmt = select(Video).where(Video.id.in_(vids))
+        videos = session.exec(stmt).all()
+        for v in videos:
+            if v.thumb and os.path.isfile(v.thumb):
+                try:
+                    os.remove(v.thumb)
+                except OSError:
+                    pass
+            session.delete(v)
+        session.commit()
     return len(vids)
 
 
@@ -294,65 +214,54 @@ def delete_batch(vids: list[str]) -> int:
 # UPDATE
 # ══════════════════════════════════════════════════════════════════
 
+_ALLOWED_FIELDS = {
+    "path", "file_size", "duration_min", "thumb", "notes", "favorite",
+    "added_at", "vcodec", "acodec",
+}
+
 
 def update_one(vid: str, **kw):
-    """Update simple scalar fields of a video record.
-
-    Allowed fields: path, file_size, duration_min, thumb, notes, favorite, added_at.
-    Tags are managed via tagger.set_tags_for_video() — do NOT pass tags here.
-    """
-    allowed = {"path", "file_size", "duration_min", "thumb", "notes", "favorite", "added_at",
-               "vcodec", "acodec"}
-    updates = {k: v for k, v in kw.items() if k in allowed}
+    """更新视频的标量字段。不允许改 tags（用 set_tags / update_tags_batch）。"""
+    updates = {k: v for k, v in kw.items() if k in _ALLOWED_FIELDS}
     if not updates:
         return
-    conn = _connect()
-    sets = ", ".join(f"{k}=?" for k in updates)
-    conn.execute(f"UPDATE videos SET {sets} WHERE id=?", list(updates.values()) + [vid])
-    conn.commit()
-    conn.close()
+    with get_session("video") as session:
+        video = session.get(Video, vid)
+        if video:
+            for k, v in updates.items():
+                setattr(video, k, v)
+            session.add(video)
+            session.commit()
 
 
 def update_tags_batch(vids: list[str], tag_names: list[str]) -> int:
-    """Set the same tags for multiple videos, replacing any existing tags.
-
-    Operates directly on the video_tag join table in a single transaction.
-    Tags that don't exist yet are auto-created via tagger.tag_find_or_create().
-
-    Args:
-        vids: list of video IDs.
-        tag_names: list of tag name strings to assign to every video.
-
-    Returns: count of videos actually processed.
-    """
+    """批量设置视频标签（替换全部）。"""
     if not vids or not tag_names:
         return 0
 
     from components.tagger import tag_find_or_create
 
-    # Ensure all tags exist in the tag table (creates if missing)
     tag_ids = [tag_find_or_create(name)["id"] for name in tag_names]
 
-    conn = _connect()
-    ph = ",".join("?" * len(vids))
-    rows = conn.execute(f"SELECT md5 FROM videos WHERE id IN ({ph})", vids).fetchall()
-    md5s = [r[0] for r in rows]
-    if not md5s:
-        conn.close()
-        return 0
+    with get_session("video") as session:
+        stmt = select(Video).where(Video.id.in_(vids))
+        videos = session.exec(stmt).all()
+        md5s = [v.md5 for v in videos]
+        if not md5s:
+            return 0
 
-    # Replace all tags for these videos in one transaction
-    md5_ph = ",".join("?" * len(md5s))
-    conn.execute(f"DELETE FROM video_tag WHERE video_md5 IN ({md5_ph})", md5s)
+        # 删旧关联
+        del_stmt = select(VideoTagLink).where(VideoTagLink.video_md5.in_(md5s))
+        old_links = session.exec(del_stmt).all()
+        for link in old_links:
+            session.delete(link)
 
-    for md5 in md5s:
-        for tid in tag_ids:
-            conn.execute(
-                "INSERT OR IGNORE INTO video_tag(video_md5, tag_id) VALUES(?,?)",
-                (md5, tid))
+        # 建新关联
+        for md5 in md5s:
+            for tid in tag_ids:
+                session.add(VideoTagLink(video_md5=md5, tag_id=tid))
 
-    conn.commit()
-    conn.close()
+        session.commit()
     return len(md5s)
 
 
@@ -360,235 +269,181 @@ def update_tags_batch(vids: list[str], tag_names: list[str]) -> int:
 # TAG ASSOCIATION
 # ══════════════════════════════════════════════════════════════════
 
-
 def get_tags(md5_val: str) -> list[dict]:
-    """获取视频的所有标签"""
-    conn = _connect()
-    rows = conn.execute("""
-        SELECT t.id, t.name, t.slug, t.color, t.icon
-        FROM tag t JOIN video_tag vt ON t.id = vt.tag_id
-        WHERE vt.video_md5 = ? ORDER BY t.name
-    """, (md5_val,)).fetchall()
-    conn.close()
-    return [{"id": r[0], "name": r[1], "slug": r[2], "color": r[3], "icon": r[4]}
-            for r in rows]
+    """获取视频的所有标签。"""
+    with get_session("video") as session:
+        stmt = (
+            select(VideoTag)
+            .join(VideoTagLink, VideoTag.id == VideoTagLink.tag_id)
+            .where(VideoTagLink.video_md5 == md5_val)
+            .order_by(VideoTag.name)
+        )
+        tags = session.exec(stmt).all()
+        return [
+            {"id": t.id, "name": t.name, "slug": t.slug,
+             "color": t.color, "icon": t.icon}
+            for t in tags
+        ]
 
 
 def set_tags(md5_val: str, tag_names: list[str]):
-    """设置视频的标签（替换全部）"""
+    """设置视频的标签（替换全部）。"""
     from components.tagger import tag_find_or_create
-    conn = _connect()
+
     tag_ids = []
     for name in tag_names:
         t = tag_find_or_create(name)
-        if t: tag_ids.append(t["id"])
-    conn.execute("DELETE FROM video_tag WHERE video_md5=?", (md5_val,))
-    conn.executemany("INSERT OR IGNORE INTO video_tag(video_md5, tag_id) VALUES(?,?)",
-                     [(md5_val, tid) for tid in tag_ids])
-    conn.commit()
-    conn.close()
+        if t:
+            tag_ids.append(t["id"])
+
+    with get_session("video") as session:
+        # 删旧
+        old = session.exec(
+            select(VideoTagLink).where(VideoTagLink.video_md5 == md5_val)
+        ).all()
+        for link in old:
+            session.delete(link)
+        # 建新
+        for tid in tag_ids:
+            session.add(VideoTagLink(video_md5=md5_val, tag_id=tid))
+        session.commit()
 
 
 # ══════════════════════════════════════════════════════════════════
 # REPAIR
 # ══════════════════════════════════════════════════════════════════
 
-
 def repair_record(vid: str, on_step=None) -> dict:
-    """逐项检测并修复一条视频记录。
-
-    流程: 文件存在 → 文件有效 → 补 md5/quick_hash/file_size/duration/thumb.
-
-    Args:
-        vid: 视频ID
-        on_step: 可选回调 (step_name: str)，每步通知UI
-
-    Returns:
-        {"ok": True/False, "fixed": [...], "errors": [...]}
-    """
-    import os
+    """逐项检测并修复一条视频记录。"""
     from components.hashing import file_hash, quick_hash
-    from components.video.scanner import check_video_valid, get_video_duration, capture_thumb, thumb_path_for
+    from components.video.scanner import (
+        check_video_valid, get_video_duration,
+        capture_thumb, thumb_path_for,
+    )
 
     result = {"ok": False, "fixed": [], "errors": []}
 
-    def _step(s): on_step(s) if on_step else None
+    def _step(s):
+        if on_step:
+            on_step(s)
 
-    # ① 记录存在
     _step("① 查询记录")
     entry = get_one(vid)
     if not entry:
-        result["errors"].append("记录不存在"); return result
+        result["errors"].append("记录不存在")
+        return result
 
-    # ② 文件存在
     _step("② 检查文件")
     fp = entry["path"]
     if not os.path.exists(fp):
-        result["errors"].append("文件缺失"); return result
+        result["errors"].append("文件缺失")
+        return result
 
-    # ③ 文件有效
     _step("③ 检测有效性")
     ok, err = check_video_valid(fp)
     if not ok:
-        result["errors"].append(f"文件损坏: {err}"); return result
+        result["errors"].append(f"文件损坏: {err}")
+        return result
 
-    # ④ 逐项修复
-    conn = _connect()
-    try:
-        # md5
-        if not entry.get("md5"):
-            _step("④ 计算 md5")
-            fh = file_hash(fp)
-            if fh:
-                conn.execute("UPDATE videos SET md5=? WHERE id=?", (fh, vid))
-                result["fixed"].append("md5")
-                entry["md5"] = fh
+    with get_session("video") as session:
+        video = session.get(Video, vid)
+        if video is None:
+            result["errors"].append("记录不存在")
+            return result
 
-        # quick_hash
-        if not entry.get("quick_hash"):
-            _step("④ 计算 quick_hash")
-            qh = quick_hash(fp)
-            if qh:
-                conn.execute("UPDATE videos SET quick_hash=? WHERE id=?", (qh, vid))
-                result["fixed"].append("quick_hash")
+        try:
+            # md5
+            if not video.md5:
+                _step("④ 计算 md5")
+                fh = file_hash(fp)
+                if fh:
+                    video.md5 = fh
+                    result["fixed"].append("md5")
 
-        # file_size
-        if not entry.get("file_size"):
-            _step("④ 获取文件大小")
-            try:
-                sz = os.path.getsize(fp)
-                conn.execute("UPDATE videos SET file_size=? WHERE id=?", (sz, vid))
-                result["fixed"].append("file_size")
-            except Exception:
-                pass
+            # quick_hash
+            if not video.quick_hash:
+                _step("④ 计算 quick_hash")
+                qh = quick_hash(fp)
+                if qh:
+                    video.quick_hash = qh
+                    result["fixed"].append("quick_hash")
 
-        # duration
-        if not entry.get("duration_min"):
-            _step("④ 检测时长")
-            dur = get_video_duration(fp)
-            if dur:
-                conn.execute("UPDATE videos SET duration_min=? WHERE id=?", (dur, vid))
-                result["fixed"].append("duration")
+            # file_size
+            if not video.file_size:
+                _step("④ 获取文件大小")
+                try:
+                    video.file_size = os.path.getsize(fp)
+                    result["fixed"].append("file_size")
+                except Exception:
+                    pass
 
-        # 截图
-        thumb = entry.get("thumb", "")
-        if not thumb or not os.path.exists(thumb):
-            _step("④ 生成截图")
-            md5_val = entry.get("md5", "")
-            fn = os.path.basename(fp)
-            tp = thumb_path_for(md5_val or vid, fn)
-            os.makedirs(os.path.dirname(tp), exist_ok=True)
-            if capture_thumb(fp, tp):
-                conn.execute("UPDATE videos SET thumb=? WHERE id=?", (tp, vid))
-                result["fixed"].append("截图")
+            # duration
+            if not video.duration_min:
+                _step("④ 检测时长")
+                dur = get_video_duration(fp)
+                if dur:
+                    video.duration_min = dur
+                    result["fixed"].append("duration")
 
-        # 补编码信息
-        if not entry.get("vcodec") or not entry.get("acodec"):
-            _step("④ 探测编码")
-            try:
-                from components.transcode import probe
-                info = probe(fp)
-                if info:
-                    up = {}
-                    if info.get("vcodec"): up["vcodec"] = info["vcodec"]
-                    if info.get("acodec"): up["acodec"] = info["acodec"]
-                    if up:
-                        conn.execute(
-                            f"UPDATE videos SET {', '.join(f'{k}=?' for k in up)} WHERE id=?",
-                            list(up.values()) + [vid])
+            # thumb
+            thumb = video.thumb or ""
+            if not thumb or not os.path.exists(thumb):
+                _step("④ 生成截图")
+                md5_val = video.md5 or vid
+                fn = os.path.basename(fp)
+                tp = thumb_path_for(md5_val, fn)
+                os.makedirs(os.path.dirname(tp), exist_ok=True)
+                if capture_thumb(fp, tp):
+                    video.thumb = tp
+                    result["fixed"].append("截图")
+
+            # codec
+            if not video.vcodec or not video.acodec:
+                _step("④ 探测编码")
+                try:
+                    from components.transcode import probe
+                    info = probe(fp)
+                    if info:
+                        if info.get("vcodec"):
+                            video.vcodec = info["vcodec"]
+                        if info.get("acodec"):
+                            video.acodec = info["acodec"]
                         result["fixed"].append("编码")
-            except Exception:
-                pass
+                except Exception:
+                    pass
 
-        # 补横竖屏标签
-        if entry.get("md5"):
-            existing_tags = [t["name"] for t in get_tags(entry["md5"])]
-            has_orientation = any(t in ("横屏", "竖屏") for t in existing_tags)
-            if not has_orientation:
-                from components.video.scanner import get_video_resolution
-                w, h = get_video_resolution(fp)
-                if w > 0 and h > 0:
-                    orientation = "横屏" if w >= h else "竖屏"
-                    existing_tags.append(orientation)
-                    set_tags(entry["md5"], existing_tags)
-                    result["fixed"].append(orientation)
+            # orientation tag
+            if video.md5:
+                existing_tags = get_tags(video.md5)
+                existing_names = [t["name"] for t in existing_tags]
+                if not any(t in ("横屏", "竖屏") for t in existing_names):
+                    from components.video.scanner import get_video_resolution
+                    w, h = get_video_resolution(fp)
+                    if w > 0 and h > 0:
+                        orientation = "横屏" if w >= h else "竖屏"
+                        existing_names.append(orientation)
+                        set_tags(video.md5, existing_names)
+                        result["fixed"].append(orientation)
 
-        conn.commit()
-        result["ok"] = True
-    except Exception as e:
-        result["errors"].append(str(e))
-    finally:
-        conn.close()
+            session.add(video)
+            session.commit()
+            result["ok"] = True
+        except Exception as e:
+            session.rollback()
+            result["errors"].append(str(e))
 
     return result
 
 
-# ══════════════════════════════════════════════════════════════════
-# STATS
-# ══════════════════════════════════════════════════════════════════
-
-
-def stats() -> dict:
-    """Library statistics.
-
-    Returns: {
-        "total": int,               # total video count
-        "broken": int,              # videos whose file path no longer exists
-        "total_duration": float,    # sum of all durations in minutes
-        "tags": {name: count, ...}  # flat tag distribution across all videos
-    }
-    """
-    conn = _connect()
-    total = conn.execute("SELECT COUNT(*) FROM videos").fetchone()[0]
-
-    rows = conn.execute("SELECT path FROM videos").fetchall()
-    broken = sum(1 for r in rows if not os.path.exists(r[0]))
-
-    total_dur = conn.execute(
-        "SELECT COALESCE(SUM(duration_min), 0) FROM videos").fetchone()[0]
-
-    # Flat tag distribution across all tags (no hierarchy)
-    tag_rows = conn.execute("""
-        SELECT t.name, COUNT(DISTINCT vt.video_md5) AS c
-        FROM tag t
-        JOIN video_tag vt ON t.id = vt.tag_id
-        GROUP BY t.name
-        ORDER BY c DESC
-    """).fetchall()
-    tag_stats = {r["name"]: r["c"] for r in tag_rows}
-
-    conn.close()
-    return {
-        "total": total,
-        "broken": broken,
-        "total_duration": total_dur,
-        "tags": tag_stats,
-    }
-
-
-# ══════════════════════════════════════════════════════════════════
-# BATCH REPAIR / CHECK
-# ══════════════════════════════════════════════════════════════════
-
-
 def repair_all_records(on_progress=None) -> dict:
-    """批量修复所有视频记录。
-
-    Args:
-        on_progress: 回调 (done, total, msg)
-
-    Returns:
-        {"total": int, "fixed": int, "skipped": int, "errors": int}
-    """
-    conn = _connect()
-    rows = conn.execute("SELECT id FROM videos ORDER BY id").fetchall()
-    conn.close()
+    """批量修复所有视频记录。"""
+    with get_session("video") as session:
+        rows = session.exec(select(Video.id).order_by(Video.id)).all()
 
     total = len(rows)
     fixed = skipped = errors = 0
 
-    for i, r in enumerate(rows):
-        vid = r[0]
+    for i, vid in enumerate(rows):
         res = repair_record(vid)
         if res["ok"]:
             if res["fixed"]:
@@ -597,7 +452,6 @@ def repair_all_records(on_progress=None) -> dict:
                 skipped += 1
         else:
             errors += 1
-
         if on_progress:
             on_progress(i + 1, total,
                         f"[{i+1}/{total}] 修复{fixed} 跳过{skipped} 失败{errors}")
@@ -606,32 +460,17 @@ def repair_all_records(on_progress=None) -> dict:
 
 
 def check_all_records(on_progress=None) -> dict:
-    """全量检查所有视频记录，分类问题。
-
-    Args:
-        on_progress: 回调 (done, total, msg)
-
-    Returns:
-        {"total": int, "ok": int,
-         "missing_file": [{id, path}],
-         "corrupted": [{id, path}],
-         "try_find": [{id, path, md5}],
-         "missing_hash": [{id, path}],
-         "missing_duration": [{id, path}],
-         "missing_thumb": [{id, path}],
-         "missing_size": [{id, path}]}
-    """
+    """全量检查所有视频记录，分类问题。"""
     from components.video.scanner import scan_videos, check_video_valid
     from components.library import current_path
 
     library_root = current_path()
     video_dir = os.path.join(library_root, "视频") if library_root else ""
 
-    conn = _connect()
-    rows = conn.execute(
-        "SELECT id, md5, path, file_size, duration_min, thumb "
-        "FROM videos ORDER BY id").fetchall()
-    conn.close()
+    with get_session("video") as session:
+        rows = session.exec(
+            select(Video).order_by(Video.id)
+        ).all()
 
     total = len(rows)
     result = {
@@ -641,45 +480,79 @@ def check_all_records(on_progress=None) -> dict:
         "missing_size": [],
     }
 
-    # 扫描库中实际文件 → 用于 try_find
     lib_files = {}
     if os.path.isdir(video_dir):
         for fp in scan_videos(video_dir):
             lib_files[os.path.basename(fp)] = fp
 
-    for i, r in enumerate(rows):
-        vid = r["id"]; path = r["path"]; md5_val = r["md5"]
+    for i, video in enumerate(rows):
+        vid = video.id
+        path = video.path
         info = {"id": vid, "path": path}
 
         if on_progress:
-            on_progress(i + 1, total, f"[{i+1}/{total}] 检查: {os.path.basename(path)}")
+            on_progress(i + 1, total,
+                        f"[{i+1}/{total}] 检查: {os.path.basename(path)}")
 
-        # 文件丢失
         if not os.path.isfile(path):
             result["missing_file"].append(info)
-            # 尝试在库中找到
             fn = os.path.basename(path)
             if fn in lib_files:
-                result["try_find"].append({**info, "md5": md5_val,
-                                           "found_path": lib_files[fn]})
+                result["try_find"].append({
+                    **info, "md5": video.md5,
+                    "found_path": lib_files[fn],
+                })
             continue
 
-        # 文件损坏
         ok_valid, err = check_video_valid(path)
         if not ok_valid:
             result["corrupted"].append(info)
             continue
 
-        # 缺字段
-        if not md5_val:
+        if not video.md5:
             result["missing_hash"].append(info)
-        if not r["duration_min"]:
+        if not video.duration_min:
             result["missing_duration"].append(info)
-        if not r["thumb"] or not os.path.exists(r["thumb"]):
+        if not video.thumb or not os.path.exists(video.thumb):
             result["missing_thumb"].append(info)
-        if not r["file_size"]:
+        if not video.file_size:
             result["missing_size"].append(info)
 
         result["ok"] += 1
 
     return result
+
+
+# ══════════════════════════════════════════════════════════════════
+# STATS
+# ══════════════════════════════════════════════════════════════════
+
+def stats() -> dict:
+    """库统计。"""
+    with get_session("video") as session:
+        total = session.exec(select(func.count()).select_from(Video)).one()
+
+        # broken count
+        all_paths = session.exec(select(Video.path)).all()
+        broken = sum(1 for p in all_paths if not os.path.exists(p))
+
+        total_dur = session.exec(
+            select(func.coalesce(func.sum(Video.duration_min), 0.0))
+        ).one()
+
+        # tag distribution
+        tag_stmt = (
+            select(VideoTag.name, func.count(func.distinct(VideoTagLink.video_md5)).label("c"))
+            .join(VideoTagLink, VideoTag.id == VideoTagLink.tag_id)
+            .group_by(VideoTag.name)
+            .order_by(func.count(func.distinct(VideoTagLink.video_md5)).desc())
+        )
+        tag_rows = session.exec(tag_stmt).all()
+        tag_dist = {name: c for name, c in tag_rows}
+
+    return {
+        "total": total,
+        "broken": broken,
+        "total_duration": round(total_dur, 1),
+        "tags": tag_dist,
+    }

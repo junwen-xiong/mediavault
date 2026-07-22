@@ -1,0 +1,162 @@
+"""
+MediaVault SQLModel 表定义 — 单一真相源。
+
+两个独立 SQLite 数据库: video.db + image.db。
+通过两个 SQLModel 子类分别绑定独立的 MetaData:
+  VideoModel → video_metadata → video.db
+  ImageModel → image_metadata → image.db
+"""
+
+from typing import Optional
+from sqlalchemy import MetaData
+from sqlmodel import SQLModel, Field, Relationship
+
+# ══════════════════════════════════════════════════════════════════
+# 独立 MetaData
+# ══════════════════════════════════════════════════════════════════
+
+video_metadata = MetaData()
+image_metadata = MetaData()
+
+
+class VideoModel(SQLModel):
+    """video.db 所有表的基类，绑定 video_metadata。"""
+    metadata = video_metadata
+
+
+class ImageModel(SQLModel):
+    """image.db 所有表的基类，绑定 image_metadata。"""
+    metadata = image_metadata
+
+
+# ══════════════════════════════════════════════════════════════════
+# video.db 模型
+# ══════════════════════════════════════════════════════════════════
+
+class VideoTag(VideoModel, table=True):
+    """video.db 的标签表。"""
+    __tablename__ = "tag"
+    id: Optional[int] = Field(default=None, primary_key=True)
+    name: str = Field(max_length=128, index=True, unique=True)
+    slug: str = Field(default="", max_length=128)
+    color: str = Field(default="#636e72", max_length=16)
+    icon: str = Field(default="", max_length=64)
+    created_at: str = Field(default="", max_length=32)
+
+
+class VideoTagLink(VideoModel, table=True):
+    """视频-标签多对多中间表。"""
+    __tablename__ = "video_tag"
+    video_md5: str = Field(foreign_key="videos.md5", primary_key=True)
+    tag_id: int = Field(foreign_key="tag.id", primary_key=True)
+
+
+class Video(VideoModel, table=True):
+    """视频表。"""
+    __tablename__ = "videos"
+    id: str = Field(primary_key=True)
+    md5: str = Field(unique=True, index=True)
+    quick_hash: str = Field(default="")
+    path: str = Field(index=True)
+    file_size: int = Field(default=0)
+    duration_min: float = Field(default=0.0)
+    thumb: str = Field(default="")
+    added_at: str = Field(default="")
+    notes: str = Field(default="")
+    favorite: int = Field(default=0)
+    vcodec: str = Field(default="")
+    acodec: str = Field(default="")
+
+    tags: list[VideoTag] = Relationship(
+        link_model=VideoTagLink,
+        sa_relationship_kwargs={"lazy": "selectin"},
+    )
+
+    def to_dict(self, with_tags: bool = True) -> dict:
+        d = {
+            "id": self.id, "md5": self.md5, "quick_hash": self.quick_hash,
+            "path": self.path, "file_size": self.file_size,
+            "duration_min": self.duration_min, "thumb": self.thumb,
+            "added_at": self.added_at, "notes": self.notes,
+            "favorite": self.favorite, "vcodec": self.vcodec,
+            "acodec": self.acodec,
+        }
+        if with_tags and self.tags is not None:
+            d["tags"] = [t.name for t in self.tags]
+        else:
+            d["tags"] = []
+        return d
+
+
+class VideoSeriesItem(VideoModel, table=True):
+    """视频系列绑定。"""
+    __tablename__ = "video_series"
+    id: Optional[int] = Field(default=None, primary_key=True)
+    series_name: str = Field(index=True)
+    video_id: str = Field(foreign_key="videos.id")
+    sort_order: float = Field(default=0.0)
+
+
+# ══════════════════════════════════════════════════════════════════
+# image.db 模型
+# ══════════════════════════════════════════════════════════════════
+
+class ImageTag(ImageModel, table=True):
+    """image.db 的标签表。"""
+    __tablename__ = "tag"
+    id: Optional[int] = Field(default=None, primary_key=True)
+    name: str = Field(max_length=128, index=True, unique=True)
+    slug: str = Field(default="", max_length=128)
+    color: str = Field(default="#636e72", max_length=16)
+    icon: str = Field(default="", max_length=64)
+    created_at: str = Field(default="", max_length=32)
+
+
+class AlbumTagLink(ImageModel, table=True):
+    """图集-标签多对多中间表。"""
+    __tablename__ = "album_tag"
+    album_fingerprint: str = Field(foreign_key="albums.fingerprint", primary_key=True)
+    tag_id: int = Field(foreign_key="tag.id", primary_key=True)
+
+
+class Album(ImageModel, table=True):
+    """图集表。"""
+    __tablename__ = "albums"
+    id: str = Field(primary_key=True)
+    name: str = ""
+    path: str = Field(index=True)
+    fingerprint: str = Field(unique=True, index=True)
+    image_count: int = Field(default=0)
+    file_size: int = Field(default=0)
+    cover: str = Field(default="")
+    added_at: str = Field(default="")
+    notes: str = Field(default="")
+    favorite: int = Field(default=0)
+
+    tags: list[ImageTag] = Relationship(
+        link_model=AlbumTagLink,
+        sa_relationship_kwargs={"lazy": "selectin"},
+    )
+
+    def to_dict(self, with_tags: bool = True) -> dict:
+        d = {
+            "id": self.id, "name": self.name, "path": self.path,
+            "fingerprint": self.fingerprint, "image_count": self.image_count,
+            "file_size": self.file_size, "cover": self.cover,
+            "added_at": self.added_at, "notes": self.notes,
+            "favorite": self.favorite,
+        }
+        if with_tags and self.tags is not None:
+            d["tags"] = [t.name for t in self.tags]
+        else:
+            d["tags"] = []
+        return d
+
+
+class ImageSeriesItem(ImageModel, table=True):
+    """图集系列绑定。"""
+    __tablename__ = "image_series"
+    id: Optional[int] = Field(default=None, primary_key=True)
+    series_name: str = Field(index=True)
+    album_id: str = Field(foreign_key="albums.id")
+    sort_order: float = Field(default=0.0)

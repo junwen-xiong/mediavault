@@ -34,9 +34,10 @@ from components import library
 from components.tagger import load_duration, tag_list
 from components.video.scanner import scan_videos
 from components.hashing import file_hash
-from components.video.ingest import ingest_files
+from components.app import ingest_files, ingest_albums
 from components.fileops import batch_rename as fb_rename, compute_name
-from components.database.video import hashes_exist, _connect
+from components.database.video import hashes_exist
+from components.database.session import get_session
 
 from ui_qt.worker import BatchWorker, LongWorker
 from ui_qt.styles import C
@@ -949,7 +950,7 @@ class ImportPage(QWidget):
         progress_dlg._import_active = True
         progress_dlg.show()
 
-        from components.image.ingest import ingest_albums
+        from components.app import ingest_albums
 
         def task(report):
             return ingest_albums(albums, on_album=report)
@@ -1085,13 +1086,13 @@ class ImportPage(QWidget):
                 qh_list = [f["qh"] for f in results if f["qh"]]
                 existing_qh = set()
                 if qh_list:
-                    conn = _connect()
-                    ph = ','.join('?' * len(qh_list))
-                    rows = conn.execute(
-                        f"SELECT quick_hash FROM videos WHERE quick_hash IN ({ph})",
-                        qh_list).fetchall()
-                    conn.close()
-                    existing_qh = {r[0] for r in rows}
+                    from components.models import Video
+                    from sqlmodel import select
+                    with get_session("video") as session:
+                        rows = session.exec(
+                            select(Video.quick_hash).where(Video.quick_hash.in_(qh_list))
+                        ).all()
+                    existing_qh = set(rows)
                 # full MD5 确认
                 md5_list = [f["md5"] for f in results if f["md5"] and f["qh"] in existing_qh]
                 full_existing = hashes_exist(md5_list) if md5_list else set()

@@ -1,284 +1,38 @@
 """
-标签管理模块 v3 — 扁平多对多标签 CRUD
+标签管理模块 v3 — SQLModel 扁平多对多标签 CRUD
 
 ==== 标签模型 ====
-  全局标签表 tag: id, name, slug, color, icon, created_at
-  视频-标签关联: video_tag(video_md5, tag_id)
-  图集-标签关联: album_tag(album_fingerprint, tag_id)
-
-==== 权限模型 ====
-  桌面端: 创建/删除/编辑/合并标签
-  Web端:  创建标签 / 给素材打标签 / 解绑标签（不能删除标签本体）
+  video.db → VideoTag   image.db → ImageTag  （两张物理独立的 tag 表，结构一致）
+  视频-标签关联: VideoTagLink(video_md5, tag_id)
+  图集-标签关联: AlbumTagLink(album_fingerprint, tag_id)
 
 ==== API ====
-  tag_create(name, slug, color, icon) → dict     # 创建标签
-  tag_delete(tag_id)                               # 删除标签（高危）
-  tag_find_or_create(name) → dict                  # 查找或创建（日常使用）
-  tag_list() → list[dict]                          # 所有标签含使用计数
-  tag_search(query) → list[dict]                   # 模糊搜索
-  tag_update(tag_id, **kw)                         # 更新元数据
-  tag_get(name) → dict | None                      # 按名取标签
-  get_tags_for_video(md5) → list[dict]             # 视频的标签
-  get_tags_for_album(fp) → list[dict]              # 图集的标签
-  set_tags_for_video(md5, tag_names)               # 设置视频标签
-  set_tags_for_album(fp, tag_names)                # 设置图集标签
-  tag_usage_stats() → dict                         # 使用统计
-  merge_tags(old_name, new_name)                   # 合并标签
-
-==== 辅助 ====
-  _auto_slug(name) → str                           # 自动生成slug
-  duration_tag(minutes, production) → str          # 时长判定（可选辅助）
-  image_scale_tag(count, category) → str           # 图集张数判定（可选辅助）
+  tag_create(name, slug, color, icon) → dict
+  tag_delete(tag_id)
+  tag_find_or_create(name) → dict
+  tag_list() → list[dict]
+  tag_search(query) → list[dict]
+  tag_update(tag_id, **kw)
+  tag_get(name) → dict | None
+  get_tags_for_video(md5) → list[dict]
+  get_tags_for_album(fp) → list[dict]
+  set_tags_for_video(md5, tag_names)
+  set_tags_for_album(fp, tag_names)
+  tag_usage_stats() → dict
+  merge_tags(old_name, new_name)
 """
 
-import os, json, sqlite3, logging, re
+import os, json, logging, re, hashlib
 from typing import Optional
+from collections import defaultdict
+
+from components.models import VideoTag, ImageTag, VideoTagLink, AlbumTagLink
+from components.database.session import get_session
 
 _log = logging.getLogger("tagger")
 
 
-def _data_dir() -> str:
-    from components.library import DATA_DIR
-    return DATA_DIR
-
-
-def _current_id() -> str:
-    from components.library import current_id
-    return current_id()
-
-
-def _db_path(db_type: str = "video") -> str:
-    cid = _current_id()
-    if not cid:
-        return ""
-    return os.path.join(_data_dir(), cid, f"{db_type}.db")
-
-# ══════════════════════════════════════════════════════════════
-# 标签 CRUD
-# ══════════════════════════════════════════════════════════════
-
-
-def tag_create(name: str, slug: str = "", color: str = "",
-               icon: str = "") -> dict:
-    """创建新标签。slug/color 为空则自动生成。"""
-    slug = slug or _auto_slug(name)
-    color = color or _auto_color(name)
-    # 写入两个库的 tag 表
-    for db_type in ("video", "image"):
-        fp = _db_path(db_type)
-        if os.path.exists(fp):
-            conn = sqlite3.connect(fp)
-            conn.execute("PRAGMA journal_mode=WAL")
-            conn.execute(
-                "INSERT OR IGNORE INTO tag(name, slug, color, icon) VALUES(?,?,?,?)",
-                (name, slug, color, icon))
-            conn.commit()
-            conn.close()
-    _log.info("标签已创建: %s (slug=%s)", name, slug)
-    return tag_get(name) or {"name": name, "slug": slug, "color": color, "icon": icon}
-
-
-def tag_delete(tag_id: int):
-    """删除标签本体（高危操作，仅桌面端）。关联自动级联删除。"""
-    for db_type in ("video", "image"):
-        fp = _db_path(db_type)
-        if os.path.exists(fp):
-            conn = sqlite3.connect(fp)
-            conn.execute("PRAGMA journal_mode=WAL")
-            conn.execute("PRAGMA foreign_keys=ON")
-            conn.execute("DELETE FROM tag WHERE id=?", (tag_id,))
-            conn.commit()
-            conn.close()
-    _log.warning("标签已删除: id=%s", tag_id)
-
-
-def tag_find_or_create(name: str) -> dict:
-    """查找标签，不存在则自动创建。日常打标签的主入口。"""
-    t = tag_get(name)
-    if t:
-        return t
-    return tag_create(name)
-
-
-def tag_get(name: str) -> Optional[dict]:
-    """按名称获取标签。"""
-    fp = _db_path("video")
-    if not os.path.exists(fp):
-        return None
-    conn = sqlite3.connect(fp)
-    row = conn.execute(
-        "SELECT id, name, slug, color, icon FROM tag WHERE name=?",
-        (name,)).fetchone()
-    conn.close()
-    if row:
-        return {"id": row[0], "name": row[1], "slug": row[2],
-                "color": row[3], "icon": row[4]}
-    return None
-
-
-def tag_list() -> list[dict]:
-    """所有标签列表，含使用计数。"""
-    cid = _current_id()
-    if not cid:
-        return []
-    stats = tag_usage_stats()
-    fp = _db_path("video")
-    if not os.path.exists(fp):
-        return []
-    conn = sqlite3.connect(fp)
-    try:
-        rows = conn.execute(
-            "SELECT id, name, slug, color, icon FROM tag ORDER BY name").fetchall()
-    except Exception:
-        conn.close()
-        return []
-    conn.close()
-    return [{"id": r[0], "name": r[1], "slug": r[2], "color": r[3],
-             "icon": r[4],
-             "count": stats.get(r[1], {}).get("total", 0)}
-            for r in rows]
-
-
-def tag_search(query: str) -> list[dict]:
-    """模糊搜索标签（按名称或slug）。"""
-    fp = _db_path("video")
-    if not os.path.exists(fp):
-        return []
-    conn = sqlite3.connect(fp)
-    pattern = f"%{query}%"
-    rows = conn.execute(
-        "SELECT id, name, slug, color, icon FROM tag "
-        "WHERE name LIKE ? OR slug LIKE ? ORDER BY name",
-        (pattern, pattern)).fetchall()
-    conn.close()
-    return [{"id": r[0], "name": r[1], "slug": r[2], "color": r[3], "icon": r[4]}
-            for r in rows]
-
-
-def tag_update(tag_id: int, **kwargs):
-    """更新标签元数据。"""
-    allowed = {"name", "slug", "color", "icon"}
-    updates = {k: v for k, v in kwargs.items() if k in allowed}
-    if not updates:
-        return
-    for db_type in ("video", "image"):
-        fp = _db_path(db_type)
-        if os.path.exists(fp):
-            conn = sqlite3.connect(fp)
-            conn.execute("PRAGMA journal_mode=WAL")
-            sets = ", ".join(f"{k}=?" for k in updates)
-            vals = list(updates.values()) + [tag_id]
-            conn.execute(f"UPDATE tag SET {sets} WHERE id=?", vals)
-            conn.commit()
-            conn.close()
-
-# ══════════════════════════════════════════════════════════════
-# 素材-标签关联
-# ══════════════════════════════════════════════════════════════
-
-
-def get_tags_for_video(md5: str) -> list[dict]:
-    from components.database.video import get_tags
-    return get_tags(md5)
-
-def get_tags_for_album(fp_print: str) -> list[dict]:
-    from components.database.image import get_tags
-    return get_tags(fp_print)
-
-def set_tags_for_video(md5: str, tag_names: list[str]):
-    from components.database.video import set_tags
-    set_tags(md5, tag_names)
-
-def set_tags_for_album(fp_print: str, tag_names: list[str]):
-    from components.database.image import set_tags
-    set_tags(fp_print, tag_names)
-
-
-def tag_usage_stats() -> dict:
-    """统计每个标签在视频和图集中的使用次数。
-
-    Returns:
-        {name: {"videos": N, "albums": M, "total": N+M}}
-    """
-    from collections import defaultdict
-    stats = defaultdict(lambda: {"videos": 0, "albums": 0, "total": 0})
-
-    try:
-        # 视频
-        vfp = _db_path("video")
-        if os.path.exists(vfp):
-            conn = sqlite3.connect(vfp)
-            rows = conn.execute("""
-                SELECT t.name, COUNT(*)
-                FROM tag t JOIN video_tag vt ON t.id = vt.tag_id
-                GROUP BY t.name
-            """).fetchall()
-            conn.close()
-            for name, cnt in rows:
-                stats[name]["videos"] = cnt
-                stats[name]["total"] += cnt
-
-        # 图集
-        ifp = _db_path("image")
-        if os.path.exists(ifp):
-            conn = sqlite3.connect(ifp)
-            rows = conn.execute("""
-                SELECT t.name, COUNT(*)
-                FROM tag t JOIN album_tag at2 ON t.id = at2.tag_id
-                GROUP BY t.name
-            """).fetchall()
-            conn.close()
-            for name, cnt in rows:
-                stats[name]["albums"] = cnt
-                stats[name]["total"] += cnt
-    except Exception as e:
-        _log.warning("标签使用统计失败: %s", e)
-
-    return dict(stats)
-
-
-def merge_tags(old_name: str, new_name: str):
-    """合并标签：将 old_name 的全部引用替换为 new_name。
-
-    视频和图集库均处理。完成后删除旧标签。
-    """
-    old = tag_get(old_name)
-    new = tag_find_or_create(new_name)
-    if not old or not new:
-        return
-    old_id, new_id = old["id"], new["id"]
-
-    for db_type, join_table, fk_col in [
-        ("video", "video_tag", "video_md5"),
-        ("image", "album_tag", "album_fingerprint"),
-    ]:
-        fp = _db_path(db_type)
-        if not os.path.exists(fp):
-            continue
-        conn = sqlite3.connect(fp)
-        conn.execute("PRAGMA journal_mode=WAL")
-        conn.execute("PRAGMA foreign_keys=ON")
-        # 更新已存在(new)或已存在(old)但未存在(new)的关联
-        conn.execute(f"""
-            INSERT OR IGNORE INTO {join_table}({fk_col}, tag_id)
-            SELECT {fk_col}, ? FROM {join_table} WHERE tag_id=?
-        """, (new_id, old_id))
-        conn.execute(f"DELETE FROM {join_table} WHERE tag_id=?", (old_id,))
-        conn.commit()
-        # 删除旧标签
-        conn.execute("DELETE FROM tag WHERE id=?", (old_id,))
-        conn.commit()
-        conn.close()
-
-    _log.info("标签合并完成: %s → %s", old_name, new_name)
-
-# ══════════════════════════════════════════════════════════════
-# 辅助
-# ══════════════════════════════════════════════════════════════
-
-
 def _auto_color(name: str) -> str:
-    """为新标签分配一个好颜色（避免灰扑扑）"""
     _color_map = {
         "横屏": "#60a5fa", "竖屏": "#fd79a8",
         "喜欢": "#00b894", "无感": "#636e72", "不喜欢": "#e17055", "垃圾": "#d63031",
@@ -289,14 +43,11 @@ def _auto_color(name: str) -> str:
     }
     if name in _color_map:
         return _color_map[name]
-    # 没匹配的用 HSL 根据 name hash 生成个性颜色
-    import hashlib
     h = int(hashlib.md5(name.encode()).hexdigest()[:4], 16) % 360
     return f"hsl({h}, 60%, 55%)"
 
 
 def _auto_slug(name: str) -> str:
-    """根据中文标签名自动生成英文 slug。"""
     _builtin = {
         "喜欢": "like", "无感": "neutral", "不喜欢": "dislike", "垃圾": "trash",
         "真人": "real", "2D": "2d", "3D": "3d",
@@ -313,7 +64,237 @@ def _auto_slug(name: str) -> str:
 
 
 # ══════════════════════════════════════════════════════════════
-# 时长/张数判定（可选辅助，不强制）
+# 标签 CRUD
+# ══════════════════════════════════════════════════════════════
+
+def tag_create(name: str, slug: str = "", color: str = "",
+               icon: str = "") -> dict:
+    """创建新标签。同时写入 video.db 和 image.db 的 tag 表。"""
+    slug = slug or _auto_slug(name)
+    color = color or _auto_color(name)
+
+    for db_type in ("video", "image"):
+        TagCls = VideoTag if db_type == "video" else ImageTag
+        with get_session(db_type) as session:
+            # check existing
+            existing = session.exec(
+                __import__("sqlmodel").select(TagCls).where(TagCls.name == name)
+            ).first()
+            if existing:
+                continue
+            tag = TagCls(name=name, slug=slug, color=color, icon=icon)
+            session.add(tag)
+            session.commit()
+
+    _log.info("标签已创建: %s (slug=%s)", name, slug)
+    return tag_get(name) or {"name": name, "slug": slug, "color": color, "icon": icon}
+
+
+def tag_delete(tag_id: int):
+    """删除标签本体（高危操作，仅桌面端）。先清关联再删标签。"""
+    from sqlmodel import select as _s
+
+    for db_type, TagCls, LinkCls in [
+        ("video", VideoTag, VideoTagLink),
+        ("image", ImageTag, AlbumTagLink),
+    ]:
+        with get_session(db_type) as session:
+            # 先删所有关联
+            links = session.exec(_s(LinkCls).where(LinkCls.tag_id == tag_id)).all()
+            for link in links:
+                session.delete(link)
+            session.flush()
+            # 再删标签本体
+            tag = session.get(TagCls, tag_id)
+            if tag:
+                session.delete(tag)
+            session.commit()
+    _log.warning("标签已删除: id=%s", tag_id)
+
+
+def tag_find_or_create(name: str) -> dict:
+    """查找标签，不存在则自动创建。"""
+    t = tag_get(name)
+    if t:
+        return t
+    return tag_create(name)
+
+
+def tag_get(name: str) -> Optional[dict]:
+    """按名称获取标签（从 video.db 的 tag 表查）。"""
+    with get_session("video") as session:
+        from sqlmodel import select as _s
+        tag = session.exec(
+            _s(VideoTag).where(VideoTag.name == name)
+        ).first()
+        if tag:
+            return {"id": tag.id, "name": tag.name, "slug": tag.slug,
+                    "color": tag.color, "icon": tag.icon}
+    return None
+
+
+def tag_list() -> list[dict]:
+    """所有标签列表，含使用计数。"""
+    stats = tag_usage_stats()
+    with get_session("video") as session:
+        from sqlmodel import select as _s
+        tags = session.exec(_s(VideoTag).order_by(VideoTag.name)).all()
+        return [
+            {"id": t.id, "name": t.name, "slug": t.slug,
+             "color": t.color, "icon": t.icon,
+             "count": stats.get(t.name, {}).get("total", 0)}
+            for t in tags
+        ]
+
+
+def tag_search(query: str) -> list[dict]:
+    """模糊搜索标签（按名称或slug）。"""
+    with get_session("video") as session:
+        from sqlmodel import select as _s, or_ as _or
+        pattern = f"%{query}%"
+        tags = session.exec(
+            _s(VideoTag).where(
+                _or(VideoTag.name.contains(query),
+                    VideoTag.slug.contains(query))
+            ).order_by(VideoTag.name)
+        ).all()
+        return [
+            {"id": t.id, "name": t.name, "slug": t.slug,
+             "color": t.color, "icon": t.icon}
+            for t in tags
+        ]
+
+
+def tag_update(tag_id: int, **kwargs):
+    """更新标签元数据（同步到两个库）。"""
+    allowed = {"name", "slug", "color", "icon"}
+    updates = {k: v for k, v in kwargs.items() if k in allowed}
+    if not updates:
+        return
+
+    for db_type, TagCls in [("video", VideoTag), ("image", ImageTag)]:
+        with get_session(db_type) as session:
+            tag = session.get(TagCls, tag_id)
+            if tag:
+                for k, v in updates.items():
+                    setattr(tag, k, v)
+                session.add(tag)
+                session.commit()
+
+
+# ══════════════════════════════════════════════════════════════
+# 素材-标签关联（委托给 database 模块）
+# ══════════════════════════════════════════════════════════════
+
+def get_tags_for_video(md5: str) -> list[dict]:
+    from components.database.video import get_tags
+    return get_tags(md5)
+
+
+def get_tags_for_album(fp_print: str) -> list[dict]:
+    from components.database.image import get_tags
+    return get_tags(fp_print)
+
+
+def set_tags_for_video(md5: str, tag_names: list[str]):
+    from components.database.video import set_tags
+    set_tags(md5, tag_names)
+
+
+def set_tags_for_album(fp_print: str, tag_names: list[str]):
+    from components.database.image import set_tags
+    set_tags(fp_print, tag_names)
+
+
+# ══════════════════════════════════════════════════════════════
+# 使用统计
+# ══════════════════════════════════════════════════════════════
+
+def tag_usage_stats() -> dict:
+    """统计每个标签在视频和图集中的使用次数。"""
+    from sqlmodel import select as _s, func
+
+    stats = defaultdict(lambda: {"videos": 0, "albums": 0, "total": 0})
+
+    try:
+        with get_session("video") as session:
+            stmt = (
+                _s(VideoTag.name, func.count().label("cnt"))
+                .join(VideoTagLink, VideoTag.id == VideoTagLink.tag_id)
+                .group_by(VideoTag.name)
+            )
+            for name, cnt in session.exec(stmt).all():
+                stats[name]["videos"] = cnt
+                stats[name]["total"] += cnt
+    except Exception as e:
+        _log.warning("视频标签统计失败: %s", e)
+
+    try:
+        with get_session("image") as session:
+            stmt = (
+                _s(ImageTag.name, func.count().label("cnt"))
+                .join(AlbumTagLink, ImageTag.id == AlbumTagLink.tag_id)
+                .group_by(ImageTag.name)
+            )
+            for name, cnt in session.exec(stmt).all():
+                stats[name]["albums"] = cnt
+                stats[name]["total"] += cnt
+    except Exception as e:
+        _log.warning("图集标签统计失败: %s", e)
+
+    return dict(stats)
+
+
+# ══════════════════════════════════════════════════════════════
+# 合并标签
+# ══════════════════════════════════════════════════════════════
+
+def merge_tags(old_name: str, new_name: str):
+    """合并标签：将 old_name 的全部引用替换为 new_name，完成后删除旧标签。"""
+    old = tag_get(old_name)
+    new = tag_find_or_create(new_name)
+    if not old or not new:
+        return
+    old_id, new_id = old["id"], new["id"]
+
+    # video.db
+    with get_session("video") as session:
+        links = session.exec(
+            __import__("sqlmodel").select(VideoTagLink).where(
+                VideoTagLink.tag_id == old_id)
+        ).all()
+        for link in links:
+            # insert new if not exists
+            existing = session.get(VideoTagLink, (link.video_md5, new_id))
+            if not existing:
+                session.add(VideoTagLink(video_md5=link.video_md5, tag_id=new_id))
+            session.delete(link)
+        old_tag = session.get(VideoTag, old_id)
+        if old_tag:
+            session.delete(old_tag)
+        session.commit()
+
+    # image.db
+    with get_session("image") as session:
+        links = session.exec(
+            __import__("sqlmodel").select(AlbumTagLink).where(
+                AlbumTagLink.tag_id == old_id)
+        ).all()
+        for link in links:
+            existing = session.get(AlbumTagLink, (link.album_fingerprint, new_id))
+            if not existing:
+                session.add(AlbumTagLink(album_fingerprint=link.album_fingerprint, tag_id=new_id))
+            session.delete(link)
+        old_tag = session.get(ImageTag, old_id)
+        if old_tag:
+            session.delete(old_tag)
+        session.commit()
+
+    _log.info("标签合并完成: %s → %s", old_name, new_name)
+
+
+# ══════════════════════════════════════════════════════════════
+# 时长/张数判定（纯配置，不涉及 DB）
 # ══════════════════════════════════════════════════════════════
 
 DEFAULT_DURATION = {
@@ -324,7 +305,8 @@ IMAGE_SCALE_DEFAULT = {"漫画": "50", "写真": "80", "cosplay": "30"}
 
 
 def _config_path() -> str:
-    return os.path.join(_data_dir(), _current_id(), "config.json")
+    from components.library import DATA_DIR, current_id
+    return os.path.join(DATA_DIR, current_id(), "config.json")
 
 
 def _load_config() -> dict:

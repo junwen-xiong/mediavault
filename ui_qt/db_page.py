@@ -159,24 +159,21 @@ class DbPage(QWidget):
             loaded = Signal(object)
             def run(self):
                 try:
+                    from components.database.session import get_session
+                    from components.models import Video, Album
+                    from sqlmodel import select
                     if media_type == "video":
-                        from components.database.video import _connect as vconn
-                        conn = vconn()
-                        rows = conn.execute(
-                            "SELECT id, md5, quick_hash, path, duration_min, file_size, thumb, added_at, notes, favorite "
-                            "FROM videos ORDER BY id"
-                        ).fetchall()
-                        conn.close()
-                        self.loaded.emit([dict(r) for r in rows])
+                        with get_session("video") as session:
+                            rows = session.exec(select(Video).order_by(Video.id)).all()
+                            for v in rows:
+                                _ = v.tags if v.tags is not None else []
+                            self.loaded.emit([v.to_dict() for v in rows])
                     else:
-                        from components.database.image import _connect as iconn
-                        conn = iconn()
-                        rows = conn.execute(
-                            "SELECT id, name, path, fingerprint, image_count, file_size, cover, added_at, notes, favorite "
-                            "FROM albums ORDER BY id"
-                        ).fetchall()
-                        conn.close()
-                        self.loaded.emit([dict(r) for r in rows])
+                        with get_session("image") as session:
+                            rows = session.exec(select(Album).order_by(Album.id)).all()
+                            for a in rows:
+                                _ = a.tags if a.tags is not None else []
+                            self.loaded.emit([a.to_dict() for a in rows])
                 except Exception as e:
                     self.loaded.emit(e)
 
@@ -451,26 +448,16 @@ class DbPage(QWidget):
                      on_confirm=lambda: self._do_del(to_del))
 
     def _do_del(self, to_del: list):
+        from components.database.session import get_session
+        from components.models import Video, Album
         if self._media_type == "video":
-            from components.database.video import _connect as vconn, delete_one
-            conn = vconn()
+            from components.database.video import delete_one
             for e in to_del:
-                thumb = e.get("thumb", "")
-                if thumb and os.path.isfile(thumb):
-                    try: os.remove(thumb)
-                    except OSError: pass
-                conn.execute("DELETE FROM videos WHERE id=?", (e["id"],))
-            conn.commit(); conn.close()
+                delete_one(e["id"])
         else:
-            from components.database.image import _connect as iconn
-            conn = iconn()
+            from components.database.image import delete_one as img_delete_one
             for e in to_del:
-                cover = e.get("cover", "")
-                if cover and os.path.isfile(cover):
-                    try: os.remove(cover)
-                    except OSError: pass
-                conn.execute("DELETE FROM albums WHERE id=?", (e["id"],))
-            conn.commit(); conn.close()
+                img_delete_one(e["id"])
         self._st.setText(f"已删除 {len(to_del)} 条记录")
         self._load()
 
@@ -489,11 +476,11 @@ class DbPage(QWidget):
             if reply != QMessageBox.Yes:
                 return
             pd = ProgressDialog(self, "修复中..."); pd.show()
-            from components.video.repair import repair_library
+            from components.app import video_repair
             def task(report):
                 def progress(pct, msg):
                     report(pct, 100, str(msg))
-                return repair_library(on_progress=progress)
+                return video_repair(on_progress=progress)
             self._repair_worker = LongWorker(task)
             self._repair_worker.signals.progress.connect(lambda d, t, m: pd.update_progress(d, t, str(m)))
             self._repair_worker.signals.error.connect(lambda e: pd.finish(f"修复出错: {e}"))
@@ -509,7 +496,7 @@ class DbPage(QWidget):
             if reply != QMessageBox.Yes:
                 return
             pd = ProgressDialog(self, "修复中..."); pd.show()
-            from components.image.repair import repair_library as image_repair
+            from components.app import image_repair
             def task(report):
                 def progress(pct, msg):
                     report(pct, 100, str(msg))
@@ -596,7 +583,7 @@ class DbPage(QWidget):
         dlg.accept(); total = len(files)
         self._st.setText(f"录入中... 0/{total}")
         pd = ProgressDialog(self, "录入中..."); pd.show()
-        from components.video.ingest import ingest_files
+        from components.app import ingest_files
         file_infos = [{"path": fp, "tags": list(tags)} for fp in files]
         def task(report):
             def on_file(done, total_t, info): report(done, total_t, f"[{done}/{total_t}] {info['status']}: {info.get('filename', info.get('name', '?'))}")
@@ -610,7 +597,7 @@ class DbPage(QWidget):
         dlg.accept()
         self._st.setText("录入中...")
         pd = ProgressDialog(self, "录入中..."); pd.show()
-        from components.image.ingest import ingest_albums
+        from components.app import ingest_albums
         album = [{"path": folder, "name": name, "tags": list(tags)}]
         def task(report):
             def on_album(done, total_t, info): report(done, total_t, f"[{done}/{total_t}] {info['status']}: {info['name']}")
@@ -756,15 +743,11 @@ class DbPage(QWidget):
         try:
             os.rename(old_path, new_path)
             if self._media_type == "video":
-                from components.database.video import _connect as vconn
-                conn = vconn()
-                conn.execute("UPDATE videos SET path=? WHERE id=?", (new_path, rid))
-                conn.commit(); conn.close()
+                from components.database.video import update_one
+                update_one(rid, path=new_path)
             else:
-                from components.database.image import _connect as iconn
-                conn = iconn()
-                conn.execute("UPDATE albums SET path=?, name=? WHERE id=?", (new_path, new_name, rid))
-                conn.commit(); conn.close()
+                from components.database.image import update_one
+                update_one(rid, path=new_path, name=new_name)
 
             self._st.setText(f"已重命名: {new_name + ext}")
             self._st.setStyleSheet(f"color: {C['accent']}; font-size: 12px;")

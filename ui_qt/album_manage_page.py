@@ -10,7 +10,7 @@ from PySide6.QtCore import Qt, QTimer, QThread, Signal as QtSignal
 
 _log = logging.getLogger("album_manage")
 
-from components.database.image import _connect, find_albums, delete_albums_batch, update_album_tags
+from components.database.image import find_albums, delete_albums_batch, update_album_tags
 from components import library
 from components.tagger import (load_image_scale, image_scale_tag,
                                 tag_list, merge_tags)
@@ -706,7 +706,7 @@ class AlbumManagePage(QWidget):
             danger=False)
 
     def _do_repair(self):
-        from components.image.repair import repair_library as image_repair
+        from components.app import image_repair
         from ui_qt.worker import LongWorker
 
         self.st.setText("修复中...")
