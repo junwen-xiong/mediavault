@@ -190,15 +190,37 @@ def ingest_files(
         # ── ⑧½ 编码探测 → 写字段 + 追加为标签 ──
         try:
             from components.transcode import probe
+            from components.database.video import _resolution_tag
             info = probe(new_path)
-            if info and (info.get("vcodec") or info.get("acodec")):
-                update_one(vid, vcodec=info["vcodec"], acodec=info["acodec"])
-                # 编码方式追加为标签，替换写入
+            if info:
+                update_one(vid,
+                           vcodec=info.get("vcodec", ""),
+                           acodec=info.get("acodec", ""),
+                           width=info.get("width", 0),
+                           height=info.get("height", 0),
+                           bitrate=info.get("bitrate", 0),
+                           has_audio=info.get("has_audio", 1),
+                           has_subtitle=info.get("has_subtitle", 0),
+                           rotate=info.get("rotate", 0),
+                           video_stream_count=info.get("video_stream_count", 1),
+                           audio_stream_count=info.get("audio_stream_count", 1),
+                           subtitle_stream_count=info.get("subtitle_stream_count", 0))
+                # 编码 + 分辨率 + 特征标签
                 for c in (info.get("vcodec", ""), info.get("acodec", "")):
                     if c and c not in tags:
                         tags.append(c)
-                if any(c in tags for c in (info.get("vcodec", ""), info.get("acodec", ""))):
-                    set_tags_for_video(fh, tags)
+                res_tag = _resolution_tag(info.get("width", 0), info.get("height", 0))
+                if res_tag and res_tag not in tags:
+                    tags.append(res_tag)
+                if not info.get("has_audio") and "无音频" not in tags:
+                    tags.append("无音频")
+                if info.get("rotate") and str(info["rotate"]) not in tags:
+                    tags.append(f"旋转{info['rotate']}度")
+                if info.get("audio_stream_count", 1) > 1 and "多音轨" not in tags:
+                    tags.append("多音轨")
+                if info.get("has_subtitle") and "内嵌字幕" not in tags:
+                    tags.append("内嵌字幕")
+                set_tags_for_video(fh, tags)
         except Exception:
             pass  # ffprobe 不可用也不影响入库
 

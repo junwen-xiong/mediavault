@@ -17,7 +17,6 @@
 """
 
 import os
-import json
 import shutil
 import logging
 
@@ -455,7 +454,7 @@ class ManagePage(QWidget):
         layout.addWidget(fn_label)
 
         # ── 标签 ──
-        tags = json.loads(entry["tags"]) if entry.get("tags") else []
+        tags = entry.get("tags") if isinstance(entry.get("tags"), list) else []
         tags_str = "/".join(tags) if tags else "未分类"
         tags_label = QLabel(tags_str)
         tags_label.setFixedWidth(140)
@@ -554,7 +553,7 @@ class ManagePage(QWidget):
             entry: 视频记录 dict，包含 id, path, tags, tag1~tag4 等字段
         """
         tree = self._tag_tree
-        tags = json.loads(entry["tags"]) if entry.get("tags") else []
+        tags = entry.get("tags") if isinstance(entry.get("tags"), list) else []
 
         dlg = QDialog(self)
         dlg.setWindowTitle(f"改标签 - {os.path.basename(entry['path'])}")

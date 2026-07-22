@@ -60,6 +60,15 @@ def add_one(path: str, md5_val: str, **kw) -> Optional[str]:
         favorite=kw.get("favorite", 0),
         vcodec=kw.get("vcodec", ""),
         acodec=kw.get("acodec", ""),
+        width=kw.get("width", 0),
+        height=kw.get("height", 0),
+        bitrate=kw.get("bitrate", 0),
+        has_audio=kw.get("has_audio", 1),
+        has_subtitle=kw.get("has_subtitle", 0),
+        rotate=kw.get("rotate", 0),
+        video_stream_count=kw.get("video_stream_count", 1),
+        audio_stream_count=kw.get("audio_stream_count", 1),
+        subtitle_stream_count=kw.get("subtitle_stream_count", 0),
     )
     with get_session("video") as session:
         try:
@@ -91,6 +100,17 @@ def add_batch(items: list[dict]) -> int:
                 added_at=v.get("added_at", now),
                 notes=v.get("notes", ""),
                 favorite=v.get("favorite", 0),
+                vcodec=v.get("vcodec", ""),
+                acodec=v.get("acodec", ""),
+                width=v.get("width", 0),
+                height=v.get("height", 0),
+                bitrate=v.get("bitrate", 0),
+                has_audio=v.get("has_audio", 1),
+                has_subtitle=v.get("has_subtitle", 0),
+                rotate=v.get("rotate", 0),
+                video_stream_count=v.get("video_stream_count", 1),
+                audio_stream_count=v.get("audio_stream_count", 1),
+                subtitle_stream_count=v.get("subtitle_stream_count", 0),
             )
             try:
                 session.add(video)
@@ -216,7 +236,9 @@ def delete_batch(vids: list[str]) -> int:
 
 _ALLOWED_FIELDS = {
     "path", "file_size", "duration_min", "thumb", "notes", "favorite",
-    "added_at", "vcodec", "acodec",
+    "added_at", "vcodec", "acodec", "width", "height", "bitrate", "has_audio",
+    "has_subtitle", "rotate", "video_stream_count", "audio_stream_count",
+    "subtitle_stream_count",
 }
 
 
@@ -397,18 +419,54 @@ def repair_record(vid: str, on_step=None) -> dict:
                     video.thumb = tp
                     result["fixed"].append("截图")
 
-            # codec
-            if not video.vcodec or not video.acodec:
-                _step("④ 探测编码")
+            # 编码 + 分辨率 + 码率 + 音频轨
+            need_probe = (not video.vcodec or not video.acodec
+                          or not video.width or not video.height
+                          or not video.bitrate)
+            if need_probe:
+                _step("④ 探测编码/分辨率")
                 try:
                     from components.transcode import probe
                     info = probe(fp)
                     if info:
-                        if info.get("vcodec"):
+                        if info.get("vcodec") and not video.vcodec:
                             video.vcodec = info["vcodec"]
-                        if info.get("acodec"):
+                        if info.get("acodec") and not video.acodec:
                             video.acodec = info["acodec"]
-                        result["fixed"].append("编码")
+                        if info.get("width") and not video.width:
+                            video.width = info["width"]
+                        if info.get("height") and not video.height:
+                            video.height = info["height"]
+                        if info.get("bitrate") and not video.bitrate:
+                            video.bitrate = info["bitrate"]
+                        video.has_audio = info.get("has_audio", 1)
+                        video.has_subtitle = info.get("has_subtitle", 0)
+                        if info.get("rotate") and not video.rotate:
+                            video.rotate = info["rotate"]
+                        video.video_stream_count = info.get("video_stream_count", 1)
+                        video.audio_stream_count = info.get("audio_stream_count", 1)
+                        video.subtitle_stream_count = info.get("subtitle_stream_count", 0)
+                        result["fixed"].append("编码/分辨率")
+
+                        # 编码 + 分辨率 + 无音频 → 追加为标签
+                        existing_tags = [t["name"] for t in get_tags(video.md5)]
+                        changed = False
+                        for c in (info.get("vcodec", ""), info.get("acodec", "")):
+                            if c and c not in existing_tags:
+                                existing_tags.append(c); changed = True
+                        res_tag = _resolution_tag(info.get("width", 0), info.get("height", 0))
+                        if res_tag and res_tag not in existing_tags:
+                            existing_tags.append(res_tag); changed = True
+                        if not info.get("has_audio") and "无音频" not in existing_tags:
+                            existing_tags.append("无音频"); changed = True
+                        if info.get("rotate") and str(info["rotate"]) not in existing_tags:
+                            existing_tags.append(f"旋转{info['rotate']}度"); changed = True
+                        if info.get("audio_stream_count", 1) > 1 and "多音轨" not in existing_tags:
+                            existing_tags.append("多音轨"); changed = True
+                        if info.get("has_subtitle") and "内嵌字幕" not in existing_tags:
+                            existing_tags.append("内嵌字幕"); changed = True
+                        if changed:
+                            set_tags(video.md5, existing_tags)
                 except Exception:
                     pass
 
@@ -459,6 +517,21 @@ def repair_all_records(on_progress=None) -> dict:
     return {"total": total, "fixed": fixed, "skipped": skipped, "errors": errors}
 
 
+def _resolution_tag(w: int, h: int) -> str:
+    """根据分辨率返回标签: 4K / 2K / 1080p / 720p / SD"""
+    if w <= 0:
+        return ""
+    if w >= 3840:
+        return "4K"
+    if w >= 2560:
+        return "2K"
+    if w >= 1920:
+        return "1080p"
+    if w >= 1280:
+        return "720p"
+    return "SD"
+
+
 def check_all_records(on_progress=None) -> dict:
     """全量检查所有视频记录，分类问题。"""
     from components.video.scanner import scan_videos, check_video_valid
@@ -477,7 +550,9 @@ def check_all_records(on_progress=None) -> dict:
         "total": total, "ok": 0,
         "missing_file": [], "corrupted": [], "try_find": [],
         "missing_hash": [], "missing_duration": [], "missing_thumb": [],
-        "missing_size": [],
+        "missing_size": [], "missing_codec": [],
+        "missing_resolution": [], "missing_bitrate": [],
+        "missing_rotate": [],
     }
 
     lib_files = {}
@@ -517,6 +592,12 @@ def check_all_records(on_progress=None) -> dict:
             result["missing_thumb"].append(info)
         if not video.file_size:
             result["missing_size"].append(info)
+        if not video.vcodec or not video.acodec:
+            result["missing_codec"].append(info)
+        if not video.width or not video.height:
+            result["missing_resolution"].append(info)
+        if not video.bitrate:
+            result["missing_bitrate"].append(info)
 
         result["ok"] += 1
 

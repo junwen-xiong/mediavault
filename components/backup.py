@@ -74,6 +74,12 @@ def dump_video(lid: str):
                 "tags": tag_names, "thumb": v.thumb,
                 "added_at": v.added_at, "notes": v.notes, "favorite": v.favorite,
                 "vcodec": v.vcodec, "acodec": v.acodec,
+                "width": v.width, "height": v.height,
+                "bitrate": v.bitrate, "has_audio": v.has_audio,
+                "has_subtitle": v.has_subtitle, "rotate": v.rotate,
+                "video_stream_count": v.video_stream_count,
+                "audio_stream_count": v.audio_stream_count,
+                "subtitle_stream_count": v.subtitle_stream_count,
             })
 
     data = {"videos": videos}
@@ -182,6 +188,12 @@ def restore_video(lid: str) -> int:
                     thumb=v.get("thumb", ""), added_at=v.get("added_at", ""),
                     notes=v.get("notes", ""), favorite=v.get("favorite", 0),
                     vcodec=v.get("vcodec", ""), acodec=v.get("acodec", ""),
+                    width=v.get("width", 0), height=v.get("height", 0),
+                    bitrate=v.get("bitrate", 0), has_audio=v.get("has_audio", 1),
+                    has_subtitle=v.get("has_subtitle", 0), rotate=v.get("rotate", 0),
+                    video_stream_count=v.get("video_stream_count", 1),
+                    audio_stream_count=v.get("audio_stream_count", 1),
+                    subtitle_stream_count=v.get("subtitle_stream_count", 0),
                 )
                 session.add(video)
                 session.flush()

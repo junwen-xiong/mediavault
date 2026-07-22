@@ -66,6 +66,15 @@ class Video(VideoModel, table=True):
     favorite: int = Field(default=0)
     vcodec: str = Field(default="")
     acodec: str = Field(default="")
+    width: int = Field(default=0)         # 视频宽度(像素)
+    height: int = Field(default=0)        # 视频高度(像素)
+    bitrate: int = Field(default=0)       # 码率(bps)
+    has_audio: int = Field(default=1)     # 0=无音频轨 1=有
+    has_subtitle: int = Field(default=0)  # 0=无内嵌字幕 1=有
+    rotate: int = Field(default=0)        # 旋转角度 0/90/180/270（手机拍摄常见）
+    video_stream_count: int = Field(default=1)
+    audio_stream_count: int = Field(default=1)
+    subtitle_stream_count: int = Field(default=0)
 
     tags: list[VideoTag] = Relationship(
         link_model=VideoTagLink,
@@ -79,7 +88,12 @@ class Video(VideoModel, table=True):
             "duration_min": self.duration_min, "thumb": self.thumb,
             "added_at": self.added_at, "notes": self.notes,
             "favorite": self.favorite, "vcodec": self.vcodec,
-            "acodec": self.acodec,
+            "acodec": self.acodec, "width": self.width, "height": self.height,
+            "bitrate": self.bitrate, "has_audio": self.has_audio,
+            "has_subtitle": self.has_subtitle, "rotate": self.rotate,
+            "video_stream_count": self.video_stream_count,
+            "audio_stream_count": self.audio_stream_count,
+            "subtitle_stream_count": self.subtitle_stream_count,
         }
         if with_tags and self.tags is not None:
             d["tags"] = [t.name for t in self.tags]

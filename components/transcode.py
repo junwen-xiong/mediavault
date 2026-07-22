@@ -75,14 +75,43 @@ def probe(filepath: str) -> dict | None:
     result = {
         "vcodec": "", "acodec": "", "width": 0, "height": 0,
         "duration": 0.0, "bitrate": 0, "size_mb": 0,
+        "has_audio": 0, "has_subtitle": 0, "rotate": 0,
+        "video_stream_count": 0, "audio_stream_count": 0,
+        "subtitle_stream_count": 0,
     }
     for s in info.get("streams", []):
-        if s.get("codec_type") == "video" and not result["vcodec"]:
-            result["vcodec"] = s.get("codec_name", "")
-            result["width"] = s.get("width", 0) or 0
-            result["height"] = s.get("height", 0) or 0
-        elif s.get("codec_type") == "audio" and not result["acodec"]:
-            result["acodec"] = s.get("codec_name", "")
+        if s.get("codec_type") == "video":
+            result["video_stream_count"] += 1
+            if not result["vcodec"]:
+                result["vcodec"] = s.get("codec_name", "")
+                result["width"] = s.get("width", 0) or 0
+                result["height"] = s.get("height", 0) or 0
+                # 读取旋转元数据 (手机拍摄常见)
+                tags = s.get("tags", {}) or {}
+                side_list = s.get("side_data_list", [])
+                for sd in side_list:
+                    if sd.get("side_data_type") == "Display Matrix":
+                        rot = sd.get("rotation", 0) or 0
+                        if rot in (-90, 270):
+                            result["rotate"] = 270
+                        elif rot in (90, -270):
+                            result["rotate"] = 90
+                        elif rot == 180:
+                            result["rotate"] = 180
+                        break
+                if not result["rotate"] and tags.get("rotate"):
+                    try:
+                        result["rotate"] = int(tags["rotate"])
+                    except (ValueError, TypeError):
+                        pass
+        elif s.get("codec_type") == "audio":
+            result["audio_stream_count"] += 1
+            result["has_audio"] = 1
+            if not result["acodec"]:
+                result["acodec"] = s.get("codec_name", "")
+        elif s.get("codec_type") == "subtitle":
+            result["subtitle_stream_count"] += 1
+            result["has_subtitle"] = 1
 
     fmt = info.get("format", {})
     result["duration"] = float(fmt.get("duration", 0) or 0)

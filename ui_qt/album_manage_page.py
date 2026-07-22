@@ -385,7 +385,7 @@ class AlbumManagePage(QWidget):
         layout.addWidget(fn_label)
 
         # ── 标签 ──
-        tags = json.loads(entry["tags"]) if entry.get("tags") else []
+        tags = entry.get("tags") if isinstance(entry.get("tags"), list) else []
         tags_str = "/".join(tags) if tags else "未分类"
         tags_label = QLabel(tags_str)
         tags_label.setFixedWidth(160)
@@ -461,7 +461,7 @@ class AlbumManagePage(QWidget):
     def _edit_tags(self, entry: dict):
         """打开单个图集的标签编辑弹窗"""
         tree = self._tag_tree
-        tags = json.loads(entry["tags"]) if entry.get("tags") else []
+        tags = entry.get("tags") if isinstance(entry.get("tags"), list) else []
 
         dlg = QDialog(self)
         dlg.setWindowTitle(f"改标签 - {entry.get('name', '?')}")
@@ -507,7 +507,7 @@ class AlbumManagePage(QWidget):
         new_tags = [v for v in picker.values() if v]
 
         # 保留原 tag4，或按张数重新判定
-        old_tags = json.loads(entry.get("tags") or "[]")
+        old_tags = entry.get("tags") if isinstance(entry.get("tags"), list) else []
         cnt = entry.get("image_count") or 0
         cat = new_tags[2] if len(new_tags) > 2 else "default"
         new_tags.append(image_scale_tag(cnt, cat))

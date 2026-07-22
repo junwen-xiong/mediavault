@@ -222,6 +222,8 @@ class DbPage(QWidget):
             if self._media_type == "video":
                 entries = [e for e in entries if not e.get("md5") or not e.get("quick_hash")
                           or not e.get("duration_min") or not e.get("file_size")
+                          or not e.get("vcodec") or not e.get("acodec")
+                          or not e.get("width") or not e.get("bitrate")
                           or not e.get("thumb") or not os.path.exists(e.get("thumb", ""))]
             else:
                 entries = [e for e in entries if not e.get("fingerprint")
@@ -639,6 +641,14 @@ class DbPage(QWidget):
             ("QuickHash", entry.get("quick_hash","")[:12]+"..." if entry.get("quick_hash") else "❌缺失"),
             ("文件大小", f"{entry.get('file_size',0)/1024/1024:.1f}MB" if entry.get("file_size") else "❌缺失"),
             ("时长", f"{entry.get('duration_min',0):.1f}分钟" if entry.get("duration_min") else "❌缺失"),
+            ("视频编码", entry.get("vcodec") or "❌缺失"),
+            ("音频编码", entry.get("acodec") or "❌缺失"),
+            ("分辨率", f"{entry.get('width',0)}x{entry.get('height',0)}" if entry.get("width") else "❌缺失"),
+            ("码率", f"{entry.get('bitrate',0)/1000:.0f}kbps" if entry.get("bitrate") else "❌缺失"),
+            ("音频轨", "有" if entry.get("has_audio", 1) else "❌无音频"),
+            ("字幕", "有" if entry.get("has_subtitle") else "无"),
+            ("旋转", f"{entry.get('rotate',0)}°" if entry.get("rotate") else "无"),
+            ("流数量", f"视频{entry.get('video_stream_count',1)} 音频{entry.get('audio_stream_count',1)} 字幕{entry.get('subtitle_stream_count',0)}"),
             ("封面", entry.get("thumb","") or "❌缺失"),
             ("入库时间", entry.get("added_at","")),
             ("文件存在", "是" if os.path.exists(entry["path"]) else "否"),
@@ -811,6 +821,9 @@ class DbPage(QWidget):
             f"缺时长: {len(result['missing_duration'])}",
             f"缺封面: {len(result['missing_thumb'])}",
             f"缺大小: {len(result['missing_size'])}",
+            f"缺编码: {len(result['missing_codec'])}",
+            f"缺分辨率: {len(result['missing_resolution'])}",
+            f"缺码率: {len(result['missing_bitrate'])}",
         ]
         pd.finish("\n".join(lines))
         broken_ids = set()

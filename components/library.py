@@ -95,6 +95,9 @@ def _ensure_db_files(lid: str):
         fp = os.path.join(d, db_name)
         get_engine(fp)  # 注册 engine
 
+    # 先迁移缺失列（CREATE TABLE IF NOT EXISTS 不会加列）
+    _migrate_new_columns(d)
+
     # 用已注册的 engine 建表
     ensure_tables()
 
@@ -108,6 +111,41 @@ def _ensure_db_files(lid: str):
 
     if lid:
         _seed_tags(lid)
+
+
+def _migrate_new_columns(lib_dir: str):
+    """为新版 SQLModel 字段补充缺失的数据库列（ALTER TABLE IF NOT EXISTS）。"""
+    import sqlite3
+
+    new_cols = [
+        "vcodec TEXT DEFAULT ''",
+        "acodec TEXT DEFAULT ''",
+        "width INTEGER DEFAULT 0",
+        "height INTEGER DEFAULT 0",
+        "bitrate INTEGER DEFAULT 0",
+        "has_audio INTEGER DEFAULT 1",
+        "has_subtitle INTEGER DEFAULT 0",
+        "rotate INTEGER DEFAULT 0",
+        "video_stream_count INTEGER DEFAULT 1",
+        "audio_stream_count INTEGER DEFAULT 1",
+        "subtitle_stream_count INTEGER DEFAULT 0",
+    ]
+
+    for db_name, table in [("video.db", "videos")]:
+        fp = os.path.join(lib_dir, db_name)
+        if not os.path.exists(fp):
+            continue
+        conn = sqlite3.connect(fp)
+        existing = {r[1] for r in conn.execute(f"PRAGMA table_info({table})").fetchall()}
+        for col_def in new_cols:
+            col_name = col_def.split()[0]
+            if col_name not in existing:
+                try:
+                    conn.execute(f"ALTER TABLE {table} ADD COLUMN {col_def}")
+                except Exception:
+                    pass
+        conn.commit()
+        conn.close()
 
 
 def _seed_tags(lid: str):

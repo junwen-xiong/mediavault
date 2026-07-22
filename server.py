@@ -301,24 +301,29 @@ def _enrich_media(r: dict, fav_hashes: set = None) -> dict:
 
 
 def _get_tag_info() -> dict:
-    """返回模板所需全部标签数据 + 随机推荐。"""
+    """返回模板所需全部标签数据 + 随机推荐。
+
+    单 session 完成所有查询，避免反复开/关 session 的开销。
+    """
     import random
     all_tags = tag_list()
     tag_map = {t["name"]: t for t in all_tags}
-    count_all = 0
-    with get_session("video") as session:
-        count_all = session.exec(select(func.count()).select_from(Video)).one()
+    favs = _all_favs()
 
-    recs = []
     used = [t for t in all_tags if t.get("count", 0) > 0
             and t["name"] not in ("无感", "不喜欢", "垃圾")]
     random.shuffle(used)
-    favs = _all_favs()
-    for t in used[:8]:
-        if len(recs) >= 3:
-            break
-        try:
-            with get_session("video") as session:
+
+    recs = []
+    count_all = 0
+
+    with get_session("video") as session:
+        count_all = session.exec(select(func.count()).select_from(Video)).one()
+
+        for t in used[:8]:
+            if len(recs) >= 3:
+                break
+            try:
                 stmt = (
                     select(Video)
                     .join(VideoTagLink, Video.md5 == VideoTagLink.video_md5)
@@ -330,12 +335,15 @@ def _get_tag_info() -> dict:
                 rows = session.exec(stmt).all()
                 if not rows:
                     continue
+                # 预加载标签，避免后续 lazy load
+                for v in rows:
+                    _ = v.tags if v.tags is not None else []
                 recs.append({
                     "tag": t,
                     "videos": [_enrich_media(v.to_dict(), favs) for v in rows],
                 })
-        except Exception:
-            pass
+            except Exception:
+                pass
 
     return {"all_tags": all_tags, "tag_map": tag_map,
             "count_all": count_all, "recs": recs}

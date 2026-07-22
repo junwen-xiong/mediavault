@@ -107,6 +107,47 @@ def repair_library(on_progress=None) -> dict:
                     update_one(v.id, path=fp)
                     updated += 1
 
+                # 补编码/分辨率/码率/音频轨
+                if not v.vcodec or not v.acodec or not v.width or not v.bitrate:
+                    try:
+                        from components.transcode import probe
+                        from components.database.video import _resolution_tag
+                        from components.tagger import set_tags_for_video, get_tags_for_video
+                        info = probe(fp)
+                        if info:
+                            update_one(v.id,
+                                       vcodec=info.get("vcodec", v.vcodec),
+                                       acodec=info.get("acodec", v.acodec),
+                                       width=info.get("width", v.width),
+                                       height=info.get("height", v.height),
+                                       bitrate=info.get("bitrate", v.bitrate),
+                                       has_audio=info.get("has_audio", v.has_audio),
+                                       has_subtitle=info.get("has_subtitle", 0),
+                                       rotate=info.get("rotate", v.rotate or 0),
+                                       video_stream_count=info.get("video_stream_count", 1),
+                                       audio_stream_count=info.get("audio_stream_count", 1),
+                                       subtitle_stream_count=info.get("subtitle_stream_count", 0))
+                            existing = [t["name"] for t in get_tags_for_video(md5_val)]
+                            changed = False
+                            for c in (info.get("vcodec", ""), info.get("acodec", "")):
+                                if c and c not in existing:
+                                    existing.append(c); changed = True
+                            res_tag = _resolution_tag(info.get("width", 0), info.get("height", 0))
+                            if res_tag and res_tag not in existing:
+                                existing.append(res_tag); changed = True
+                            if not info.get("has_audio") and "无音频" not in existing:
+                                existing.append("无音频"); changed = True
+                            if info.get("rotate") and str(info["rotate"]) not in existing:
+                                existing.append(f"旋转{info['rotate']}度"); changed = True
+                            if info.get("audio_stream_count", 1) > 1 and "多音轨" not in existing:
+                                existing.append("多音轨"); changed = True
+                            if info.get("has_subtitle") and "内嵌字幕" not in existing:
+                                existing.append("内嵌字幕"); changed = True
+                            if changed:
+                                set_tags_for_video(md5_val, existing)
+                    except Exception:
+                        pass
+
                 thumb = thumb_path_for(md5_val, fn)
                 if not os.path.exists(thumb):
                     capture_thumb(fp, thumb)
@@ -130,6 +171,43 @@ def repair_library(on_progress=None) -> dict:
                 )
                 if result:
                     inserted += 1
+                    # 新文件也补编码/分辨率/码率
+                    try:
+                        from components.transcode import probe
+                        from components.database.video import _resolution_tag
+                        from components.tagger import set_tags_for_video, get_tags_for_video
+                        info = probe(fp)
+                        if info:
+                            update_one(vid,
+                                       vcodec=info.get("vcodec", ""),
+                                       acodec=info.get("acodec", ""),
+                                       width=info.get("width", 0),
+                                       height=info.get("height", 0),
+                                       bitrate=info.get("bitrate", 0),
+                                       has_audio=info.get("has_audio", 1),
+                                       has_subtitle=info.get("has_subtitle", 0),
+                                       rotate=info.get("rotate", 0),
+                                       video_stream_count=info.get("video_stream_count", 1),
+                                       audio_stream_count=info.get("audio_stream_count", 1),
+                                       subtitle_stream_count=info.get("subtitle_stream_count", 0))
+                            existing = [t["name"] for t in get_tags_for_video(md5_val)]
+                            for c in (info.get("vcodec", ""), info.get("acodec", "")):
+                                if c and c not in existing:
+                                    existing.append(c)
+                            res_tag = _resolution_tag(info.get("width", 0), info.get("height", 0))
+                            if res_tag and res_tag not in existing:
+                                existing.append(res_tag)
+                            if not info.get("has_audio") and "无音频" not in existing:
+                                existing.append("无音频")
+                            if info.get("rotate") and str(info["rotate"]) not in existing:
+                                existing.append(f"旋转{info['rotate']}度")
+                            if info.get("audio_stream_count", 1) > 1 and "多音轨" not in existing:
+                                existing.append("多音轨")
+                            if info.get("has_subtitle") and "内嵌字幕" not in existing:
+                                existing.append("内嵌字幕")
+                            set_tags_for_video(md5_val, existing)
+                    except Exception:
+                        pass
 
             if (i + 1) % 200 == 0:
                 _progress(pct, f"{i+1}/{total}")
