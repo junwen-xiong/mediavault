@@ -19,4 +19,7 @@ data/prefs.json
 web/server.log
 log/
 .thumbs/
-data/passwords.json
+
+# Vue3 前端
+web-vue/node_modules/
+web-vue/dist/
