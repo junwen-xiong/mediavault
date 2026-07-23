@@ -202,6 +202,7 @@ class DbPage(QWidget):
     # ══════════════════════════════════════════════════════════════
 
     def _filter_incomplete(self):
+        self._checks = {}
         self._incomplete_only = not getattr(self, '_incomplete_only', False)
         btn = self.sender()
         if btn:
@@ -255,7 +256,6 @@ class DbPage(QWidget):
     # ══════════════════════════════════════════════════════════════
 
     def _show(self):
-        self._checks = {}
         self._scroll.setVisible(False)
         while self._list_layout.count() > 1:
             item = self._list_layout.takeAt(0)
