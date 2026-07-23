@@ -238,7 +238,7 @@ _ALLOWED_FIELDS = {
     "path", "file_size", "duration_min", "thumb", "notes", "favorite",
     "added_at", "vcodec", "acodec", "width", "height", "bitrate", "has_audio",
     "has_subtitle", "rotate", "video_stream_count", "audio_stream_count",
-    "subtitle_stream_count",
+    "subtitle_stream_count", "cache_path",
 }
 
 

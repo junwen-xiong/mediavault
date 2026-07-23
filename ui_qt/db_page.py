@@ -340,6 +340,7 @@ class DbPage(QWidget):
         for text, slot, tip, clr in [
             ("详情", lambda _, eid=e: self._show_detail(eid), "查看字段", C['server']),
             ("改名", lambda _, eid=e["id"]: self._rename_file(eid), "重命名文件", C['text']),
+            ("容器", lambda _, eid=e["id"]: self._fix_container(eid), "修复损坏的容器元数据", C['accent']),
             ("修复", lambda _, eid=e["id"]: self._repair_one(eid), "检查并修复缺失字段", C['warn']),
         ]:
             if text == "修复" and not exists:
@@ -961,10 +962,38 @@ class DbPage(QWidget):
         w = _Fixer(self)
         w.progress.connect(lambda m: self._st.setText(m))
         def _on_repair_done(msg):
+            from PySide6.QtGui import QPixmapCache
+            QPixmapCache.clear()
             self._st.setText(msg)
             self._st.setStyleSheet(f"color: {C['accent']}; font-size: 12px;")
             self._load()
         w.done.connect(_on_repair_done)
+        w.finished.connect(w.deleteLater)
+        w.start()
+
+    def _fix_container(self, vid: str):
+        """修复容器元数据 — remux 不重新编码。"""
+        from PySide6.QtCore import QThread, Signal as QtSignal
+        from components.database.video import get_one
+        r = get_one(vid)
+        if not r or not os.path.exists(r["path"]):
+            return
+        fp = r["path"]
+        self._st.setText("容器修复中...")
+        self._st.setStyleSheet(f"color: {C['accent']}; font-size: 12px;")
+
+        class _Fixer(QThread):
+            done = QtSignal(str)
+            def run(self):
+                from components.transcode import fix_container
+                result = fix_container(fp)
+                if result:
+                    self.done.emit(f"已修复: {os.path.basename(result)}")
+                else:
+                    self.done.emit("修复失败，查看日志")
+
+        w = _Fixer(self)
+        w.done.connect(lambda m: (self._st.setText(m), self._load()))
         w.finished.connect(w.deleteLater)
         w.start()
 

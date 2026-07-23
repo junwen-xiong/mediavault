@@ -997,11 +997,15 @@ async def stream_video(vid: str, request: Request):
     _slog(f"[stream] vid={vid} file={fname[:60]} ext={ext} size={int(fsize_mb)}MB "
           f"vcodec={vc} acodec={ac}")
 
-    # 先查缓存 — GPU 美化后的版本优先返回
-    from components.transcode import is_browser_compatible, cache_path
-    cached = cache_path(vid, src)
+    # 先查缓存 — DB 记录优先，fallback 计算路径
+    cached = r.get("cache_path", "") or ""
+    if cached and os.path.exists(cached) and os.path.getsize(cached) > 0:
+        _slog(f"[stream] 缓存命中 vid={vid} (DB)")
+        return _serve_file(cached, "video/mp4")
+    from components.transcode import cache_path
+    cached = cache_path(vid)
     if os.path.exists(cached) and os.path.getsize(cached) > 0:
-        _slog(f"[stream] 缓存命中 vid={vid}")
+        _slog(f"[stream] 缓存命中 vid={vid} (计算)")
         return _serve_file(cached, "video/mp4")
 
     # 智能路由：有编码数据直接用，无数据才 probe
@@ -1037,7 +1041,7 @@ async def stream_transcode(vid: str, request: Request):
         raise HTTPException(status_code=404)
 
     from components.transcode import cache_path
-    dst = cache_path(vid, r["path"])
+    dst = cache_path(vid)
 
     # 缓存命中 → 直接返回
     if os.path.exists(dst):

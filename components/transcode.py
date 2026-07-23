@@ -78,17 +78,11 @@ def _cache_dir() -> str:
     return d
 
 
-def cache_path(vid: str, filepath: str = "") -> str:
-    """缓存路径 — {库}/cache/{桶}/{vid}.mp4
-
-    桶字母跟视频源文件一致（a-z，每桶≤1000），避免单目录文件过多。
-    """
+def cache_path(vid: str) -> str:
+    """缓存路径 — {库}/cache/{数字桶}/{vid}.mp4，数字桶每桶≤1000。"""
+    from components.storage import assign_bucket
     d = _cache_dir()
-    # 从源路径提取桶字母，跟视频存储分桶一致
-    bucket = os.path.basename(os.path.dirname(filepath)) if filepath else "default"
-    if len(bucket) != 1 or bucket not in "abcdefghijklmnopqrstuvwxyz":
-        bucket = "default"
-    d = os.path.join(d, bucket)
+    d = assign_bucket(d)
     os.makedirs(d, exist_ok=True)
     return os.path.join(d, f"{vid}.mp4")
 
@@ -339,7 +333,7 @@ def pre_transcode(vid: str, filepath: str, vcodec: str, acodec: str,
         vcodec, acodec, os.path.splitext(filepath)[1],
         _probe_format(filepath)):
         return
-    dst = cache_path(vid, filepath)
+    dst = cache_path(vid)
     if os.path.exists(dst) and os.path.getsize(dst) > 0:
         return
     if os.path.exists(dst):
@@ -376,6 +370,12 @@ def pre_transcode(vid: str, filepath: str, vcodec: str, acodec: str,
                     _log.info("预转码完成: %s → %dMB",
                               os.path.basename(filepath)[:50],
                               os.path.getsize(dst) // 1024 // 1024)
+                    # 记录缓存路径到 DB
+                    try:
+                        from components.database.video import update_one
+                        update_one(vid, cache_path=dst)
+                    except Exception:
+                        pass
             except subprocess.TimeoutExpired:
                 _log.warning("预转码超时: %s", os.path.basename(filepath)[:50])
                 try:
