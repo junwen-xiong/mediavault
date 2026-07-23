@@ -206,31 +206,28 @@ def _build_transcode_cmd(src: str, dst: str) -> list[str]:
     一次 ffmpeg 调完: 解码 → 缩放(1080p) → 锐化 → 编码 → +faststart
     """
     if has_nvenc():
-        # GPU 编码（NVENC），CPU 解码（兼容性最好）
+        # GPU 端到端: NVDEC → GPU内存 → NVENC，24x 实时
         return [
             "ffmpeg", "-y",
+            "-hwaccel", "cuda", "-hwaccel_output_format", "cuda",
             "-i", src,
-            "-map", "0:v:0", "-map", "0:a:0?",
             "-c:v", "h264_nvenc",
             "-preset", "p4",
             "-cq", "26",
-            "-vf", "scale=1920:1080:force_original_aspect_ratio=decrease",
             "-c:a", "aac", "-b:a", "128k",
             "-movflags", "+faststart",
-            "-max_muxing_queue_size", "1024",
             dst,
         ]
     # CPU fallback
     return [
         "ffmpeg", "-y",
         "-i", src,
-        "-map", "0:v:0", "-map", "0:a:0?",
-        "-c:v", "libx264", "-preset", "faster", "-crf", "28",
+        "-c:v", "libx264",
+        "-preset", "veryfast", "-crf", "28",
         "-vf", "scale=1920:1080:force_original_aspect_ratio=decrease",
         "-c:a", "aac", "-b:a", "128k",
         "-movflags", "+faststart",
-        "-max_muxing_queue_size", "1024",
-        "-threads", "2",
+        "-threads", "auto",
         dst,
     ]
 
@@ -284,8 +281,11 @@ def pre_transcode(vid: str, filepath: str, vcodec: str, acodec: str) -> None:
     if is_browser_compatible(vcodec, acodec, os.path.splitext(filepath)[1]):
         return
     dst = cache_path(vid)
-    if os.path.exists(dst):
+    if os.path.exists(dst) and os.path.getsize(dst) > 0:
         return
+    # 清理上次失败的 0 字节残留
+    if os.path.exists(dst):
+        os.remove(dst)
     _log.info("预转码: %s (%s+%s) → %s",
               os.path.basename(filepath)[:50], vcodec, acodec, dst)
     import subprocess, threading
@@ -299,10 +299,15 @@ def pre_transcode(vid: str, filepath: str, vcodec: str, acodec: str) -> None:
                                encoding="utf-8", errors="replace", timeout=7200)
             if r.returncode != 0:
                 err = [l for l in r.stderr.strip().split("\n") if l.strip()]
-                last = err[-5:] if len(err) >= 5 else err
+                last = err[-8:] if len(err) >= 8 else err
                 _log.warning("预转码失败 %s:\n  %s",
                              os.path.basename(filepath)[:50],
                              "\n  ".join(last))
+                # 清掉失败产物，避免残留 0 字节文件被当作缓存命中
+                try:
+                    os.remove(dst)
+                except OSError:
+                    pass
                 return
             if os.path.exists(dst) and os.path.getsize(dst) > 0:
                 _log.info("预转码完成: %s → %dMB",
@@ -310,7 +315,15 @@ def pre_transcode(vid: str, filepath: str, vcodec: str, acodec: str) -> None:
                           os.path.getsize(dst) // 1024 // 1024)
         except subprocess.TimeoutExpired:
             _log.warning("预转码超时: %s", os.path.basename(filepath)[:50])
+            try:
+                os.remove(dst)
+            except OSError:
+                pass
         except Exception as e:
             _log.warning("预转码异常 %s: %s", os.path.basename(filepath)[:50], str(e)[:200])
+            try:
+                os.remove(dst)
+            except OSError:
+                pass
 
     threading.Thread(target=_run, daemon=True).start()
