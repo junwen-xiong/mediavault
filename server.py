@@ -958,7 +958,7 @@ _BEHIND_NGINX = False  # Nginx X-Accel 在 Windows 盘符路径不兼容，保�
 
 
 def _serve_file(path: str, media_type: str = "application/octet-stream",
-                filename: str = "", cache_control: bool = True):
+                filename: str = None, cache_control: bool = True):
     """返回文件：Nginx X-Accel-Redirect 优先，否则 FileResponse。"""
     if not os.path.exists(path):
         raise HTTPException(status_code=404)
@@ -975,7 +975,7 @@ def _serve_file(path: str, media_type: str = "application/octet-stream",
     else:
         resp = FileResponse(path, media_type=media_type, filename=filename)
         if not cache_control:
-            resp.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
+            resp.headers["Cache-Control"] = "no-cache"
         return resp
 
 
