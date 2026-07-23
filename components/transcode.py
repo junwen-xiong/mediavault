@@ -193,33 +193,64 @@ def is_browser_compatible(vcodec: str, acodec: str, ext: str) -> bool:
 # 转码 + 画质优化
 # ══════════════════════════════════════════════════
 
-def _build_vf(width: int, height: int) -> str:
-    """根据源分辨率选滤镜链 — SD 老番强增强，HD 轻优化。"""
+def _is_old_anime(width: int, height: int, vcodec: str, bitrate: int) -> bool:
+    """综合判断是否是老番/老视频（需要强增强）。"""
     max_side = max(width, height) if width and height else 0
+    if max_side <= 0:
+        return False
 
-    if max_side <= 480:
-        # SD/老番: 去噪 → 强锐化 → 720p 放大
-        return ("hqdn3d=3:2:6:4,"
-                "unsharp=5:5:1.0:5:5:0.0,"
-                "scale=1280:720:force_original_aspect_ratio=decrease")
-    elif max_side <= 720:
-        # DVD/720p: 去噪 → 中锐化 → 1080p
+    vc = (vcodec or "").lower()
+    ar = width / height if height else 0
+
+    # 老编码 → 几乎一定是老片
+    if vc in ("mpeg4", "wmv2", "flv", "msmpeg4", "wmv1", "h263",
+              "msmpeg4v2", "msmpeg4v3", "vc1", "vp6", "vp7", "realvideo"):
+        return True
+
+    # 4:3 画面比 + 低分辨率
+    if 1.30 <= ar <= 1.40 and max_side <= 576:
+        return True
+
+    # 极低分辨率 ≤360p
+    if max_side <= 360:
+        return True
+
+    # 极低码率 (<300kbps)
+    if bitrate > 0 and bitrate < 300_000:
+        return True
+
+    return False
+
+
+def _build_vf(width: int, height: int,
+              vcodec: str = "", bitrate: int = 0) -> str:
+    """根据源属性选滤镜链 — 老番强增强，HD 轻优化。"""
+    max_side = max(width, height) if width and height else 0
+    old = _is_old_anime(width, height, vcodec, bitrate)
+
+    if old:
+        # 老番: 强去噪+去块 → 强锐化 → 合理放大
+        target = 1280 if max_side <= 576 else 1920
+        return (f"pp=default,"
+                f"hqdn3d=4:3:8:6,"
+                f"unsharp=7:7:1.0:7:7:0.0,"
+                f"scale={target}:{target}:force_original_aspect_ratio=decrease")
+    if max_side <= 720:
         return ("hqdn3d=2:1:4:3,"
                 "unsharp=5:5:0.8:5:5:0.0,"
                 "scale=1920:1080:force_original_aspect_ratio=decrease")
     elif max_side <= 1080:
-        # HD: 去色带 → 轻锐化 → 1080p
         return ("deband,"
                 "unsharp=3:3:0.6:3:3:0.0,"
                 "scale=1920:1080:force_original_aspect_ratio=decrease")
     else:
-        # >1080p: 只缩放，不增强（原片已经够好）
         return "scale=1920:1080:force_original_aspect_ratio=decrease"
 
 
 def _build_transcode_cmd(src: str, dst: str,
-                         width: int = 0, height: int = 0) -> list[str]:
-    vf = _build_vf(width, height)
+                         width: int = 0, height: int = 0,
+                         vcodec: str = "", bitrate: int = 0) -> list[str]:
+    vf = _build_vf(width, height, vcodec, bitrate)
     if has_nvenc():
         return [
             "ffmpeg", "-y",
@@ -292,7 +323,7 @@ def transcode_to_mp4(src: str, dst: str | None = None) -> str | None:
 
 
 def pre_transcode(vid: str, filepath: str, vcodec: str, acodec: str,
-                  width: int = 0, height: int = 0) -> None:
+                  width: int = 0, height: int = 0, bitrate: int = 0) -> None:
     if not vcodec or not acodec:
         return
     if is_browser_compatible(vcodec, acodec, os.path.splitext(filepath)[1]):
@@ -306,7 +337,7 @@ def pre_transcode(vid: str, filepath: str, vcodec: str, acodec: str,
               os.path.basename(filepath)[:50], vcodec, acodec, dst)
     import subprocess, threading
 
-    args = _build_transcode_cmd(filepath, dst, width, height)
+    args = _build_transcode_cmd(filepath, dst, width, height, vcodec, bitrate)
 
     def _run():
         global _transcode_sem
