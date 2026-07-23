@@ -1009,6 +1009,7 @@ async def stream_video(vid: str, request: Request):
         return _serve_file(cached, "video/mp4")
 
     # 智能路由：有编码数据直接用，无数据才 probe
+    from components.transcode import is_browser_compatible
     if vc and ac:
         from components.transcode import _probe_format
         fmt = _probe_format(src)
