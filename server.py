@@ -996,26 +996,37 @@ async def stream_video(vid: str, request: Request):
     _slog(f"[stream] vid={vid} file={fname[:60]} ext={ext} size={int(fsize_mb)}MB "
           f"vcodec={vc} acodec={ac}")
 
-    # iOS 检测
+    # iOS → HLS 自适应流（解决 Safari 缓冲断流）
     ua = request.headers.get("User-Agent", "")
-    is_ios = "iPhone" in ua or "iPad" in ua
-
-    # 先查缓存 — iOS 优先用低码率版本
-    from components.transcode import cache_path
-    if is_ios:
-        ios_cached = cache_path(vid).replace(".mp4", "_ios.mp4")
-        if os.path.exists(ios_cached) and os.path.getsize(ios_cached) > 0:
-            _slog(f"[stream] iOS缓存命中 vid={vid}")
-            return _serve_file(ios_cached, "video/mp4")
-        # 后台生成 iOS 低码率缓存
-        from components.transcode import pre_transcode
-        pre_transcode(vid, src, vc, ac, r.get("width", 0), r.get("height", 0),
-                      wait=False, for_ios=True)
+    if "iPhone" in ua or "iPad" in ua:
+        from components.transcode import cache_path
+        hls_dir = cache_path(vid).replace(".mp4", "_hls")
+        playlist = os.path.join(hls_dir, "playlist.m3u8")
+        if os.path.exists(playlist):
+            _slog(f"[stream] iOS HLS vid={vid}")
+            return _serve_file(playlist, "application/vnd.apple.mpegurl")
+        # 后台生成 HLS: -c copy 不重编码，72x 速度
+        import subprocess, threading
+        cached = r.get("cache_path") or cache_path(vid)
+        if os.path.exists(cached):
+            def _gen_hls():
+                os.makedirs(hls_dir, exist_ok=True)
+                subprocess.run(["ffmpeg", "-y", "-i", cached, "-c", "copy",
+                    "-hls_time", "6", "-hls_list_size", "0",
+                    "-hls_segment_filename", os.path.join(hls_dir, "seg_%03d.ts"),
+                    "-hls_base_url", f"/hls/{vid}/",
+                    playlist], capture_output=True, timeout=300)
+            threading.Thread(target=_gen_hls, daemon=True).start()
+            _slog(f"[stream] iOS HLS生成中，先返MP4 vid={vid}")
+            return _serve_file(cached, "video/mp4")
+        # 没缓存 → 走转码
+        return RedirectResponse(f"/stream_transcode/{vid}", status_code=302)
 
     cached = r.get("cache_path", "") or ""
     if cached and os.path.exists(cached) and os.path.getsize(cached) > 0:
         _slog(f"[stream] 缓存命中 vid={vid} (DB)")
         return _serve_file(cached, "video/mp4")
+    from components.transcode import cache_path
     cached = cache_path(vid)
     if os.path.exists(cached) and os.path.getsize(cached) > 0:
         _slog(f"[stream] 缓存命中 vid={vid} (计算)")
@@ -1046,6 +1057,17 @@ async def stream_video(vid: str, request: Request):
     else:
         _slog(f"[stream] redirect to transcode: {vc}+{ac}")
         return RedirectResponse(f"/stream_transcode/{vid}", status_code=302)
+
+
+@app.get("/hls/{vid}/{file}")
+async def hls_segment(vid: str, file: str):
+    """HLS 分片 — nginx X-Accel sendfile 直出。"""
+    from components.transcode import cache_path
+    hls_dir = cache_path(vid).replace(".mp4", "_hls")
+    fp = os.path.join(hls_dir, file)
+    if not os.path.exists(fp):
+        raise HTTPException(status_code=404)
+    return _serve_file(fp, "video/mp2t" if file.endswith(".ts") else "application/vnd.apple.mpegurl")
 
 
 @app.get("/stream_transcode/{vid}")

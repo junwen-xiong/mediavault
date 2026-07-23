@@ -51,7 +51,7 @@ defineExpose({ enterFullscreen })
 
 <template>
   <div class="player-wrap">
-    <video ref="videoRef" :poster="poster" controls crossorigin playsinline webkit-playsinline preload="auto">
+    <video ref="videoRef" :poster="poster" controls crossorigin playsinline preload="auto">
       <source :src="src" />
     </video>
   </div>
