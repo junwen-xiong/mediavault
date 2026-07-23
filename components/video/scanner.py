@@ -103,43 +103,34 @@ def check_video_valid(video_path: str) -> tuple[bool, str]:
         return False, str(e)
 
 
-def _capture_thumb_inner(video_path: str, thumb_path: str) -> bool:
-    try:
-        import cv2
-        cap = cv2.VideoCapture(video_path)
-        if not cap.isOpened(): return False
-        frames = cap.get(cv2.CAP_PROP_FRAME_COUNT)
-        try: import numpy as np; _has_np = True
-        except ImportError: _has_np = False
-        positions = [0.1, 0.25, 0.5, 0]
-        ret, frame = False, None
-        for ratio in positions:
-            pos = int(frames * ratio) if frames > 10 else 0
-            cap.set(cv2.CAP_PROP_POS_FRAMES, pos)
-            r, f = cap.read()
-            if r and f is not None:
-                if not _has_np or np.mean(f) > 10: ret, frame = True, f; break
-        cap.release()
-        if not ret: return False
-        tmp = tempfile.mktemp(suffix='.jpg')
-        cv2.imwrite(tmp, frame, [cv2.IMWRITE_JPEG_QUALITY, 60])
-        os.makedirs(os.path.dirname(thumb_path), exist_ok=True)
-        shutil.move(tmp, thumb_path)
-        return True
-    except Exception: return False
-
-
-def capture_thumb(video_path: str, thumb_path: str) -> bool:
+def capture_thumb(video_path: str, thumb_path: str, width: int = 1080) -> bool:
+    """ffmpeg 单帧截图 — CPU 关键帧跳跃（单帧比 GPU 快）, 内联缩放到指定宽度。"""
+    import subprocess
     _log.info("capture_thumb: %s", os.path.basename(video_path))
-    c, t = _get_timeout()
-    try:
-        return c(_capture_thumb_inner, video_path, thumb_path)
-    except t:
-        _log.warning("capture_thumb 超时: %s", os.path.basename(video_path))
-        return False
-    except Exception as e:
-        _log.error("capture_thumb 异常: %s: %s", os.path.basename(video_path), e)
-        return False
+    os.makedirs(os.path.dirname(thumb_path), exist_ok=True)
+
+    # 多位置试探跳过黑帧（1s → 2s → 60s），解码一个关键帧即停
+    for seek in ("00:00:01", "00:00:02", "00:01:00"):
+        try:
+            r = subprocess.run([
+                "ffmpeg", "-y",
+                "-ss", seek,                  # -i 前面 = 跳过不关键的数据
+                "-i", video_path,
+                "-vframes", "1",
+                "-vf", f"scale={width}:-1",
+                "-q:v", "3",
+                thumb_path,
+            ], capture_output=True, text=True,
+               encoding="utf-8", errors="replace", timeout=30)
+            if r.returncode == 0 and os.path.exists(thumb_path) and os.path.getsize(thumb_path) > 1024:
+                return True
+            try:
+                os.remove(thumb_path)
+            except OSError:
+                pass
+        except (subprocess.TimeoutExpired, Exception):
+            pass
+    return False
 
 
 def _get_video_duration_inner(video_path: str) -> float:
