@@ -1,13 +1,18 @@
 """
-转码模块 — 基于 ffmpeg-python 封装。
+转码 + 美化模块 — 基于 ffmpeg + NVENC/CUDA 加速。
 
 功能:
   - 编码探测: probe(filepath) → {vcodec, acodec, width, height, duration, ...}
-  - 浏览器兼容判断: is_browser_compatible(vcodec, acodec, ext) → bool
-  - 转码: transcode_to_mp4(src, dst=None) → str (缓存路径)
+  - 兼容判断: is_browser_compatible(vcodec, acodec, ext) → bool
+  - 转码美化: transcode_to_mp4(src, dst=None) → str   (同步)
+  - 后台预转码: pre_transcode(vid, filepath, vcodec, acodec) → None  (异步线程)
   - 缓存管理: cache_path(vid) / clear_cache()
 
-依赖: pip install ffmpeg-python
+转码标准:
+  只有 MP4 + H.264 + AAC(or MP3) 直出，其余全部走转码。
+  GPU 可用时 CUDA 解码 → 缩放 → 锐化 → NVENC H.264，一条 ffmpeg 管线搞定。
+
+依赖: ffmpeg (需编译 --enable-cuda --enable-nvenc)
 """
 
 import os, logging, shutil
@@ -30,6 +35,39 @@ import ffmpeg
 # 缓存目录（按库隔离）
 from components.library import DATA_DIR, current_id as _current_id
 
+
+# ══════════════════════════════════════════════════
+# GPU 检测
+# ══════════════════════════════════════════════════
+
+_NVENC_AVAILABLE: bool | None = None  # None=未检测
+
+
+def _check_nvenc() -> bool:
+    """检测 NVENC H.264 编码器是否可用。"""
+    import subprocess
+    try:
+        r = subprocess.run(
+            ["ffmpeg", "-hide_banner", "-encoders"],
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=10,
+        )
+        return "h264_nvenc" in r.stdout
+    except Exception:
+        return False
+
+
+def has_nvenc() -> bool:
+    """NVENC 可用？首次调用自动检测并缓存结果。"""
+    global _NVENC_AVAILABLE
+    if _NVENC_AVAILABLE is None:
+        _NVENC_AVAILABLE = _check_nvenc()
+        _log.info("NVENC: %s", "CUDA 加速可用" if _NVENC_AVAILABLE else "不可用，回退 CPU")
+    return _NVENC_AVAILABLE
+
+
+# ══════════════════════════════════════════════════
+# 缓存路径
+# ══════════════════════════════════════════════════
 
 def _cache_dir() -> str:
     """缓存目录 — 优先库目录（HDD），未开库时 fallback SSD。"""
@@ -56,6 +94,8 @@ def clear_cache() -> int:
     """清空转码缓存，返回删除文件数。"""
     d = _cache_dir()
     count = 0
+    if not os.path.isdir(d):
+        return 0
     for fn in os.listdir(d):
         try:
             os.remove(os.path.join(d, fn))
@@ -73,7 +113,10 @@ def probe(filepath: str) -> dict | None:
     """ffprobe 探测视频元数据。
 
     Returns:
-        {vcodec, acodec, width, height, duration, bitrate, size_mb} 或 None
+        {vcodec, acodec, width, height, duration, bitrate, size_mb,
+         has_audio, has_subtitle, rotate,
+         video_stream_count, audio_stream_count, subtitle_stream_count}
+        或 None
     """
     try:
         info = ffmpeg.probe(filepath)
@@ -95,7 +138,6 @@ def probe(filepath: str) -> dict | None:
                 result["vcodec"] = s.get("codec_name", "")
                 result["width"] = s.get("width", 0) or 0
                 result["height"] = s.get("height", 0) or 0
-                # 读取旋转元数据 (手机拍摄常见)
                 tags = s.get("tags", {}) or {}
                 side_list = s.get("side_data_list", [])
                 for sd in side_list:
@@ -131,15 +173,70 @@ def probe(filepath: str) -> dict | None:
 
 
 # ══════════════════════════════════════════════════
-# 转码
+# 兼容判断
 # ══════════════════════════════════════════════════
 
-def transcode_to_mp4(src: str, dst: str | None = None) -> str | None:
-    """转码为 H.264 + AAC + MP4 容器。
+def is_browser_compatible(vcodec: str, acodec: str, ext: str) -> bool:
+    """判断视频是否浏览器可直接播放。
 
-    Args:
-        src: 源文件路径
-        dst: 目标路径，为 None 时使用默认缓存路径(需要 vid 命名)
+    标准: MP4 容器 + H.264 视频 + AAC/MP3 音频
+    不满足任一条 → 走转码
+    """
+    ext = ext.lower()
+    if ext != ".mp4":
+        return False
+    vc = (vcodec or "").lower()
+    ac = (acodec or "").lower()
+    if not vc and not ac:
+        return False
+    if vc and vc != "h264":
+        return False
+    if ac and ac not in ("aac", "mp3"):
+        return False
+    return True
+
+
+# ══════════════════════════════════════════════════
+# 转码 + 美化
+# ══════════════════════════════════════════════════
+
+def _build_transcode_cmd(src: str, dst: str) -> list[str]:
+    """构建转码命令行。GPU→CUDA 管线，CPU→libx264 fallback。
+
+    一次 ffmpeg 调完: 解码 → 缩放(1080p) → 锐化 → 编码 → +faststart
+    """
+    if has_nvenc():
+        # GPU 编码（NVENC），CPU 解码（兼容性最好）
+        return [
+            "ffmpeg", "-y",
+            "-i", src,
+            "-map", "0:v:0", "-map", "0:a:0?",
+            "-c:v", "h264_nvenc",
+            "-preset", "p4",
+            "-cq", "26",
+            "-vf", "scale=1920:1080:force_original_aspect_ratio=decrease",
+            "-c:a", "aac", "-b:a", "128k",
+            "-movflags", "+faststart",
+            "-max_muxing_queue_size", "1024",
+            dst,
+        ]
+    # CPU fallback
+    return [
+        "ffmpeg", "-y",
+        "-i", src,
+        "-map", "0:v:0", "-map", "0:a:0?",
+        "-c:v", "libx264", "-preset", "faster", "-crf", "28",
+        "-vf", "scale=1920:1080:force_original_aspect_ratio=decrease",
+        "-c:a", "aac", "-b:a", "128k",
+        "-movflags", "+faststart",
+        "-max_muxing_queue_size", "1024",
+        "-threads", "2",
+        dst,
+    ]
+
+
+def transcode_to_mp4(src: str, dst: str | None = None) -> str | None:
+    """同步转码 + 美化。GPU 可用时 CUDA 加速。
 
     Returns: 成功返回目标路径，失败返回 None
     """
@@ -150,55 +247,38 @@ def transcode_to_mp4(src: str, dst: str | None = None) -> str | None:
         _log.info("cache hit: %s", os.path.basename(dst))
         return dst
 
-    _log.info("transcode start: %s → %s", os.path.basename(src)[:50], os.path.basename(dst)[:50])
+    _log.info("transcode: %s → %s", os.path.basename(src)[:50], os.path.basename(dst)[:50])
+    import subprocess
+
+    args = _build_transcode_cmd(src, dst)
     try:
-        (
-            ffmpeg.input(src)
-            .output(dst,
-                    vcodec="libx264", preset="ultrafast", crf=23,
-                    acodec="aac", audio_bitrate="128k",
-                    movflags="+faststart",
-                    threads=2)
-            .overwrite_output()
-            .run(quiet=True)
-        )
-    except ffmpeg.Error as e:
-        _log.error("transcode failed: %s", e)
+        r = subprocess.run(args, capture_output=True, text=True,
+                           encoding="utf-8", errors="replace", timeout=7200)
+        if r.returncode != 0:
+            err = [l for l in r.stderr.strip().split("\n") if l.strip()]
+            last = err[-2:] if len(err) >= 2 else (err or ["无输出"])
+            _log.error("转码失败: %s", " | ".join(last))
+            return None
+    except subprocess.TimeoutExpired:
+        _log.error("转码超时: %s", os.path.basename(src)[:50])
+        return None
+    except Exception as e:
+        _log.error("转码异常: %s", e)
         return None
 
-    if os.path.exists(dst):
+    if os.path.exists(dst) and os.path.getsize(dst) > 0:
         _log.info("transcode done: %s (%dMB)", os.path.basename(dst),
                   os.path.getsize(dst) // 1024 // 1024)
         return dst
     return None
 
 
-# ══════════════════════════════════════════════════
-# 兼容判断
-# ══════════════════════════════════════════════════
-
-def is_browser_compatible(vcodec: str, acodec: str, ext: str) -> bool:
-    """判断视频是否浏览器可直接播放。
-
-    浏览器原生支持: MP4 容器 + H.264 视频 + AAC 音频
-    """
-    ext = ext.lower()
-    if ext != ".mp4":
-        return False
-    vc = (vcodec or "").lower()
-    ac = (acodec or "").lower()
-    # 无编码数据时保守处理：视为不兼容（走转码）
-    if not vc and not ac:
-        return False
-    if vc and vc != "h264":
-        return False
-    if ac and ac not in ("aac", "mp3"):
-        return False
-    return True
-
-
 def pre_transcode(vid: str, filepath: str, vcodec: str, acodec: str) -> None:
-    """不兼容浏览器播放？后台异步转码到缓存目录（不阻塞）。"""
+    """后台异步转码 + 美化到缓存目录（不阻塞调用方）。
+
+    兼容性判断在前 — 只有 H.264+AAC+MP4 才跳过。
+    输出: {库路径}/cache/{vid}.mp4
+    """
     if not vcodec or not acodec:
         return
     if is_browser_compatible(vcodec, acodec, os.path.splitext(filepath)[1]):
@@ -206,32 +286,25 @@ def pre_transcode(vid: str, filepath: str, vcodec: str, acodec: str) -> None:
     dst = cache_path(vid)
     if os.path.exists(dst):
         return
-    _log.info("预转码: %s (%s+%s)", os.path.basename(filepath)[:50], vcodec, acodec)
+    _log.info("预转码: %s (%s+%s) → %s",
+              os.path.basename(filepath)[:50], vcodec, acodec, dst)
     import subprocess, threading
 
+    args = _build_transcode_cmd(filepath, dst)
+
     def _run():
-        tmp = dst + ".tmp"
+        os.makedirs(os.path.dirname(dst), exist_ok=True)
         try:
-            r = subprocess.run([
-                "ffmpeg", "-y",
-                "-i", filepath,
-                "-c:v", "libx264", "-preset", "faster", "-crf", "28",
-                "-vf", "scale=1920:1080:force_original_aspect_ratio=decrease",
-                "-c:a", "aac", "-b:a", "128k",
-                "-movflags", "+faststart",
-                "-threads", "2",
-                tmp,
-            ], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=7200)
+            r = subprocess.run(args, capture_output=True, text=True,
+                               encoding="utf-8", errors="replace", timeout=7200)
             if r.returncode != 0:
                 err = [l for l in r.stderr.strip().split("\n") if l.strip()]
-                last = err[-2:] if len(err) >= 2 else (err or ["无输出"])
-                _log.warning("预转码失败 %s: %s",
+                last = err[-5:] if len(err) >= 5 else err
+                _log.warning("预转码失败 %s:\n  %s",
                              os.path.basename(filepath)[:50],
-                             " | ".join(last))
+                             "\n  ".join(last))
                 return
-            if os.path.exists(tmp) and os.path.getsize(tmp) > 0:
-                os.makedirs(os.path.dirname(dst), exist_ok=True)
-                os.replace(tmp, dst)
+            if os.path.exists(dst) and os.path.getsize(dst) > 0:
                 _log.info("预转码完成: %s → %dMB",
                           os.path.basename(filepath)[:50],
                           os.path.getsize(dst) // 1024 // 1024)
