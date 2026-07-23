@@ -4,7 +4,7 @@ import os, json
 from PySide6.QtWidgets import (QDialog, QVBoxLayout, QHBoxLayout, QLabel,
                                 QPushButton, QLineEdit, QGroupBox,
                                 QScrollArea, QWidget, QComboBox,
-                                QMessageBox)
+                                QCheckBox, QMessageBox)
 from PySide6.QtCore import Qt
 from ui_qt.styles import C
 from ui_qt.widgets.controls import StyledComboBox
@@ -30,7 +30,7 @@ def _save_pref(key: str, value: str):
 
 
 class SettingsDialog(QDialog):
-    """统一设置弹窗 — 库管理 + 时长阈值 + 服务密码"""
+    """统一设置弹窗 — 库管理 + GPU增强 + 服务密码"""
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -99,68 +99,49 @@ class SettingsDialog(QDialog):
 
         main_layout.addWidget(lib_group)
 
-        # ── 时长阈值 ──
-        dur_group = QGroupBox("时长阈值（≤阈值=短, >阈值=长）")
-        dur_layout = QVBoxLayout(dur_group)
-        dur_layout.setSpacing(8)
+        # ── GPU 视频增强 ──
+        gpu_group = QGroupBox("GPU 视频增强（转码缓存时应用，需 NVIDIA 显卡）")
+        gpu_layout = QVBoxLayout(gpu_group)
+        gpu_layout.setSpacing(6)
 
-        from components.tagger import load_duration, save_duration
-        self._dur_config = load_duration()
-        self._dur_fields = {}
-        dur_row = QHBoxLayout()
-        for pt, threshold in self._dur_config.items():
-            val = str(threshold).replace("min", "")
-            field = QLineEdit(val)
-            field.setFixedWidth(80)
-            field.setPlaceholderText(pt)
-            self._dur_fields[pt] = field
-            dur_row.addWidget(QLabel(pt))
-            dur_row.addWidget(field)
-        dur_row.addStretch()
-        dur_layout.addLayout(dur_row)
+        from components.config import GPU_ENHANCE_DEFAULTS, get_pref, save_pref
+        saved = get_pref("gpu_enhance") or {}
+        self._gpu_cfg = {**GPU_ENHANCE_DEFAULTS, **saved}
 
-        dur_btn_row = QHBoxLayout()
-        self._dur_msg = QLabel("")
-        self._dur_msg.setStyleSheet(f"font-size: 11px; color: {C['muted']};")
-        save_dur_btn = QPushButton("保存时长配置")
-        save_dur_btn.clicked.connect(self._save_dur)
-        dur_btn_row.addWidget(save_dur_btn)
-        dur_btn_row.addWidget(self._dur_msg)
-        dur_btn_row.addStretch()
-        dur_layout.addLayout(dur_btn_row)
+        self._gpu_enabled_cb = QCheckBox("启用 GPU 视频增强")
+        self._gpu_enabled_cb.setChecked(self._gpu_cfg["enabled"])
+        self._gpu_enabled_cb.toggled.connect(self._on_gpu_toggle)
+        gpu_layout.addWidget(self._gpu_enabled_cb)
 
-        main_layout.addWidget(dur_group)
+        hint = QLabel("    转码缓存时自动应用以下滤镜（不影响原片）")
+        hint.setStyleSheet(f"color: {C['muted']}; font-size: 11px;")
+        gpu_layout.addWidget(hint)
 
-        # ── 图集张数阈值 ──
-        img_group = QGroupBox("图集张数阈值（≤阈值=短, >阈值=长）")
-        img_layout = QVBoxLayout(img_group)
-        img_layout.setSpacing(8)
+        self._gpu_sharpen_cb = QCheckBox("锐化    提升画面清晰度")
+        self._gpu_deband_cb  = QCheckBox("去色带  平滑天空/暗部渐变色块")
+        self._gpu_denoise_cb = QCheckBox("去噪    减少颗粒噪点（老番自动加强）")
+        self._gpu_fi_cb      = QCheckBox("补帧    24→60fps 更流畅（耗时长，慎用）")
 
-        from components.tagger import load_image_scale, save_image_scale
-        self._img_scale_config = load_image_scale()
-        self._img_scale_fields = {}
-        img_row = QHBoxLayout()
-        for cat, threshold in self._img_scale_config.items():
-            field = QLineEdit(str(threshold))
-            field.setFixedWidth(60)
-            field.setPlaceholderText(cat)
-            self._img_scale_fields[cat] = field
-            img_row.addWidget(QLabel(cat))
-            img_row.addWidget(field)
-        img_row.addStretch()
-        img_layout.addLayout(img_row)
+        for cb in (self._gpu_sharpen_cb, self._gpu_deband_cb, self._gpu_denoise_cb, self._gpu_fi_cb):
+            gpu_layout.addWidget(cb)
 
-        img_btn_row = QHBoxLayout()
-        self._img_scale_msg = QLabel("")
-        self._img_scale_msg.setStyleSheet(f"font-size: 11px; color: {C['muted']};")
-        save_img_btn = QPushButton("保存张数配置")
-        save_img_btn.clicked.connect(self._save_img_scale)
-        img_btn_row.addWidget(save_img_btn)
-        img_btn_row.addWidget(self._img_scale_msg)
-        img_btn_row.addStretch()
-        img_layout.addLayout(img_btn_row)
+        self._gpu_sharpen_cb.setChecked(self._gpu_cfg["sharpen"])
+        self._gpu_deband_cb.setChecked(self._gpu_cfg["deband"])
+        self._gpu_denoise_cb.setChecked(self._gpu_cfg["denoise"])
+        self._gpu_fi_cb.setChecked(self._gpu_cfg["frame_interp"])
+        self._on_gpu_toggle(self._gpu_cfg["enabled"])
 
-        main_layout.addWidget(img_group)
+        save_gpu_btn = QPushButton("保存 GPU 设置")
+        save_gpu_btn.clicked.connect(self._save_gpu)
+        self._gpu_msg = QLabel("")
+        self._gpu_msg.setStyleSheet(f"font-size: 11px; color: {C['muted']};")
+        gpu_row = QHBoxLayout()
+        gpu_row.addWidget(save_gpu_btn)
+        gpu_row.addWidget(self._gpu_msg)
+        gpu_row.addStretch()
+        gpu_layout.addLayout(gpu_row)
+
+        main_layout.addWidget(gpu_group)
 
         # ── 服务密码 ──
         pwd_group = QGroupBox("服务密码")
@@ -276,27 +257,23 @@ class SettingsDialog(QDialog):
             self._lib_status.setText(str(ex))
             self._lib_status.setStyleSheet(f"color: {C['danger']}; font-size: 12px;")
 
-    def _save_dur(self):
-        from components.tagger import save_duration
-        for pt, f in self._dur_fields.items():
-            try:
-                self._dur_config[pt] = f"{int(f.text())}min"
-            except ValueError:
-                pass
-        save_duration(self._dur_config)
-        self._dur_msg.setText("已保存")
-        self._dur_msg.setStyleSheet(f"color: {C['accent']}; font-size: 11px;")
+    def _on_gpu_toggle(self, enabled):
+        for cb in (self._gpu_sharpen_cb, self._gpu_deband_cb,
+                    self._gpu_denoise_cb, self._gpu_fi_cb):
+            cb.setEnabled(enabled)
 
-    def _save_img_scale(self):
-        from components.tagger import save_image_scale
-        for cat, f in self._img_scale_fields.items():
-            try:
-                self._img_scale_config[cat] = int(f.text())
-            except ValueError:
-                pass
-        save_image_scale(self._img_scale_config)
-        self._img_scale_msg.setText("已保存")
-        self._img_scale_msg.setStyleSheet(f"color: {C['accent']}; font-size: 11px;")
+    def _save_gpu(self):
+        from components.config import save_pref
+        cfg = {
+            "enabled": self._gpu_enabled_cb.isChecked(),
+            "sharpen": self._gpu_sharpen_cb.isChecked(),
+            "deband": self._gpu_deband_cb.isChecked(),
+            "denoise": self._gpu_denoise_cb.isChecked(),
+            "frame_interp": self._gpu_fi_cb.isChecked(),
+        }
+        save_pref("gpu_enhance", cfg)
+        self._gpu_msg.setText("已保存")
+        self._gpu_msg.setStyleSheet(f"color: {C['accent']}; font-size: 11px;")
 
     def _save_pwd(self):
         _save_pref("server_password", self._pwd_field.text())

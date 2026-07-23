@@ -31,7 +31,7 @@ from PySide6.QtGui import QFont
 from log import get_logger
 from components.config import get_pref, save_pref, pick_dir
 from components import library
-from components.tagger import load_duration, tag_list
+from components.tagger import tag_list
 from components.video.scanner import scan_videos
 from components.hashing import file_hash
 from components.app import ingest_files, ingest_albums
@@ -396,10 +396,8 @@ class ImportPage(QWidget):
 
         try:
             self._tag_tree = {}
-            self._dur_config = load_duration()
         except Exception:
             self._tag_tree = {}
-            self._dur_config = {}
 
         # 图片标签树（独立于视频，从 image_library.json 加载）
         self._image_tag_tree = {}
@@ -1234,10 +1232,8 @@ class ImportPage(QWidget):
                 "请选择库目录和视频来源，然后点击「开始扫描」"))
             return
 
-        # 刷新标签树（设置可能已更新）
+        # 刷新标签树
         self._tag_tree = {}
-        self._dur_config = load_duration()
-
         tree = self._tag_tree
         group_keys = sorted(self._groups.keys())
 
@@ -1772,7 +1768,7 @@ class ImportPage(QWidget):
         progress_dlg.show()
 
         def task(report):
-            return ingest_files(new_files, self._dur_config, on_file=report)
+            return ingest_files(new_files, on_file=report)
 
         def on_progress(done_t, total_t, info):
             """逐条进度回调（主线程，由 signal 调度）"""

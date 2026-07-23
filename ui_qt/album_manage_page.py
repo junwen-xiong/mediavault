@@ -26,8 +26,7 @@ class _AlbumLoader(QThread):
 
 from components.database.image import find_albums, delete_albums_batch, update_album_tags
 from components import library
-from components.tagger import (load_image_scale, image_scale_tag,
-                                tag_list, merge_tags)
+from components.tagger import tag_list, merge_tags
 from ui_qt.styles import C, RGBA
 from ui_qt.widgets.page_nav import PageNav
 from ui_qt.widgets.tag_picker import TagPicker
@@ -47,7 +46,6 @@ class AlbumManagePage(QWidget):
         self._checks: dict[str, bool] = {}
         self._page = 0
         self._tag_tree: dict = {}
-        self._scale_config: dict = {}
 
         self._init_ui()
         self._init_config()
@@ -201,7 +199,6 @@ class AlbumManagePage(QWidget):
             with open(ip, encoding="utf-8") as f:
                 self._tag_tree = _json.load(f).get("tag_tree", {})
 
-        self._scale_config = load_image_scale()
         tree = self._tag_tree
 
         # 填充下拉
@@ -535,10 +532,6 @@ class AlbumManagePage(QWidget):
 
         # 保留原 tag4，或按张数重新判定
         old_tags = entry.get("tags") if isinstance(entry.get("tags"), list) else []
-        cnt = entry.get("image_count") or 0
-        cat = new_tags[2] if len(new_tags) > 2 else "default"
-        new_tags.append(image_scale_tag(cnt, cat))
-
         # 更新数据库 + 移动文件夹
         update_album_tags(entry["id"], new_tags)
 
@@ -635,10 +628,6 @@ class AlbumManagePage(QWidget):
         moved = 0
         for entry in checked:
             all_tags = list(new_tags)
-            cnt = entry.get("image_count") or 0
-            cat = new_tags[2] if len(new_tags) > 2 else "default"
-            all_tags.append(image_scale_tag(cnt, cat))
-
             # 更新数据库 + 移动文件夹
             update_album_tags(entry["id"], all_tags)
             moved += 1

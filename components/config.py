@@ -32,6 +32,15 @@ VIDEO_EXT = {".mp4", ".mov", ".mkv", ".avi", ".flv", ".wmv", ".ts", ".rmvb", ".w
              ".m4v", ".mpg", ".mpeg", ".m2ts", ".divx", ".f4v", ".asf", ".vob"}
 IMAGE_EXT = {".jpg", ".jpeg", ".png", ".webp", ".bmp", ".gif", ".tiff", ".ico"}
 
+# ── GPU 视频增强默认配置 ──
+GPU_ENHANCE_DEFAULTS = {
+    "enabled": False,      # 全局开关
+    "sharpen": True,       # 锐化
+    "deband": True,        # 去色带
+    "denoise": False,      # 去噪（老番自动启用）
+    "frame_interp": False, # 补帧 24→60fps（耗时长）
+}
+
 # ── 偏好文件路径 —— 按库隔离 ──
 # data/prefs.json 是模板（仓库内，只读），新建库时拷贝一份到 dbN/ 下
 # 运行时读写始终走当前库的 dbN/prefs.json

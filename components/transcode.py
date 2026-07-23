@@ -222,29 +222,48 @@ def _is_old_anime(width: int, height: int, vcodec: str, bitrate: int) -> bool:
     return False
 
 
+def _load_enhance_config() -> dict:
+    """读取 GPU 增强设置，未配置时返回默认值。"""
+    from components.config import GPU_ENHANCE_DEFAULTS, get_pref
+    cfg = get_pref("gpu_enhance")
+    if not cfg:
+        return dict(GPU_ENHANCE_DEFAULTS)
+    return {**GPU_ENHANCE_DEFAULTS, **cfg}
+
+
 def _build_vf(width: int, height: int,
               vcodec: str = "", bitrate: int = 0) -> str:
-    """根据源属性选滤镜链 — 老番强增强，HD 轻优化。"""
+    """构建滤镜链 — 读 GPU 增强设置，未开启时只缩放不增强。"""
+    cfg = _load_enhance_config()
     max_side = max(width, height) if width and height else 0
+    filters = [f"scale=1920:1080:force_original_aspect_ratio=decrease"]
+
+    if not cfg.get("enabled", False):
+        return filters[0]  # 只缩放，不增强
+
+    # 增强已开启，按设置 + 源属性选滤镜
     old = _is_old_anime(width, height, vcodec, bitrate)
 
     if old:
-        # 老番: 强去噪+去块 → 强锐化 → 合理放大
         target = 1280 if max_side <= 576 else 1920
-        return (f"pp=default,"
-                f"hqdn3d=4:3:8:6,"
-                f"unsharp=7:7:1.0:7:7:0.0,"
-                f"scale={target}:{target}:force_original_aspect_ratio=decrease")
-    if max_side <= 720:
-        return ("hqdn3d=2:1:4:3,"
-                "unsharp=5:5:0.8:5:5:0.0,"
-                "scale=1920:1080:force_original_aspect_ratio=decrease")
+        filters.insert(0, "pp=default" if cfg.get("sharpen", True) else "")
+        if cfg.get("denoise", False):
+            filters.insert(1, "hqdn3d=4:3:8:6")
+        if cfg.get("sharpen", True):
+            filters.insert(2, "unsharp=7:7:1.0:7:7:0.0")
+        filters[-1] = f"scale={target}:{target}:force_original_aspect_ratio=decrease"
+    elif max_side <= 720:
+        if cfg.get("denoise", False):
+            filters.insert(0, "hqdn3d=2:1:4:3")
+        if cfg.get("sharpen", True):
+            filters.insert(1, "unsharp=5:5:0.8:5:5:0.0")
     elif max_side <= 1080:
-        return ("deband,"
-                "unsharp=3:3:0.6:3:3:0.0,"
-                "scale=1920:1080:force_original_aspect_ratio=decrease")
-    else:
-        return "scale=1920:1080:force_original_aspect_ratio=decrease"
+        if cfg.get("deband", True):
+            filters.insert(0, "deband")
+        if cfg.get("sharpen", True):
+            filters.insert(1, "unsharp=3:3:0.6:3:3:0.0")
+
+    return ",".join(f for f in filters if f)
 
 
 def _build_transcode_cmd(src: str, dst: str,

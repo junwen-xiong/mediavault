@@ -20,6 +20,8 @@ web/server.log
 log/
 .thumbs/
 
+test/
+
 # Vue3 前端
 web-vue/node_modules/
 web-vue/dist/

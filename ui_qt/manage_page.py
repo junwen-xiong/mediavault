@@ -31,7 +31,7 @@ _log = logging.getLogger("manage")
 
 from components.database.video import find
 from components import library
-from components.tagger import load_duration, merge_tags, tag_list
+from components.tagger import merge_tags, tag_list
 from components.video.scanner import get_video_duration
 from ui_qt.styles import C, RGBA
 from ui_qt.widgets.page_nav import PageNav
@@ -49,7 +49,6 @@ class ManagePage(QWidget):
         _checks (dict[str, bool]): 记录 id -> 勾选状态
         _page (int): 当前分页页码
         _tag_tree (dict): 三级标签树结构，从配置加载
-        _dur_config (dict): 时长阈值配置
     """
 
     PAGE_SIZE = 100
@@ -62,7 +61,6 @@ class ManagePage(QWidget):
         self._checks: dict[str, bool] = {}
         self._page = 0
         self._tag_tree: dict = {}
-        self._dur_config: dict = {}
 
         self._init_ui()
         self._init_config()
@@ -199,10 +197,9 @@ class ManagePage(QWidget):
     # ── 配置加载 ────────────────────────────────────────────
 
     def _init_config(self):
-        """加载标签树和时长配置，填充筛选下拉框。"""
+        """加载标签树，填充筛选下拉框。"""
         from components import library
         self._tag_tree = {}
-        self._dur_config = load_duration()
 
         if not library.current_id():
             return

@@ -20,7 +20,7 @@
         #         "filename":"xxx.mp4", "match":"...", "error":"..."}
         print(f"[{done}/{total}] {info['filename']}: {info['status']}")
 
-    result = ingest_files(files, dur_config, on_file=on_file)
+    result = ingest_files(files, on_file=on_file)
     # result = {"ok":6, "dup":3, "invalid":1, "error":0, "moved":6, "total":10}
 """
 import os, shutil, logging
@@ -29,7 +29,7 @@ from components.video.scanner import capture_thumb, thumb_path_for, get_video_du
 from components.hashing import file_hash
 from components.database.video import add_one, hashes_exist, update_one
 from components.database.session import get_session
-from components.tagger import duration_tag as _dur_tag, load_duration, set_tags_for_video
+from components.tagger import set_tags_for_video
 from components.storage import assign_bucket
 from components.backup import dump_video
 
@@ -38,14 +38,12 @@ _log = logging.getLogger("ingest")
 
 def ingest_files(
     files: list[dict],
-    dur_config: dict = None,
     on_file=None,
 ) -> dict:
     """逐条入库文件。每条依次执行 hash→查重→截图→时长→移动→入库。
 
     Args:
         files: [{"path": "D:/v.mp4", "tags": ["喜欢","3D","AI制作"]}, ...]
-        dur_config: {"AI制作": "3min", "default": "5min", ...}
         on_file: 逐条回调 (done, total, info)
                  info = {"status": "ok"|"dup"|"invalid"|"error",
                          "filename": str, "match": str|None, "error": str|None}
@@ -55,9 +53,6 @@ def ingest_files(
     """
     if not files:
         return {"ok": 0, "dup": 0, "invalid": 0, "error": 0, "moved": 0, "total": 0}
-
-    if dur_config is None:
-        dur_config = load_duration()
 
     from components.library import current_path
     library = current_path()
