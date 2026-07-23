@@ -890,7 +890,9 @@ class DbPage(QWidget):
 
         self._repair_worker = LongWorker(task)
         self._repair_worker.signals.progress.connect(lambda d, t, m: pd.update_progress(d, t, str(m)))
-        self._repair_worker.signals.finished.connect(lambda r: pd.finish(f"共{r['total']}条\n修复{r['fixed']}处\n跳过{r['skipped']}条\n失败{r['errors']}条"))
+        self._repair_worker.signals.finished.connect(lambda r: pd.finish(
+            f"共{r['total']}条 | 修复{r['fixed']}处 | 跳过{r['skipped']}条 | 失败{r['errors']}条\n"
+            f"GPU转码后台进行中 (最多同时2个)"))
         self._repair_worker.start()
 
     # ══════════════════════════════════════════════════════════════
