@@ -66,8 +66,8 @@ class DbPage(QWidget):
         self._search.textChanged.connect(self._on_search)
         toolbar.addWidget(self._search)
 
-        for text, slot in [("全选", lambda: self._tg(True)),
-                           ("取消", lambda: self._tg(False)),
+        for text, slot in [("全选筛选", lambda: self._tg(True)),
+                           ("取消全选", lambda: self._tg(False)),
                            ("全选失效", self._sel_broken),
                            ("筛选不全", self._filter_incomplete)]:
             btn = QPushButton(text)
@@ -240,7 +240,7 @@ class DbPage(QWidget):
         self._show()
 
     def _tg(self, st: bool):
-        for e in self._entries:
+        for e in self._filtered():
             self._checks[e["id"]] = st
         self._show()
 
@@ -272,12 +272,9 @@ class DbPage(QWidget):
         sel_all = QCheckBox("全选当前页")
         sel_all.setStyleSheet(f"QCheckBox {{ color: {C['text_dim']}; font-size: 11px; }} QCheckBox::indicator {{ width: 13px; height: 13px; border: 1px solid {C['border']}; border-radius: 2px; background: {C['card']}; }} QCheckBox::indicator:checked {{ background: {C['accent']}; border-color: {C['accent']}; }}")
         def _toggle_all(v):
-            for i in range(self._list_layout.count()):
-                w = self._list_layout.itemAt(i).widget()
-                if w and isinstance(w, QFrame):
-                    cb = w.findChild(QCheckBox)
-                    if cb:
-                        cb.setChecked(v)
+            for e in page_entries:
+                self._checks[e["id"]] = v
+            self._load()
         sel_all.toggled.connect(_toggle_all)
         hl.addWidget(sel_all)
         lbl = QLabel(label_text)
