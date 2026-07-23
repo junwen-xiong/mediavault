@@ -336,11 +336,13 @@ def set_tags(md5_val: str, tag_names: list[str], tag_type: str = "content"):
 # REPAIR
 # ══════════════════════════════════════════════════════════════════
 
-def repair_record(vid: str, on_step=None, wait_transcode: bool = False) -> dict:
+def repair_record(vid: str, on_step=None, wait_transcode: bool = False,
+                  cancel_event=None) -> dict:
     """逐项检测并修复一条视频记录。
 
     wait_transcode=True: 等转码完成再返回（单条修复用）
     wait_transcode=False: 后台转码立即返回（批量修复用）
+    cancel_event: threading.Event，set 后杀转码进程
     """
     from components.video.scanner import (
         check_video_valid, get_video_duration,
@@ -491,7 +493,7 @@ def repair_record(vid: str, on_step=None, wait_transcode: bool = False) -> dict:
             from components.transcode import pre_transcode
             pre_transcode(vid, fp, video.vcodec or "", video.acodec or "",
                           video.width or 0, video.height or 0,
-                          wait=wait_transcode)
+                          wait=wait_transcode, cancel_event=cancel_event)
 
             session.add(video)
             session.commit()

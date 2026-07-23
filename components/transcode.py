@@ -323,11 +323,13 @@ def transcode_to_mp4(src: str, dst: str | None = None) -> str | None:
 
 
 def pre_transcode(vid: str, filepath: str, vcodec: str, acodec: str,
-                  width: int = 0, height: int = 0, wait: bool = False) -> bool:
+                  width: int = 0, height: int = 0, wait: bool = False,
+                  cancel_event=None) -> bool:
     """后台异步转码 + 美化到缓存目录。
 
-    wait=False: 后台线程，立即返回 True（排队成功）
-    wait=True:  同步阻塞，返回 True=成功 False=失败
+    wait=False:     后台线程，立即返回 True（排队成功）
+    wait=True:      同步阻塞，返回 True=成功 False=失败
+    cancel_event:   threading.Event，set() 后杀 ffmpeg 进程（仅 wait=True 有效）
     """
     if not vcodec or not acodec:
         return False
@@ -355,12 +357,24 @@ def pre_transcode(vid: str, filepath: str, vcodec: str, acodec: str,
             _transcode_sem = threading.BoundedSemaphore(2)
         _transcode_sem.acquire()
         ok = False
+        proc = None
         try:
             os.makedirs(os.path.dirname(dst), exist_ok=True)
-            r = subprocess.run(args, capture_output=True, text=True,
-                               encoding="utf-8", errors="replace", timeout=7200)
-            if r.returncode != 0:
-                err = [l for l in r.stderr.strip().split("\n") if l.strip()]
+            proc = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                    text=True, encoding="utf-8", errors="replace")
+            try:
+                stdout, stderr = proc.communicate(timeout=7200)
+            except subprocess.TimeoutExpired:
+                proc.kill(); proc.wait()
+                _log.warning("预转码超时: %s", os.path.basename(filepath)[:50])
+                return
+            # 检查是否被取消
+            if cancel_event and cancel_event.is_set():
+                proc.kill(); proc.wait()
+                _log.info("预转码已取消: %s", os.path.basename(filepath)[:50])
+                return
+            if proc.returncode != 0:
+                err = [l for l in (stderr or "").strip().split("\n") if l.strip()]
                 last = err[-8:] if len(err) >= 8 else err
                 _log.warning("预转码失败 %s:\n  %s",
                              os.path.basename(filepath)[:50],
@@ -370,8 +384,6 @@ def pre_transcode(vid: str, filepath: str, vcodec: str, acodec: str,
                           os.path.basename(filepath)[:50],
                           os.path.getsize(dst) // 1024 // 1024)
                 ok = True
-        except subprocess.TimeoutExpired:
-            _log.warning("预转码超时: %s", os.path.basename(filepath)[:50])
         except Exception as e:
             _log.warning("预转码异常 %s: %s", os.path.basename(filepath)[:50], str(e)[:200])
         finally:
