@@ -300,18 +300,19 @@ def get_tags(fp_val: str) -> list[dict]:
         tags = session.exec(stmt).all()
         return [
             {"id": t.id, "name": t.name, "slug": t.slug,
-             "color": t.color, "icon": t.icon}
+             "color": t.color, "icon": t.icon,
+             "tag_type": t.tag_type}
             for t in tags
         ]
 
 
-def set_tags(fp_val: str, tag_names: list[str]):
-    """设置图集标签（替换全部）。"""
+def set_tags(fp_val: str, tag_names: list[str], tag_type: str = "content"):
+    """设置图集标签（替换全部）。tag_type 用于新建标签的分类。"""
     from components.tagger import tag_find_or_create
 
     tag_ids = []
     for name in tag_names:
-        t = tag_find_or_create(name)
+        t = tag_find_or_create(name, tag_type=tag_type)
         if t:
             tag_ids.append(t["id"])
 
@@ -364,10 +365,9 @@ def album_stats() -> dict:
 # ══════════════════════════════════════════════════════════════════
 
 def repair_record(aid: str, on_step=None) -> dict:
-    """逐项检测并修复一条图集记录。"""
-    from components.image.scanner import (
-        _scan_single_album, generate_album_thumb, album_thumb_path,
-    )
+    """逐项检测并修复一条图集记录（ImageFile 版）。"""
+    from components.image.scanner import scan_album_images
+    from components.app.image_repair import _sync_image_files, _fix_cover
 
     result = {"ok": False, "fixed": [], "errors": []}
 
@@ -387,8 +387,9 @@ def repair_record(aid: str, on_step=None) -> dict:
         result["errors"].append("文件夹缺失")
         return result
 
-    _step("③ 检测有效性")
-    info = _scan_single_album(fp_path, entry.get("name", os.path.basename(fp_path)))
+    _step("③ 扫描文件夹")
+    info = scan_album_images(fp_path, entry.get("name", os.path.basename(fp_path)),
+                             skip_hash=False)
     if not info or info["image_count"] == 0:
         result["errors"].append("文件夹无图片")
         return result
@@ -405,29 +406,22 @@ def repair_record(aid: str, on_step=None) -> dict:
                 album.fingerprint = info["fingerprint"]
                 result["fixed"].append("fingerprint")
 
-            if not album.image_count:
-                _step("④ 更新张数")
-                album.image_count = info["image_count"]
-                result["fixed"].append("image_count")
-
-            if not album.file_size:
-                _step("④ 更新大小")
-                album.file_size = info["total_size"]
-                result["fixed"].append("file_size")
-
-            cover = album.cover or ""
-            fp_val = album.fingerprint or info["fingerprint"]
-            if not cover or not os.path.exists(cover):
-                _step("④ 生成封面")
-                first = _find_first_image_local(fp_path)
-                if first:
-                    thumb_dst = album_thumb_path(fp_path, fp_val)
-                    if generate_album_thumb(first, thumb_dst):
-                        album.cover = thumb_dst
-                        result["fixed"].append("封面")
+            _step("④ 更新基础信息")
+            album.image_count = info["image_count"]
+            album.file_size = info["total_size"]
+            result["fixed"].append("image_count+file_size")
 
             session.add(album)
             session.commit()
+
+            # 同步 image_file + 补缩略图 + 补封面
+            _step("⑤ 同步图片明细")
+            new_cnt, miss_cnt, thumb_ok = _sync_image_files(
+                aid, fp_path, info["images"])
+            _fix_cover(aid, fp_path, info["images"])
+            result["fixed"].append(
+                f"image_file: +{new_cnt}新 -{miss_cnt}缺 {thumb_ok}缩略图")
+
             result["ok"] = True
         except Exception as e:
             session.rollback()

@@ -69,22 +69,24 @@ def scan_album_images(folder: str, name: str = "",
                                 "file_hash": "", "file_size": sz,
                                 "width": 0, "height": 0,
                                 "orientation": 0, "format": ext.lstrip(".")}
-                    # 哈希（跳过超大文件 >500MB）
-                    if sz < 500 * 1024 * 1024:
+                    # 哈希（修复可跳过，入库/查重才需要）
+                    if not skip_hash and sz < 500 * 1024 * 1024:
                         img_meta["file_hash"] = file_hash(fp) or ""
                     # 宽高 + 方向
+                    pil_img = None
                     try:
                         pil_img = _open_image_safe(fp)
                         if pil_img:
                             w, h = pil_img.size
                             img_meta["width"] = w
                             img_meta["height"] = h
-                            # EXIF orientation
-                            exif = pil_img.getexif()
-                            img_meta["orientation"] = exif.get(0x0112, 0) or 0
-                            pil_img.close()
+                            img_meta["orientation"] = pil_img.getexif().get(0x0112, 0) or 0
                     except Exception:
                         pass
+                    finally:
+                        if pil_img:
+                            try: pil_img.close()
+                            except Exception: pass
                     images.append(img_meta)
                 except OSError:
                     pass
@@ -222,6 +224,7 @@ def album_thumb_dir(album_id: str) -> str:
 
 def generate_webp_thumb(src: str, dst: str, width: int = 480, quality: int = 80) -> bool:
     """生成单张 WebP 缩略图。成功返回 True。"""
+    img = None
     try:
         img = _open_image_safe(src)
         if img is None:
@@ -238,11 +241,14 @@ def generate_webp_thumb(src: str, dst: str, width: int = 480, quality: int = 80)
             img = img.convert("RGB")
         os.makedirs(os.path.dirname(dst), exist_ok=True)
         img.save(dst, "WEBP", quality=quality)
-        img.close()
         return True
     except Exception as e:
         _log.warning("WebP缩略图生成失败: %s — %s", src, e)
         return False
+    finally:
+        if img:
+            try: img.close()
+            except Exception: pass
 
 
 def generate_album_thumb(first_image: str, thumb_dst: str, width: int = 300) -> bool:

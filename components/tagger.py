@@ -68,7 +68,7 @@ def _auto_slug(name: str) -> str:
 # ══════════════════════════════════════════════════════════════
 
 def tag_create(name: str, slug: str = "", color: str = "",
-               icon: str = "") -> dict:
+               icon: str = "", tag_type: str = "user") -> dict:
     """创建新标签。同时写入 video.db 和 image.db 的 tag 表。"""
     slug = slug or _auto_slug(name)
     color = color or _auto_color(name)
@@ -76,13 +76,18 @@ def tag_create(name: str, slug: str = "", color: str = "",
     for db_type in ("video", "image"):
         TagCls = VideoTag if db_type == "video" else ImageTag
         with get_session(db_type) as session:
-            # check existing
             existing = session.exec(
                 __import__("sqlmodel").select(TagCls).where(TagCls.name == name)
             ).first()
             if existing:
+                # 自动标签可升级已有标签类型
+                if tag_type == "technical" and existing.tag_type != "technical":
+                    existing.tag_type = "technical"
+                    session.add(existing)
+                    session.commit()
                 continue
-            tag = TagCls(name=name, slug=slug, color=color, icon=icon)
+            tag = TagCls(name=name, slug=slug, color=color, icon=icon,
+                         tag_type=tag_type)
             session.add(tag)
             session.commit()
 
@@ -112,12 +117,12 @@ def tag_delete(tag_id: int):
     _log.warning("标签已删除: id=%s", tag_id)
 
 
-def tag_find_or_create(name: str) -> dict:
-    """查找标签，不存在则自动创建。"""
+def tag_find_or_create(name: str, tag_type: str = "user") -> dict:
+    """查找标签，不存在则自动创建。tag_type 用于自动标签。"""
     t = tag_get(name)
     if t:
         return t
-    return tag_create(name)
+    return tag_create(name, tag_type=tag_type)
 
 
 def tag_get(name: str) -> Optional[dict]:
@@ -129,19 +134,24 @@ def tag_get(name: str) -> Optional[dict]:
         ).first()
         if tag:
             return {"id": tag.id, "name": tag.name, "slug": tag.slug,
-                    "color": tag.color, "icon": tag.icon}
+                    "color": tag.color, "icon": tag.icon,
+                    "tag_type": tag.tag_type}
     return None
 
 
-def tag_list() -> list[dict]:
-    """所有标签列表，含使用计数。"""
+def tag_list(exclude_technical: bool = True) -> list[dict]:
+    """所有标签列表，含使用计数。exclude_technical 默认隐藏自动生成标签。"""
     stats = tag_usage_stats()
     with get_session("video") as session:
         from sqlmodel import select as _s
-        tags = session.exec(_s(VideoTag).order_by(VideoTag.name)).all()
+        stmt = _s(VideoTag).order_by(VideoTag.name)
+        if exclude_technical:
+            stmt = stmt.where(VideoTag.tag_type != "technical")
+        tags = session.exec(stmt).all()
         return [
             {"id": t.id, "name": t.name, "slug": t.slug,
              "color": t.color, "icon": t.icon,
+             "tag_type": t.tag_type,
              "count": stats.get(t.name, {}).get("total", 0)}
             for t in tags
         ]
@@ -196,14 +206,16 @@ def get_tags_for_album(fp_print: str) -> list[dict]:
     return get_tags(fp_print)
 
 
-def set_tags_for_video(md5: str, tag_names: list[str]):
+def set_tags_for_video(md5: str, tag_names: list[str],
+                        tag_type: str = "user"):
     from components.database.video import set_tags
-    set_tags(md5, tag_names)
+    set_tags(md5, tag_names, tag_type=tag_type)
 
 
-def set_tags_for_album(fp_print: str, tag_names: list[str]):
+def set_tags_for_album(fp_print: str, tag_names: list[str],
+                        tag_type: str = "user"):
     from components.database.image import set_tags
-    set_tags(fp_print, tag_names)
+    set_tags(fp_print, tag_names, tag_type=tag_type)
 
 
 # ══════════════════════════════════════════════════════════════

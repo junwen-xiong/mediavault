@@ -751,7 +751,6 @@ class DbPage(QWidget):
             ("图片数量", str(entry.get("image_count") or 0)),
             ("文件大小", f"{entry.get('file_size',0)/1024/1024:.1f}MB" if entry.get("file_size") else "❌缺失"),
             ("封面ID", f"→ {cover_id}" if cover_id else "❌缺失"),
-            ("旧封面路径", entry.get("cover","") or "无"),
             ("入库时间", entry.get("added_at","")),
             ("备注", entry.get("notes","") or "无"),
             ("收藏", "是" if entry.get("favorite") else "否"),

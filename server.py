@@ -284,6 +284,11 @@ def _get_media(vid: str) -> Optional[dict]:
     return get_one(vid)
 
 
+def _user_tags(tag_dicts: list[dict]) -> list[str]:
+    """过滤技术标签，只返回用户标签名。"""
+    return [t["name"] for t in tag_dicts if t.get("tag_type") != "technical"]
+
+
 def _enrich_media(r: dict, fav_hashes: set = None) -> dict:
     tags = r.get("tags")
     if tags is None or isinstance(tags, str):
@@ -295,6 +300,14 @@ def _enrich_media(r: dict, fav_hashes: set = None) -> dict:
                 tags = []
         else:
             tags = []
+    # 技术标签（h264/1080p/无音频等）不显示在卡片/详情里
+    try:
+        tag_dicts = get_tags_for_video(r.get("md5", ""))
+        user_tags = [t["name"] for t in tag_dicts if t.get("tag_type") != "technical"]
+        if user_tags:
+            tags = user_tags
+    except Exception:
+        pass
     r["tags_list"] = tags
     r["tags_str"] = "/".join(tags) if tags else "未分类"
     r["filename"] = os.path.basename(r["path"])
@@ -661,7 +674,7 @@ async def albums_page(
         except Exception:
             a["size_mb"] = "?"
         try:
-            a["tags_list"] = [t["name"] for t in get_tags_for_album(a.get("fingerprint", ""))]
+            a["tags_list"] = _user_tags(get_tags_for_album(a.get("fingerprint", "")))
         except Exception:
             a["tags_list"] = []
         a["filename"] = a.get("name", "")
@@ -988,12 +1001,18 @@ async def stream_video(vid: str, request: Request):
     from components.transcode import is_browser_compatible
     if vc and ac:
         ok = is_browser_compatible(vc, ac, ext)
+        _slog(f"[stream] DB vc='{vc}' ac='{ac}' ext='{ext}' → {'OK' if ok else 'TRANSCODE'}")
     else:
         from components.transcode import probe as _probe
         info = _probe(src)
-        ok = is_browser_compatible(
-            info.get("vcodec", ""), info.get("acodec", ""), ext
-        ) if info else False  # probe 失败默认转码（安全策略）
+        if info:
+            ok = is_browser_compatible(
+                info.get("vcodec", ""), info.get("acodec", ""), ext
+            )
+            _slog(f"[stream] probe vc='{info.get('vcodec','')}' ac='{info.get('acodec','')}' ext='{ext}' → {'OK' if ok else 'TRANSCODE'}")
+        else:
+            ok = False
+            _slog(f"[stream] probe FAILED → TRANSCODE")
 
     if ok:
         return _serve_file(src, _guess_mime(src))
@@ -1244,7 +1263,7 @@ async def album_detail(request: Request, aid: str, tags: str = Query("")):
                 {"request": request, **_theme_vars}, status_code=404)
 
         try:
-            album["tags_list"] = [t["name"] for t in get_tags_for_album(album.get("fingerprint", ""))]
+            album["tags_list"] = _user_tags(get_tags_for_album(album.get("fingerprint", "")))
         except Exception:
             album["tags_list"] = []
 
@@ -1707,7 +1726,7 @@ async def api_albums(
         except Exception:
             a["size_mb"] = "?"
         try:
-            a["tags_list"] = [t["name"] for t in get_tags_for_album(a.get("fingerprint", ""))]
+            a["tags_list"] = _user_tags(get_tags_for_album(a.get("fingerprint", "")))
         except Exception:
             a["tags_list"] = []
         a["filename"] = a.get("name", "")
@@ -1726,7 +1745,7 @@ async def api_album_detail(request: Request, aid: str):
         raise HTTPException(status_code=404)
 
     try:
-        album["tags_list"] = [t["name"] for t in get_tags_for_album(album.get("fingerprint", ""))]
+        album["tags_list"] = _user_tags(get_tags_for_album(album.get("fingerprint", "")))
     except Exception:
         album["tags_list"] = []
 

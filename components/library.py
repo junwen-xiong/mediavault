@@ -175,6 +175,31 @@ def _migrate_new_columns(lib_dir: str):
         "subtitle_stream_count INTEGER DEFAULT 0",
     ]
 
+    # tag 表新列（video.db + image.db）
+    for db_name in ("video.db", "image.db"):
+        fp = os.path.join(lib_dir, db_name)
+        if os.path.exists(fp):
+            import sqlite3
+            conn = sqlite3.connect(fp)
+            cols = {r[1] for r in conn.execute("PRAGMA table_info(tag)").fetchall()}
+            if "tag_type" not in cols:
+                try:
+                    conn.execute("ALTER TABLE tag ADD COLUMN tag_type TEXT DEFAULT 'user'")
+                except Exception:
+                    pass
+            # 存量标签修正 (NULL 或旧默认值 content → user)
+            conn.execute("UPDATE tag SET tag_type='user' WHERE tag_type IS NULL OR tag_type='content'")
+            # 已知技术标签 → technical
+            conn.execute("""UPDATE tag SET tag_type='technical' WHERE
+                name IN ('h264','hevc','aac','mp3','ac3','mpeg4','av1','vc1',
+                         'rv40','mjpeg','cook','wmapro','wmav2','wmv3',
+                         '4K','2K','1080p','720p','SD',
+                         '横屏','竖屏','无音频','多音轨','内嵌字幕',
+                         '旋转90度','旋转270度','旋转180度')
+                OR name LIKE 'h26%' OR name LIKE '旋转%'""")
+            conn.commit()
+            conn.close()
+
     # image.db 新表/新列
     _ensure_image_migration(lib_dir)
 
@@ -275,7 +300,8 @@ def _seed_tags(lid: str):
     for db_type, TagCls in [("video", VideoTag), ("image", ImageTag)]:
         with get_session(db_type) as session:
             for name, slug, color, icon in seeds:
-                session.add(TagCls(name=name, slug=slug, color=color, icon=icon))
+                session.add(TagCls(name=name, slug=slug, color=color, icon=icon,
+                                   tag_type="user"))
             session.commit()
 
     _log.info("预设标签已写入")

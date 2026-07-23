@@ -149,13 +149,20 @@ def repair_library(on_progress=None, resume: bool = True) -> dict:
         _progress(12, f"待处理 {len(album_list)} 个图集")
 
     # ── 阶段2: 逐图集修复（以 DB albums 表为准）──
-    album_list = cp["all_dirs"]
-    total = cp["total"]
     start_index = cp["index"]
 
+    # 断点续扫时从 DB 重建 album 列表
     if start_index > 0:
-        _progress(12, f"从断点续扫: {start_index}/{total}")
+        _progress(12, f"从断点续扫: {start_index}/{cp['total']}")
+        with get_session("image") as session:
+            rows = session.exec(select(Album).order_by(Album.id)).all()
+            album_list = [{"id": a.id, "path": a.path}
+                          for a in rows if os.path.isdir(a.path)]
+    else:
+        # 首次运行: album_list 已在阶段1构建
+        pass
 
+    total = len(album_list)
     from components.image.scanner import scan_album_images
 
     for i in range(start_index, total):
@@ -169,18 +176,16 @@ def repair_library(on_progress=None, resume: bool = True) -> dict:
             # 文件夹不存在 → 跳过（阶段1已删，这里兜底）
             if not os.path.isdir(folder):
                 errors += 1
-                _save_checkpoint({"index": i + 1, "total": total, "all_dirs": album_list,
-                                  "updated": updated, "inserted": 0,
+                _save_checkpoint({"index": i + 1, "total": total,                                   "updated": updated, "inserted": 0,
                                   "deleted": deleted, "dup_deleted": dup_deleted, "errors": errors})
                 continue
 
             # 扫描文件夹 → 缺啥补啥
-            info = scan_album_images(folder, name)
+            info = scan_album_images(folder, name, skip_hash=True)
             if not info:
                 _log.warning("[%d/%d] 扫描失败: %s", i + 1, total, name)
                 errors += 1
-                _save_checkpoint({"index": i + 1, "total": total, "all_dirs": album_list,
-                                  "updated": updated, "inserted": 0,
+                _save_checkpoint({"index": i + 1, "total": total,                                   "updated": updated, "inserted": 0,
                                   "deleted": deleted, "dup_deleted": dup_deleted, "errors": errors})
                 continue
 
@@ -198,8 +203,7 @@ def repair_library(on_progress=None, resume: bool = True) -> dict:
                       i + 1, total, name,
                       info["image_count"], new_cnt, miss_cnt, thumb_ok)
 
-            _save_checkpoint({"index": i + 1, "total": total, "all_dirs": album_list,
-                              "updated": updated, "inserted": 0,
+            _save_checkpoint({"index": i + 1, "total": total,                               "updated": updated, "inserted": 0,
                               "deleted": deleted, "dup_deleted": dup_deleted, "errors": errors})
 
             if (i + 1) % 50 == 0:
@@ -208,8 +212,7 @@ def repair_library(on_progress=None, resume: bool = True) -> dict:
         except Exception as e:
             _log.error("修复图集失败 %s: %s", name, e)
             errors += 1
-            _save_checkpoint({"index": i + 1, "total": total, "all_dirs": album_list,
-                              "updated": updated, "inserted": 0,
+            _save_checkpoint({"index": i + 1, "total": total,                               "updated": updated, "inserted": 0,
                               "deleted": deleted, "dup_deleted": dup_deleted, "errors": errors})
 
     # 完成，清断点

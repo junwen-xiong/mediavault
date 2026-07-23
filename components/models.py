@@ -42,6 +42,8 @@ class VideoTag(VideoModel, table=True):
     color: str = Field(default="#636e72", max_length=16)
     icon: str = Field(default="", max_length=64)
     created_at: str = Field(default="", max_length=32)
+    tag_type: str = Field(default="user", max_length=16)
+    # user=用户标签, technical=自动生成(编码/分辨率/特征)
 
 
 class VideoTagLink(VideoModel, table=True):
@@ -124,6 +126,8 @@ class ImageTag(ImageModel, table=True):
     color: str = Field(default="#636e72", max_length=16)
     icon: str = Field(default="", max_length=64)
     created_at: str = Field(default="", max_length=32)
+    tag_type: str = Field(default="user", max_length=16)
+    # user=用户标签, technical=自动生成
 
 
 class AlbumTagLink(ImageModel, table=True):

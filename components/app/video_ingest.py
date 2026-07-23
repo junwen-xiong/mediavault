@@ -220,7 +220,7 @@ def ingest_files(
                     tags.append("多音轨")
                 if info.get("has_subtitle") and "内嵌字幕" not in tags:
                     tags.append("内嵌字幕")
-                set_tags_for_video(fh, tags)
+                set_tags_for_video(fh, tags, tag_type="technical")
         except Exception:
             pass  # ffprobe 不可用也不影响入库
 
