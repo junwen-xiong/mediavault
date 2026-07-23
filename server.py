@@ -997,17 +997,26 @@ async def stream_video(vid: str, request: Request):
     _slog(f"[stream] vid={vid} file={fname[:60]} ext={ext} size={int(fsize_mb)}MB "
           f"vcodec={vc} acodec={ac}")
 
+    # 先查缓存 — GPU 美化后的版本优先返回
+    from components.transcode import is_browser_compatible, cache_path
+    cached = cache_path(vid, src)
+    if os.path.exists(cached) and os.path.getsize(cached) > 0:
+        _slog(f"[stream] 缓存命中 vid={vid}")
+        return _serve_file(cached, "video/mp4")
+
     # 智能路由：有编码数据直接用，无数据才 probe
-    from components.transcode import is_browser_compatible
     if vc and ac:
-        ok = is_browser_compatible(vc, ac, ext)
-        _slog(f"[stream] DB vc='{vc}' ac='{ac}' ext='{ext}' → {'OK' if ok else 'TRANSCODE'}")
+        from components.transcode import _probe_format
+        fmt = _probe_format(src)
+        ok = is_browser_compatible(vc, ac, ext, fmt)
+        _slog(f"[stream] DB vc='{vc}' ac='{ac}' ext='{ext}' fmt='{fmt}' → {'OK' if ok else 'TRANSCODE'}")
     else:
         from components.transcode import probe as _probe
         info = _probe(src)
         if info:
             ok = is_browser_compatible(
-                info.get("vcodec", ""), info.get("acodec", ""), ext
+                info.get("vcodec", ""), info.get("acodec", ""), ext,
+                info.get("format_name", ""),
             )
             _slog(f"[stream] probe vc='{info.get('vcodec','')}' ac='{info.get('acodec','')}' ext='{ext}' → {'OK' if ok else 'TRANSCODE'}")
         else:
