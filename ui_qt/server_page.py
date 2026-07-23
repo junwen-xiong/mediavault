@@ -135,7 +135,7 @@ class ServerPage(QWidget):
             }}
             QPushButton:hover {{ border-color: {C['scene_video']}; color: {C['scene_video']}; }}
         """)
-        open_btn.clicked.connect(lambda: os.startfile("http://localhost:8000"))
+        open_btn.clicked.connect(lambda: os.startfile("http://localhost/app/"))
         btn_row.addWidget(open_btn)
 
         btn_row.addStretch()
@@ -381,6 +381,15 @@ class ServerPage(QWidget):
                 self._device_list.addItem(item)
 
     def _start(self):
+        # 先起 nginx
+        nginx_exe = os.path.join(os.path.dirname(os.path.dirname(__file__)), "nginx", "nginx.exe")
+        if os.path.exists(nginx_exe):
+            subprocess.run(["taskkill", "-f", "-im", "nginx.exe"], capture_output=True)
+            subprocess.Popen([nginx_exe], cwd=os.path.dirname(nginx_exe),
+                             creationflags=0x08000000 if sys.platform == "win32" else 0)
+
+        os.environ["MV_NGINX"] = "1"
+
         if getattr(sys, 'frozen', False):
             if self._server_thread and self._server_thread.is_alive():
                 return
@@ -399,9 +408,10 @@ class ServerPage(QWidget):
             log_file = os.path.join(DATA_DIR, "logs", "server.log")
             os.makedirs(os.path.dirname(log_file), exist_ok=True)
             log_fh = open(log_file, "a", encoding="utf-8")
+            env = os.environ.copy(); env["MV_NGINX"] = "1"
             self._server = subprocess.Popen(
                 [sys.executable, server_py],
-                stdout=log_fh, stderr=log_fh)
+                stdout=log_fh, stderr=log_fh, env=env)
             self._log_file = log_fh
         self._status_dot.setStyleSheet(
             f"background-color: {C['accent']}; border-radius: 6px;")
@@ -410,10 +420,13 @@ class ServerPage(QWidget):
         self._status_text.setText("运行中")
         self._status_text.setStyleSheet(
             f"color: {C['accent']}; font-size: 14px; font-weight: 500; background: transparent;")
-        self._url_text.setText("http://localhost:8000")
+        self._url_text.setText("http://localhost/app/")
         self._url_text.setStyleSheet(f"color: {C['text']}; font-size: 12px; background: transparent;")
 
     def _stop(self):
+        # 关 nginx
+        subprocess.run(["taskkill", "-f", "-im", "nginx.exe"], capture_output=True)
+
         if getattr(sys, 'frozen', False):
             if self._uvicorn_srv:
                 self._uvicorn_srv.should_exit = True
