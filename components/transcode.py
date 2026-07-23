@@ -323,19 +323,24 @@ def transcode_to_mp4(src: str, dst: str | None = None) -> str | None:
 
 
 def pre_transcode(vid: str, filepath: str, vcodec: str, acodec: str,
-                  width: int = 0, height: int = 0) -> None:
+                  width: int = 0, height: int = 0, wait: bool = False) -> bool:
+    """后台异步转码 + 美化到缓存目录。
+
+    wait=False: 后台线程，立即返回 True（排队成功）
+    wait=True:  同步阻塞，返回 True=成功 False=失败
+    """
     if not vcodec or not acodec:
-        return
+        return False
     # GPU 增强开启时一律处理，不跳过兼容视频
     cfg = _load_enhance_config()
     enhance_on = cfg.get("enabled", False)
     if not enhance_on and is_browser_compatible(
         vcodec, acodec, os.path.splitext(filepath)[1],
         _probe_format(filepath)):
-        return
+        return False
     dst = cache_path(vid)
     if os.path.exists(dst) and os.path.getsize(dst) > 0:
-        return
+        return True
     if os.path.exists(dst):
         os.remove(dst)
     _log.info("预转码: %s (%s+%s) → %s",
@@ -347,51 +352,48 @@ def pre_transcode(vid: str, filepath: str, vcodec: str, acodec: str,
     def _run():
         global _transcode_sem
         if _transcode_sem is None:
-            import threading
             _transcode_sem = threading.BoundedSemaphore(2)
         _transcode_sem.acquire()
+        ok = False
         try:
             os.makedirs(os.path.dirname(dst), exist_ok=True)
-            try:
-                r = subprocess.run(args, capture_output=True, text=True,
-                                   encoding="utf-8", errors="replace", timeout=7200)
-                if r.returncode != 0:
-                    err = [l for l in r.stderr.strip().split("\n") if l.strip()]
-                    last = err[-8:] if len(err) >= 8 else err
-                    _log.warning("预转码失败 %s:\n  %s",
-                                 os.path.basename(filepath)[:50],
-                                 "\n  ".join(last))
-                    try:
-                        os.remove(dst)
-                    except OSError:
-                        pass
-                    return
-                if os.path.exists(dst) and os.path.getsize(dst) > 0:
-                    _log.info("预转码完成: %s → %dMB",
-                              os.path.basename(filepath)[:50],
-                              os.path.getsize(dst) // 1024 // 1024)
-                    # 记录缓存路径到 DB
-                    try:
-                        from components.database.video import update_one
-                        update_one(vid, cache_path=dst)
-                    except Exception:
-                        pass
-            except subprocess.TimeoutExpired:
-                _log.warning("预转码超时: %s", os.path.basename(filepath)[:50])
-                try:
-                    os.remove(dst)
-                except OSError:
-                    pass
-            except Exception as e:
-                _log.warning("预转码异常 %s: %s", os.path.basename(filepath)[:50], str(e)[:200])
-                try:
-                    os.remove(dst)
-                except OSError:
-                    pass
+            r = subprocess.run(args, capture_output=True, text=True,
+                               encoding="utf-8", errors="replace", timeout=7200)
+            if r.returncode != 0:
+                err = [l for l in r.stderr.strip().split("\n") if l.strip()]
+                last = err[-8:] if len(err) >= 8 else err
+                _log.warning("预转码失败 %s:\n  %s",
+                             os.path.basename(filepath)[:50],
+                             "\n  ".join(last))
+            elif os.path.exists(dst) and os.path.getsize(dst) > 0:
+                _log.info("预转码完成: %s → %dMB",
+                          os.path.basename(filepath)[:50],
+                          os.path.getsize(dst) // 1024 // 1024)
+                ok = True
+        except subprocess.TimeoutExpired:
+            _log.warning("预转码超时: %s", os.path.basename(filepath)[:50])
+        except Exception as e:
+            _log.warning("预转码异常 %s: %s", os.path.basename(filepath)[:50], str(e)[:200])
         finally:
+            if ok:
+                try:
+                    from components.database.video import update_one
+                    update_one(vid, cache_path=dst)
+                except Exception:
+                    pass
+            else:
+                try:
+                    os.remove(dst)
+                except OSError:
+                    pass
             _transcode_sem.release()
 
-    threading.Thread(target=_run, daemon=True).start()
+    if wait:
+        _run()
+        return os.path.exists(dst) and os.path.getsize(dst) > 0
+    else:
+        threading.Thread(target=_run, daemon=True).start()
+        return True
 
 
 # ══════════════════════════════════════════════════

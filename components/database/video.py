@@ -336,9 +336,12 @@ def set_tags(md5_val: str, tag_names: list[str], tag_type: str = "content"):
 # REPAIR
 # ══════════════════════════════════════════════════════════════════
 
-def repair_record(vid: str, on_step=None) -> dict:
-    """逐项检测并修复一条视频记录。"""
-    from components.hashing import file_hash, quick_hash
+def repair_record(vid: str, on_step=None, wait_transcode: bool = False) -> dict:
+    """逐项检测并修复一条视频记录。
+
+    wait_transcode=True: 等转码完成再返回（单条修复用）
+    wait_transcode=False: 后台转码立即返回（批量修复用）
+    """
     from components.video.scanner import (
         check_video_valid, get_video_duration,
         capture_thumb, thumb_path_for,
@@ -484,10 +487,11 @@ def repair_record(vid: str, on_step=None) -> dict:
                         set_tags(video.md5, existing_names)
                         result["fixed"].append(orientation)
 
-            # 后台预转码（GPU 增强开启时一律处理，否则只处理不兼容编码）
+            # 兼容性转码（wait_transcode 决定同步/异步）
             from components.transcode import pre_transcode
             pre_transcode(vid, fp, video.vcodec or "", video.acodec or "",
-                          video.width or 0, video.height or 0)
+                          video.width or 0, video.height or 0,
+                          wait=wait_transcode)
 
             session.add(video)
             session.commit()

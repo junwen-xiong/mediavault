@@ -984,7 +984,7 @@ class DbPage(QWidget):
                     from components.database.video import repair_record
                 else:
                     from components.database.image import repair_record
-                r = repair_record(rid, on_step=on_step)
+                r = repair_record(rid, on_step=on_step, wait_transcode=True)
                 if r["ok"]:
                     self.done.emit(f"已修复: {', '.join(r['fixed'])}" if r["fixed"] else "无需修复")
                 else:
