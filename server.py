@@ -996,12 +996,26 @@ async def stream_video(vid: str, request: Request):
     _slog(f"[stream] vid={vid} file={fname[:60]} ext={ext} size={int(fsize_mb)}MB "
           f"vcodec={vc} acodec={ac}")
 
-    # 先查缓存 — DB 记录优先，fallback 计算路径
+    # iOS 检测
+    ua = request.headers.get("User-Agent", "")
+    is_ios = "iPhone" in ua or "iPad" in ua
+
+    # 先查缓存 — iOS 优先用低码率版本
+    from components.transcode import cache_path
+    if is_ios:
+        ios_cached = cache_path(vid).replace(".mp4", "_ios.mp4")
+        if os.path.exists(ios_cached) and os.path.getsize(ios_cached) > 0:
+            _slog(f"[stream] iOS缓存命中 vid={vid}")
+            return _serve_file(ios_cached, "video/mp4")
+        # 后台生成 iOS 低码率缓存
+        from components.transcode import pre_transcode
+        pre_transcode(vid, src, vc, ac, r.get("width", 0), r.get("height", 0),
+                      wait=False, for_ios=True)
+
     cached = r.get("cache_path", "") or ""
     if cached and os.path.exists(cached) and os.path.getsize(cached) > 0:
         _slog(f"[stream] 缓存命中 vid={vid} (DB)")
         return _serve_file(cached, "video/mp4")
-    from components.transcode import cache_path
     cached = cache_path(vid)
     if os.path.exists(cached) and os.path.getsize(cached) > 0:
         _slog(f"[stream] 缓存命中 vid={vid} (计算)")

@@ -78,13 +78,13 @@ def _cache_dir() -> str:
     return d
 
 
-def cache_path(vid: str) -> str:
-    """缓存路径 — {库}/cache/{数字桶}/{vid}.mp4，数字桶每桶≤1000。"""
+def cache_path(vid: str, suffix: str = "") -> str:
+    """缓存路径 — {库}/cache/{数字桶}/{vid}{suffix}.mp4，suffix 如 _ios。"""
     from components.storage import assign_bucket
     d = _cache_dir()
     d = assign_bucket(d)
     os.makedirs(d, exist_ok=True)
-    return os.path.join(d, f"{vid}.mp4")
+    return os.path.join(d, f"{vid}{suffix}.mp4")
 
 
 def clear_cache() -> int:
@@ -249,8 +249,11 @@ def _build_vf(width: int = 0, height: int = 0) -> str:
 
 
 def _build_transcode_cmd(src: str, dst: str,
-                         width: int = 0, height: int = 0) -> list[str]:
+                         width: int = 0, height: int = 0,
+                         for_ios: bool = False) -> list[str]:
     vf = _build_vf(width, height)
+    cq = "40" if for_ios else "34"     # iOS 超低码率适配小缓冲
+    ab = "64k" if for_ios else "128k"
     if has_nvenc():
         return [
             "ffmpeg", "-y",
@@ -258,8 +261,8 @@ def _build_transcode_cmd(src: str, dst: str,
             "-vf", vf,
             "-c:v", "h264_nvenc",
             "-preset", "p4",
-            "-cq", "34",
-            "-c:a", "aac", "-b:a", "128k",
+            "-cq", cq,
+            "-c:a", "aac", "-b:a", ab,
             "-movflags", "+faststart",
             dst,
         ]
@@ -324,12 +327,13 @@ def transcode_to_mp4(src: str, dst: str | None = None) -> str | None:
 
 def pre_transcode(vid: str, filepath: str, vcodec: str, acodec: str,
                   width: int = 0, height: int = 0, wait: bool = False,
-                  cancel_event=None) -> bool:
+                  cancel_event=None, for_ios: bool = False) -> bool:
     """后台异步转码 + 美化到缓存目录。
 
     wait=False:     后台线程，立即返回 True（排队成功）
     wait=True:      同步阻塞，返回 True=成功 False=失败
-    cancel_event:   threading.Event，set() 后杀 ffmpeg 进程（仅 wait=True 有效）
+    cancel_event:   threading.Event，set() 后杀 ffmpeg 进程
+    for_ios:        True=生成 iOS 低码率版本 ({vid}_ios.mp4, CQ40)
     """
     if not vcodec or not acodec:
         return False
@@ -343,7 +347,7 @@ def pre_transcode(vid: str, filepath: str, vcodec: str, acodec: str,
         max_side = max(width, height) if width and height else 0
         if max_side <= 1920:
             return False
-    dst = cache_path(vid)
+    dst = cache_path(vid, suffix="_ios" if for_ios else "")
     if os.path.exists(dst) and os.path.getsize(dst) > 0:
         return True
     if os.path.exists(dst):
@@ -352,7 +356,7 @@ def pre_transcode(vid: str, filepath: str, vcodec: str, acodec: str,
               os.path.basename(filepath)[:50], vcodec, acodec, dst)
     import subprocess, threading
 
-    args = _build_transcode_cmd(filepath, dst, width, height)
+    args = _build_transcode_cmd(filepath, dst, width, height, for_ios=for_ios)
 
     def _run():
         global _transcode_sem
