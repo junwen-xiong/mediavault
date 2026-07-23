@@ -1032,7 +1032,7 @@ async def stream_video(vid: str, request: Request):
             _slog(f"[stream] probe FAILED → TRANSCODE")
 
     if ok:
-        return _serve_file(src, _guess_mime(src))
+        return _serve_file(src, _guess_mime(src), cache_control=False)
     else:
         _slog(f"[stream] redirect to transcode: {vc}+{ac}")
         return RedirectResponse(f"/stream_transcode/{vid}", status_code=302)
@@ -1050,7 +1050,7 @@ async def stream_transcode(vid: str, request: Request):
     # 缓存命中 → 直接返回
     if os.path.exists(dst):
         _slog(f"[transcode] cache hit vid={vid}")
-        return _serve_file(dst, "video/mp4")
+        return _serve_file(dst, "video/mp4", cache_control=False)
 
     src = r["path"]
     fsize = os.path.getsize(src)
