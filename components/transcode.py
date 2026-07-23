@@ -206,11 +206,13 @@ def _build_transcode_cmd(src: str, dst: str) -> list[str]:
     一次 ffmpeg 调完: 解码 → 缩放(1080p) → 锐化 → 编码 → +faststart
     """
     if has_nvenc():
-        # GPU 端到端: NVDEC → GPU内存 → NVENC，24x 实时
+        # NVENC 高画质 + 优化: 去色带→锐化→1080p
         return [
             "ffmpeg", "-y",
-            "-hwaccel", "cuda", "-hwaccel_output_format", "cuda",
             "-i", src,
+            "-vf", ("deband=1thr=4:2thr=6:3thr=8,"
+                    "unsharp=3:3:0.6:3:3:0.0,"
+                    "scale=1920:1080:force_original_aspect_ratio=decrease"),
             "-c:v", "h264_nvenc",
             "-preset", "p4",
             "-cq", "26",
@@ -218,14 +220,16 @@ def _build_transcode_cmd(src: str, dst: str) -> list[str]:
             "-movflags", "+faststart",
             dst,
         ]
-    # CPU fallback
+    # CPU fallback — 同策略: 去色带→锐化→1080p
     return [
         "ffmpeg", "-y",
         "-i", src,
         "-c:v", "libx264",
-        "-preset", "veryfast", "-crf", "28",
-        "-vf", "scale=1920:1080:force_original_aspect_ratio=decrease",
-        "-c:a", "aac", "-b:a", "128k",
+        "-preset", "veryslow", "-crf", "22",
+        "-vf", ("deband=1thr=4:2thr=6:3thr=8,"
+                "unsharp=5:5:0.8:5:5:0.0,"
+                "scale=1920:1080:force_original_aspect_ratio=decrease"),
+        "-c:a", "aac", "-b:a", "192k",
         "-movflags", "+faststart",
         "-threads", "auto",
         dst,

@@ -239,6 +239,10 @@ def generate_webp_thumb(src: str, dst: str, width: int = 480, quality: int = 80)
             img = img.convert("RGB")
         else:
             img = img.convert("RGB")
+        # 增强: 自动对比度 + 锐化，老漫画扫描件提升明显
+        from PIL import ImageEnhance, ImageFilter
+        img = ImageEnhance.Contrast(img).enhance(1.08)
+        img = img.filter(ImageFilter.UnsharpMask(radius=1.5, percent=80, threshold=2))
         os.makedirs(os.path.dirname(dst), exist_ok=True)
         img.save(dst, "WEBP", quality=quality)
         return True
