@@ -303,18 +303,19 @@ def get_tags(md5_val: str) -> list[dict]:
         tags = session.exec(stmt).all()
         return [
             {"id": t.id, "name": t.name, "slug": t.slug,
-             "color": t.color, "icon": t.icon}
+             "color": t.color, "icon": t.icon,
+             "tag_type": t.tag_type}
             for t in tags
         ]
 
 
-def set_tags(md5_val: str, tag_names: list[str]):
-    """设置视频的标签（替换全部）。"""
+def set_tags(md5_val: str, tag_names: list[str], tag_type: str = "content"):
+    """设置视频的标签（替换全部）。tag_type 用于新建标签的分类。"""
     from components.tagger import tag_find_or_create
 
     tag_ids = []
     for name in tag_names:
-        t = tag_find_or_create(name)
+        t = tag_find_or_create(name, tag_type=tag_type)
         if t:
             tag_ids.append(t["id"])
 
@@ -466,7 +467,7 @@ def repair_record(vid: str, on_step=None) -> dict:
                         if info.get("has_subtitle") and "内嵌字幕" not in existing_tags:
                             existing_tags.append("内嵌字幕"); changed = True
                         if changed:
-                            set_tags(video.md5, existing_tags)
+                            set_tags(video.md5, existing_tags, tag_type="technical")
                 except Exception:
                     pass
 
@@ -482,6 +483,10 @@ def repair_record(vid: str, on_step=None) -> dict:
                         existing_names.append(orientation)
                         set_tags(video.md5, existing_names)
                         result["fixed"].append(orientation)
+
+            # 不兼容编码 → 后台预转码
+            from components.transcode import pre_transcode
+            pre_transcode(vid, fp, video.vcodec or "", video.acodec or "")
 
             session.add(video)
             session.commit()

@@ -132,16 +132,26 @@ def repair_library(on_progress=None, resume: bool = True) -> dict:
         _progress(12, f"扫描到 {len(all_files)} 个文件")
 
     # ── 阶段2: 逐文件处理（从断点继续）──
-    all_files = cp["all_files"]
-    total = cp["total"]
     start_index = cp["index"]
 
     if start_index > 0:
-        _progress(12, f"从断点续扫: {start_index}/{total}")
+        _progress(12, f"从断点续扫: {start_index}/{cp['total']}")
+        # 重建文件列表
+        all_files = []
+        if os.path.isdir(video_dir):
+            for name in sorted(os.listdir(video_dir)):
+                bucket_path = os.path.join(video_dir, name)
+                if not os.path.isdir(bucket_path):
+                    continue
+                for fn in sorted(os.listdir(bucket_path)):
+                    fp = os.path.join(bucket_path, fn)
+                    if os.path.isfile(fp):
+                        all_files.append(fp)
         with get_session("video") as session:
             all_videos = session.exec(select(Video)).all()
             db_by_md5 = {v.md5: v for v in all_videos if os.path.exists(v.path)}
 
+    total = len(all_files)
     for i in range(start_index, total):
         fp = all_files[i]
         pct = 15 + int(80 * (i + 1) / max(total, 1))
@@ -159,6 +169,8 @@ def repair_library(on_progress=None, resume: bool = True) -> dict:
                     update_one(v.id, path=fp)
                     updated += 1
 
+                _prob_info = None  # 存 probe 结果，后续预转码用
+
                 # 补编码/分辨率/码率/音频轨
                 if not v.vcodec or not v.acodec or not v.width or not v.bitrate:
                     try:
@@ -166,6 +178,7 @@ def repair_library(on_progress=None, resume: bool = True) -> dict:
                         from components.database.video import _resolution_tag
                         from components.tagger import set_tags_for_video, get_tags_for_video
                         info = probe(fp)
+                        _prob_info = info  # 记下 probe 结果
                         if info:
                             update_one(v.id,
                                        vcodec=info.get("vcodec", v.vcodec),
@@ -196,9 +209,15 @@ def repair_library(on_progress=None, resume: bool = True) -> dict:
                             if info.get("has_subtitle") and "内嵌字幕" not in existing:
                                 existing.append("内嵌字幕"); changed = True
                             if changed:
-                                set_tags_for_video(md5_val, existing)
+                                set_tags_for_video(md5_val, existing, tag_type="technical")
                     except Exception:
                         pass
+
+                # 不兼容编码 → 后台预转码（优先用 probe 结果，因 v 可能未刷新）
+                from components.transcode import pre_transcode
+                _vc = (_prob_info.get("vcodec", "") if _prob_info else v.vcodec) or ""
+                _ac = (_prob_info.get("acodec", "") if _prob_info else v.acodec) or ""
+                pre_transcode(v.id, fp, _vc, _ac)
 
                 thumb = thumb_path_for(md5_val, fn)
                 if not os.path.exists(thumb):
@@ -257,13 +276,12 @@ def repair_library(on_progress=None, resume: bool = True) -> dict:
                                 existing.append("多音轨")
                             if info.get("has_subtitle") and "内嵌字幕" not in existing:
                                 existing.append("内嵌字幕")
-                            set_tags_for_video(md5_val, existing)
+                            set_tags_for_video(md5_val, existing, tag_type="technical")
                     except Exception:
                         pass
 
             # 断点: 每文件处理完写入
-            _save_vcp({"index": i + 1, "total": total, "all_files": all_files,
-                        "updated": updated, "inserted": inserted,
+            _save_vcp({"index": i + 1, "total": total,                         "updated": updated, "inserted": inserted,
                         "deleted": deleted, "dup_deleted": dup_deleted, "errors": errors})
 
             if (i + 1) % 200 == 0:

@@ -28,10 +28,12 @@ def scan_album_folders(root: str) -> list[dict]:
     return result
 
 
-def scan_album_images(folder: str, name: str = "") -> dict | None:
+def scan_album_images(folder: str, name: str = "",
+                      skip_hash: bool = False) -> dict | None:
     """扫描文件夹，返回图集数据 + 逐张图片元数据。
 
-    Returns:
+    Args:
+        skip_hash: True=跳过 MD5（修复场景已知文件不变，省时间）
         {
             "name": str, "path": str, "fingerprint": str,
             "image_count": int, "total_size": int,

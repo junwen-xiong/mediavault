@@ -3,6 +3,7 @@ import { ref, onMounted, computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { fetchVideoDetail, retagVideo, type VideoDetail } from '@/api'
 import { useFavStore } from '@/stores/fav'
+import { useSettingsStore } from '@/stores/settings'
 import VideoPlayer from '@/components/VideoPlayer.vue'
 import TagEditor from '@/components/TagEditor.vue'
 import TagChip from '@/components/TagChip.vue'
@@ -17,6 +18,8 @@ const showPlaylist = ref(false)
 const tags = ref<string[]>([])
 const tagSaving = ref(false)
 const playerRef = ref<InstanceType<typeof VideoPlayer>>()
+const settings = useSettingsStore()
+const autoplay = ref(false)
 
 async function load() {
   try {
@@ -44,8 +47,15 @@ function toggleFav() {
   if (video.value) favStore.toggle(video.value.hash)
 }
 
-function goPrev() { if (video.value?.prev_vid) router.push(`/video/${video.value.prev_vid}`) }
-function goNext() { if (video.value?.next_vid) router.push(`/video/${video.value.next_vid}`) }
+function goPrev() { autoplay.value = true; if (video.value?.prev_vid) router.push(`/video/${video.value.prev_vid}`) }
+function goNext() { autoplay.value = true; if (video.value?.next_vid) router.push(`/video/${video.value.next_vid}`) }
+
+function onVideoEnded() {
+  if (settings.autoPlayNext && video.value?.next_vid) {
+    autoplay.value = true
+    router.push(`/video/${video.value.next_vid}`)
+  }
+}
 
 function toggleFs() {
   if (document.fullscreenElement) {
@@ -100,7 +110,7 @@ onMounted(load)
     <!-- 顶栏 -->
     <div class="topbar">
       <div class="topbar-inner">
-        <a @click="router.back()" class="back-btn">← 返回</a>
+        <a @click="router.push('/video')" class="back-btn">← 视频列表</a>
         <span class="fn">{{ video.filename }}</span>
         <span v-if="video.pos_info" class="pos">
           {{ video.pos_info.pos }} / {{ video.pos_info.total }}
@@ -115,7 +125,7 @@ onMounted(load)
 
     <!-- 播放器 — Plyr 自带原生全屏 -->
     <div class="player-area" @touchstart="onTouchStart" @touchend="onTouchEnd">
-      <VideoPlayer ref="playerRef" :src="`/stream/${vid}`" :poster="video.thumb_url" />
+      <VideoPlayer ref="playerRef" :src="`/stream/${vid}`" :poster="video.thumb_url" :autoplay="autoplay" @ended="onVideoEnded" />
     </div>
 
     <!-- 播放列表侧边栏 -->

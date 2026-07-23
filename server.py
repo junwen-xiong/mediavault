@@ -938,8 +938,30 @@ async def image_page(request: Request, vid: str):
 
 
 # ═══════════════════════════════════════════════════════════════
-# 流媒体 & 文件
+# 文件传输辅助 — Nginx X-Accel / 直出
 # ═══════════════════════════════════════════════════════════════
+
+_BEHIND_NGINX = False  # Nginx X-Accel 在 Windows 盘符路径不兼容，保持 FileResponse
+
+
+def _serve_file(path: str, media_type: str = "application/octet-stream",
+                filename: str = ""):
+    """返回文件：Nginx X-Accel-Redirect 优先，否则 FileResponse。"""
+    if not os.path.exists(path):
+        raise HTTPException(status_code=404)
+
+    if _BEHIND_NGINX:
+        # Windows: /protected/F:/media/video/a/file.mp4
+        npath = path.replace("\\", "/")
+        resp = Response(status_code=200, media_type=media_type)
+        resp.headers["X-Accel-Redirect"] = f"/protected/{npath}"
+        if filename:
+            resp.headers["Content-Disposition"] = (
+                f'inline; filename="{filename}"')
+        return resp
+    else:
+        return FileResponse(path, media_type=media_type, filename=filename)
+
 
 def _guess_mime(fp: str) -> str:
     ext = os.path.splitext(fp)[1].lower()
@@ -971,10 +993,10 @@ async def stream_video(vid: str, request: Request):
         info = _probe(src)
         ok = is_browser_compatible(
             info.get("vcodec", ""), info.get("acodec", ""), ext
-        ) if info else True  # probe 失败默认直出
+        ) if info else False  # probe 失败默认转码（安全策略）
 
     if ok:
-        return FileResponse(src, media_type=_guess_mime(src))
+        return _serve_file(src, _guess_mime(src))
     else:
         _slog(f"[stream] redirect to transcode: {vc}+{ac}")
         return RedirectResponse(f"/stream_transcode/{vid}", status_code=302)
@@ -985,19 +1007,47 @@ async def stream_transcode(vid: str, request: Request):
     r = _get_media(vid)
     if not r or not os.path.exists(r["path"]):
         raise HTTPException(status_code=404)
-    from components.transcode import transcode_to_mp4, cache_path
+
+    from components.transcode import cache_path
     dst = cache_path(vid)
+
+    # 缓存命中 → 直接返回
     if os.path.exists(dst):
         _slog(f"[transcode] cache hit vid={vid}")
-        return FileResponse(dst, media_type="video/mp4")
-    _slog(f"[transcode] start vid={vid} size={os.path.getsize(r['path'])//1024//1024}MB")
-    loop = asyncio.get_event_loop()
-    result = await loop.run_in_executor(None, lambda: transcode_to_mp4(r["path"], dst))
-    if not result:
-        _slog(f"[transcode] FAIL vid={vid} — fallback to original")
-        return FileResponse(r["path"], media_type=_guess_mime(r["path"]))
-    _slog(f"[transcode] done vid={vid}")
-    return FileResponse(result, media_type="video/mp4")
+        return _serve_file(dst, "video/mp4")
+
+    src = r["path"]
+    fsize = os.path.getsize(src)
+    _slog(f"[transcode] start bg vid={vid} size={fsize//1024//1024}MB")
+
+    # 后台异步转码，不阻塞播放
+    import subprocess, threading
+
+    def _bg_transcode():
+        try:
+            import ffmpeg as _ffmpeg
+            tmp = dst + ".tmp"
+            (
+                _ffmpeg.input(src)
+                .output(tmp,
+                        vcodec="libx264", preset="ultrafast", crf=23,
+                        acodec="aac", audio_bitrate="128k",
+                        movflags="+faststart",
+                        threads=2)
+                .overwrite_output()
+                .run(quiet=True)
+            )
+            if os.path.exists(tmp):
+                os.makedirs(os.path.dirname(dst), exist_ok=True)
+                os.replace(tmp, dst)
+                _slog(f"[transcode] done vid={vid} {os.path.getsize(dst)//1024//1024}MB")
+        except Exception as e:
+            _slog(f"[transcode] FAIL vid={vid}: {e}")
+
+    threading.Thread(target=_bg_transcode, daemon=True).start()
+
+    # 转码完成前先用原文件（浏览器可能播不了，但至少不白等）
+    return FileResponse(src, media_type=_guess_mime(src))
 
 
 @app.post("/api/client_log")
@@ -1035,7 +1085,7 @@ async def hls_segment(path: str):
     fp = os.path.join(library.DATA_DIR, "db1", "hls_mse", path)
     if not os.path.exists(fp):
         raise HTTPException(status_code=404)
-    return FileResponse(fp)
+    return _serve_file(fp, "application/octet-stream")
 
 
 # ── 在线设备 ──
@@ -1102,15 +1152,15 @@ async def raw_file(vid: str):
     r = _get_media(vid)
     if not r or not os.path.exists(r["path"]):
         raise HTTPException(status_code=404)
-    return FileResponse(r["path"], media_type=_guess_mime(r["path"]),
-                        filename=os.path.basename(r["path"]))
+    return _serve_file(r["path"], _guess_mime(r["path"]),
+                       filename=os.path.basename(r["path"]))
 
 
 @app.get("/thumb/{vid}")
 async def thumb(vid: str):
     r = _get_media(vid)
     if r and r.get("thumb") and os.path.exists(r["thumb"]):
-        return FileResponse(r["thumb"], media_type="image/jpeg")
+        return _serve_file(r["thumb"], "image/jpeg")
     svg = (
         '<svg xmlns="http://www.w3.org/2000/svg" width="320" height="180" '
         'viewBox="0 0 320 180"><rect fill="#0d1220" width="320" height="180"/>'
@@ -1292,7 +1342,7 @@ async def album_img(aid: str, idx: int, full: str = Query("")):
         if os.path.exists(fp):
             ext = os.path.splitext(fp)[1].lower()
             mime = IMAGE_MIME.get(ext, "image/jpeg")
-            return FileResponse(fp, media_type=mime)
+            return _serve_file(fp, mime)
     except HTTPException:
         raise
     except Exception:
@@ -1312,12 +1362,12 @@ async def album_thumb(aid: str):
                 from components.models import ImageFile as _IF
                 img = session.get(_IF, album.cover_image_id)
                 if img and img.thumb_path and os.path.exists(img.thumb_path):
-                    return FileResponse(img.thumb_path, media_type="image/webp")
+                    return _serve_file(img.thumb_path, "image/webp")
             # fallback: 旧 cover 路径
             if album.cover and os.path.exists(album.cover):
                 ext = os.path.splitext(album.cover)[1].lower()
                 mime = IMAGE_MIME.get(ext, "image/jpeg")
-                return FileResponse(album.cover, media_type=mime)
+                return _serve_file(album.cover, mime)
     except Exception:
         pass
     svg = (
@@ -1334,8 +1384,8 @@ async def download_file(vid: str):
     r = _get_media(vid)
     if not r or not os.path.exists(r["path"]):
         raise HTTPException(status_code=404)
-    return FileResponse(r["path"], filename=os.path.basename(r["path"]),
-                        media_type="application/octet-stream")
+    return _serve_file(r["path"], "application/octet-stream",
+                       filename=os.path.basename(r["path"]))
 
 
 # ═══════════════════════════════════════════════════════════════

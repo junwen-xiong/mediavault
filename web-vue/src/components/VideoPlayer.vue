@@ -6,7 +6,10 @@ import 'plyr/dist/plyr.css'
 const props = defineProps<{
   src: string
   poster?: string
+  autoplay?: boolean
 }>()
+
+const emit = defineEmits<{ ended: [] }>()
 
 const videoRef = ref<HTMLVideoElement>()
 let player: Plyr | null = null
@@ -20,11 +23,15 @@ onMounted(() => {
     keyboard: { focused: true, global: true },
     tooltips: { controls: true, seek: true },
   })
+  player.on('ended', () => emit('ended'))
 })
 
 watch(() => props.src, (newSrc) => {
   if (player && newSrc) {
     player.source = { type: 'video', sources: [{ src: newSrc }] }
+    if (props.autoplay) {
+      setTimeout(() => player?.play(), 300)
+    }
   }
 })
 
