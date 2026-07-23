@@ -166,6 +166,7 @@ def probe(filepath: str) -> dict | None:
     result["duration"] = float(fmt.get("duration", 0) or 0)
     result["bitrate"] = int(fmt.get("bit_rate", 0) or 0)
     result["size_mb"] = round(os.path.getsize(filepath) / (1024 * 1024), 1)
+    result["format_name"] = fmt.get("format_name", "")
 
     return result
 
@@ -174,9 +175,30 @@ def probe(filepath: str) -> dict | None:
 # 兼容判断
 # ══════════════════════════════════════════════════
 
-def is_browser_compatible(vcodec: str, acodec: str, ext: str) -> bool:
+def _probe_format(filepath: str) -> str:
+    """快速探测容器格式名，不读流信息。"""
+    import subprocess
+    try:
+        r = subprocess.run(
+            ["ffprobe", "-v", "error",
+             "-show_entries", "format=format_name",
+             "-of", "default=noprint_wrappers=1:nokey=1", filepath],
+            capture_output=True, text=True, timeout=10,
+            encoding="utf-8", errors="replace",
+        )
+        return r.stdout.strip() if r.returncode == 0 else ""
+    except Exception:
+        return ""
+
+
+def is_browser_compatible(vcodec: str, acodec: str, ext: str,
+                          format_name: str = "") -> bool:
+    """浏览器兼容? 容器=MP4 + 视频=H.264 + 音频=AAC/MP3。"""
     ext = ext.lower()
     if ext != ".mp4":
+        return False
+    # 容器校验: 文件名 .mp4 但实际是 mpegts → 不兼容
+    if format_name and "mp4" not in format_name.lower():
         return False
     vc = (vcodec or "").lower()
     ac = (acodec or "").lower()
@@ -313,7 +335,9 @@ def pre_transcode(vid: str, filepath: str, vcodec: str, acodec: str,
     # GPU 增强开启时一律处理，不跳过兼容视频
     cfg = _load_enhance_config()
     enhance_on = cfg.get("enabled", False)
-    if not enhance_on and is_browser_compatible(vcodec, acodec, os.path.splitext(filepath)[1]):
+    if not enhance_on and is_browser_compatible(
+        vcodec, acodec, os.path.splitext(filepath)[1],
+        _probe_format(filepath)):
         return
     dst = cache_path(vid, filepath)
     if os.path.exists(dst) and os.path.getsize(dst) > 0:
@@ -368,3 +392,48 @@ def pre_transcode(vid: str, filepath: str, vcodec: str, acodec: str,
             _transcode_sem.release()
 
     threading.Thread(target=_run, daemon=True).start()
+
+
+# ══════════════════════════════════════════════════
+# 容器修复 — remux 修复损坏的时长/时间戳
+# ══════════════════════════════════════════════════
+
+def fix_container(filepath: str) -> str | None:
+    """Remux 修复损坏的容器元数据（时长/时间戳/编辑列表）。
+
+    纯复制流，不重新编码，速度接近磁盘拷贝。
+    成功返回输出路径，失败返回 None。
+    """
+    import subprocess
+    base, ext = os.path.splitext(filepath)
+    output = f"{base}_fixed{ext}"
+
+    if os.path.exists(output):
+        _log.info("容器修复跳过，输出已存在: %s", os.path.basename(output))
+        return output
+
+    _log.info("容器修复: %s", os.path.basename(filepath))
+    try:
+        r = subprocess.run([
+            "ffmpeg", "-y",
+            "-fflags", "+genpts",
+            "-i", filepath,
+            "-c", "copy",
+            "-map", "0",
+            "-movflags", "+faststart",
+            output,
+        ], capture_output=True, text=True,
+           encoding="utf-8", errors="replace", timeout=300)
+        if r.returncode == 0 and os.path.exists(output) and os.path.getsize(output) > 0:
+            # 比较修复前后的时长
+            before = probe(filepath)
+            after = probe(output)
+            if before and after:
+                _log.info("容器修复完成: %.1fs → %.1fs",
+                          before.get("duration", 0), after.get("duration", 0))
+            return output
+        _log.warning("容器修复失败: %s", os.path.basename(filepath))
+        return None
+    except Exception as e:
+        _log.warning("容器修复异常: %s — %s", os.path.basename(filepath), e)
+        return None
