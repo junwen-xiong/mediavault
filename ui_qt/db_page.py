@@ -271,11 +271,13 @@ class DbPage(QWidget):
         hl = QHBoxLayout(header); hl.setContentsMargins(0, 2, 0, 2); hl.setSpacing(8)
         sel_all = QCheckBox("全选当前页")
         sel_all.setStyleSheet(f"QCheckBox {{ color: {C['text_dim']}; font-size: 11px; }} QCheckBox::indicator {{ width: 13px; height: 13px; border: 1px solid {C['border']}; border-radius: 2px; background: {C['card']}; }} QCheckBox::indicator:checked {{ background: {C['accent']}; border-color: {C['accent']}; }}")
-        cur_entries = list(page_entries)  # 捕获当前页列表
         def _toggle_all(v):
-            for e in cur_entries:
-                self._checks[e["id"]] = v
-            self._load()
+            for i in range(self._list_layout.count()):
+                w = self._list_layout.itemAt(i).widget()
+                if w and isinstance(w, QFrame):
+                    cb = w.findChild(QCheckBox)
+                    if cb:
+                        cb.setChecked(v)
         sel_all.toggled.connect(_toggle_all)
         hl.addWidget(sel_all)
         lbl = QLabel(label_text)
