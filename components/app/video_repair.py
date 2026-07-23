@@ -217,7 +217,9 @@ def repair_library(on_progress=None, resume: bool = True) -> dict:
                 from components.transcode import pre_transcode
                 _vc = (_prob_info.get("vcodec", "") if _prob_info else v.vcodec) or ""
                 _ac = (_prob_info.get("acodec", "") if _prob_info else v.acodec) or ""
-                pre_transcode(v.id, fp, _vc, _ac)
+                _w = (_prob_info.get("width", 0) if _prob_info else v.width) or 0
+                _h = (_prob_info.get("height", 0) if _prob_info else v.height) or 0
+                pre_transcode(v.id, fp, _vc, _ac, _w, _h)
 
                 thumb = thumb_path_for(md5_val, fn)
                 if not os.path.exists(thumb):

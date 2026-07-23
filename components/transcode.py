@@ -193,15 +193,38 @@ def is_browser_compatible(vcodec: str, acodec: str, ext: str) -> bool:
 # 转码 + 画质优化
 # ══════════════════════════════════════════════════
 
-def _build_transcode_cmd(src: str, dst: str) -> list[str]:
+def _build_vf(width: int, height: int) -> str:
+    """根据源分辨率选滤镜链 — SD 老番强增强，HD 轻优化。"""
+    max_side = max(width, height) if width and height else 0
+
+    if max_side <= 480:
+        # SD/老番: 去噪 → 强锐化 → 720p 放大
+        return ("hqdn3d=3:2:6:4,"
+                "unsharp=5:5:1.0:5:5:0.0,"
+                "scale=1280:720:force_original_aspect_ratio=decrease")
+    elif max_side <= 720:
+        # DVD/720p: 去噪 → 中锐化 → 1080p
+        return ("hqdn3d=2:1:4:3,"
+                "unsharp=5:5:0.8:5:5:0.0,"
+                "scale=1920:1080:force_original_aspect_ratio=decrease")
+    elif max_side <= 1080:
+        # HD: 去色带 → 轻锐化 → 1080p
+        return ("deband,"
+                "unsharp=3:3:0.6:3:3:0.0,"
+                "scale=1920:1080:force_original_aspect_ratio=decrease")
+    else:
+        # >1080p: 只缩放，不增强（原片已经够好）
+        return "scale=1920:1080:force_original_aspect_ratio=decrease"
+
+
+def _build_transcode_cmd(src: str, dst: str,
+                         width: int = 0, height: int = 0) -> list[str]:
+    vf = _build_vf(width, height)
     if has_nvenc():
-        # GPU 高画质: 去色带 → 锐化 → 1080p → NVENC
         return [
             "ffmpeg", "-y",
             "-i", src,
-            "-vf", ("deband,"
-                    "unsharp=3:3:0.6:3:3:0.0,"
-                    "scale=1920:1080:force_original_aspect_ratio=decrease"),
+            "-vf", vf,
             "-c:v", "h264_nvenc",
             "-preset", "p4",
             "-cq", "26",
@@ -209,13 +232,10 @@ def _build_transcode_cmd(src: str, dst: str) -> list[str]:
             "-movflags", "+faststart",
             dst,
         ]
-    # CPU 高画质: 去色带 → 锐化 → 1080p → libx264 veryslow
     return [
         "ffmpeg", "-y",
         "-i", src,
-        "-vf", ("deband,"
-                "unsharp=5:5:0.8:5:5:0.0,"
-                "scale=1920:1080:force_original_aspect_ratio=decrease"),
+        "-vf", vf,
         "-c:v", "libx264",
         "-preset", "veryslow", "-crf", "22",
         "-c:a", "aac", "-b:a", "192k",
@@ -271,7 +291,8 @@ def transcode_to_mp4(src: str, dst: str | None = None) -> str | None:
     return None
 
 
-def pre_transcode(vid: str, filepath: str, vcodec: str, acodec: str) -> None:
+def pre_transcode(vid: str, filepath: str, vcodec: str, acodec: str,
+                  width: int = 0, height: int = 0) -> None:
     if not vcodec or not acodec:
         return
     if is_browser_compatible(vcodec, acodec, os.path.splitext(filepath)[1]):
@@ -285,7 +306,7 @@ def pre_transcode(vid: str, filepath: str, vcodec: str, acodec: str) -> None:
               os.path.basename(filepath)[:50], vcodec, acodec, dst)
     import subprocess, threading
 
-    args = _build_transcode_cmd(filepath, dst)
+    args = _build_transcode_cmd(filepath, dst, width, height)
 
     def _run():
         global _transcode_sem

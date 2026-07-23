@@ -484,9 +484,10 @@ def repair_record(vid: str, on_step=None) -> dict:
                         set_tags(video.md5, existing_names)
                         result["fixed"].append(orientation)
 
-            # 不兼容编码 → 后台预转码
+            # 不兼容编码 → 后台预转码（传分辨率用于自适应增强）
             from components.transcode import pre_transcode
-            pre_transcode(vid, fp, video.vcodec or "", video.acodec or "")
+            pre_transcode(vid, fp, video.vcodec or "", video.acodec or "",
+                          video.width or 0, video.height or 0)
 
             session.add(video)
             session.commit()
