@@ -336,10 +336,13 @@ def pre_transcode(vid: str, filepath: str, vcodec: str, acodec: str,
     # GPU 增强开启时一律处理，不跳过兼容视频
     cfg = _load_enhance_config()
     enhance_on = cfg.get("enabled", False)
-    if not enhance_on and is_browser_compatible(
-        vcodec, acodec, os.path.splitext(filepath)[1],
-        _probe_format(filepath)):
-        return False
+    compat = is_browser_compatible(vcodec, acodec, os.path.splitext(filepath)[1],
+                                    _probe_format(filepath))
+    if not enhance_on and compat:
+        # 兼容但分辨率过高 (>1080p) → 仍需缩放到 1080p 保证流畅播放
+        max_side = max(width, height) if width and height else 0
+        if max_side <= 1920:
+            return False
     dst = cache_path(vid)
     if os.path.exists(dst) and os.path.getsize(dst) > 0:
         return True
