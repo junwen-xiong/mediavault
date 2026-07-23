@@ -201,6 +201,23 @@ def _migrate_new_columns(lib_dir: str):
             conn.commit()
             conn.close()
 
+    # 视频表列迁移
+    for db_name, table in [("video.db", "videos")]:
+        fp = os.path.join(lib_dir, db_name)
+        if not os.path.exists(fp):
+            continue
+        conn = sqlite3.connect(fp)
+        existing = {r[1] for r in conn.execute(f"PRAGMA table_info({table})").fetchall()}
+        for col_def in new_cols:
+            col_name = col_def.split()[0]
+            if col_name not in existing:
+                try:
+                    conn.execute(f"ALTER TABLE {table} ADD COLUMN {col_def}")
+                except Exception:
+                    pass
+        conn.commit()
+        conn.close()
+
     # image.db 新表/新列
     _ensure_image_migration(lib_dir)
 
@@ -249,22 +266,6 @@ def _ensure_image_migration(lib_dir: str):
 
     conn.commit()
     conn.close()
-
-    for db_name, table in [("video.db", "videos")]:
-        fp = os.path.join(lib_dir, db_name)
-        if not os.path.exists(fp):
-            continue
-        conn = sqlite3.connect(fp)
-        existing = {r[1] for r in conn.execute(f"PRAGMA table_info({table})").fetchall()}
-        for col_def in new_cols:
-            col_name = col_def.split()[0]
-            if col_name not in existing:
-                try:
-                    conn.execute(f"ALTER TABLE {table} ADD COLUMN {col_def}")
-                except Exception:
-                    pass
-        conn.commit()
-        conn.close()
 
 
 def _seed_tags(lid: str):
