@@ -958,13 +958,12 @@ _BEHIND_NGINX = False  # Nginx X-Accel 在 Windows 盘符路径不兼容，保�
 
 
 def _serve_file(path: str, media_type: str = "application/octet-stream",
-                filename: str = None, cache_control: bool = True):
+                filename: str = None):
     """返回文件：Nginx X-Accel-Redirect 优先，否则 FileResponse。"""
     if not os.path.exists(path):
         raise HTTPException(status_code=404)
 
     if _BEHIND_NGINX:
-        # Windows: /protected/F:/media/video/a/file.mp4
         npath = path.replace("\\", "/")
         resp = Response(status_code=200, media_type=media_type)
         resp.headers["X-Accel-Redirect"] = f"/protected/{npath}"
@@ -973,10 +972,7 @@ def _serve_file(path: str, media_type: str = "application/octet-stream",
                 f'inline; filename="{filename}"')
         return resp
     else:
-        resp = FileResponse(path, media_type=media_type, filename=filename)
-        if not cache_control:
-            resp.headers["Cache-Control"] = "no-cache"
-        return resp
+        return FileResponse(path, media_type=media_type, filename=filename)
 
 
 def _guess_mime(fp: str) -> str:
@@ -1004,12 +1000,12 @@ async def stream_video(vid: str, request: Request):
     cached = r.get("cache_path", "") or ""
     if cached and os.path.exists(cached) and os.path.getsize(cached) > 0:
         _slog(f"[stream] 缓存命中 vid={vid} (DB)")
-        return _serve_file(cached, "video/mp4", cache_control=False)
+        return _serve_file(cached, "video/mp4")
     from components.transcode import cache_path
     cached = cache_path(vid)
     if os.path.exists(cached) and os.path.getsize(cached) > 0:
         _slog(f"[stream] 缓存命中 vid={vid} (计算)")
-        return _serve_file(cached, "video/mp4", cache_control=False)
+        return _serve_file(cached, "video/mp4")
 
     # 智能路由：有编码数据直接用，无数据才 probe
     from components.transcode import is_browser_compatible
@@ -1032,7 +1028,7 @@ async def stream_video(vid: str, request: Request):
             _slog(f"[stream] probe FAILED → TRANSCODE")
 
     if ok:
-        return _serve_file(src, _guess_mime(src), cache_control=False)
+        return _serve_file(src, _guess_mime(src))
     else:
         _slog(f"[stream] redirect to transcode: {vc}+{ac}")
         return RedirectResponse(f"/stream_transcode/{vid}", status_code=302)
@@ -1050,7 +1046,7 @@ async def stream_transcode(vid: str, request: Request):
     # 缓存命中 → 直接返回
     if os.path.exists(dst):
         _slog(f"[transcode] cache hit vid={vid}")
-        return _serve_file(dst, "video/mp4", cache_control=False)
+        return _serve_file(dst, "video/mp4")
 
     src = r["path"]
     fsize = os.path.getsize(src)
@@ -1189,13 +1185,13 @@ async def stream_video_ios(vid: str, request: Request):
     cached = r.get("cache_path", "") or ""
     if cached and os.path.exists(cached) and os.path.getsize(cached) > 0:
         _slog(f"[ios] cache hit vid={vid}")
-        return _serve_file(cached, "video/mp4", cache_control=False)
+        return _serve_file(cached, "video/mp4")
 
     from components.transcode import cache_path
     cached = cache_path(vid)
     if os.path.exists(cached) and os.path.getsize(cached) > 0:
         _slog(f"[ios] cache hit (calc) vid={vid}")
-        return _serve_file(cached, "video/mp4", cache_control=False)
+        return _serve_file(cached, "video/mp4")
 
     # 无缓存 → 强制转码
     _slog(f"[ios] 无缓存，转码 vid={vid}")
