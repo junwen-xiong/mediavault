@@ -954,7 +954,7 @@ async def image_page(request: Request, vid: str):
 # 文件传输辅助 — Nginx X-Accel / 直出
 # ═══════════════════════════════════════════════════════════════
 
-_BEHIND_NGINX = os.environ.get("MV_NGINX", "") == "1"
+_BEHIND_NGINX = True
 
 
 def _serve_file(path: str, media_type: str = "application/octet-stream",
