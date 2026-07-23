@@ -954,12 +954,12 @@ async def image_page(request: Request, vid: str):
 # 文件传输辅助 — Nginx X-Accel / 直出
 # ═══════════════════════════════════════════════════════════════
 
-_BEHIND_NGINX = False  # Nginx X-Accel 在 Windows 盘符路径不兼容，保持 FileResponse
+_BEHIND_NGINX = True  # nginx sendfile 直出，4K 不卡
 
 
 def _serve_file(path: str, media_type: str = "application/octet-stream",
                 filename: str = None):
-    """返回文件：Nginx X-Accel-Redirect 优先，否则 FileResponse。"""
+    """返回文件。视频类用 StreamingResponse 大块读取，避免 4K 卡顿。"""
     if not os.path.exists(path):
         raise HTTPException(status_code=404)
 
@@ -971,8 +971,21 @@ def _serve_file(path: str, media_type: str = "application/octet-stream",
             resp.headers["Content-Disposition"] = (
                 f'inline; filename="{filename}"')
         return resp
-    else:
-        return FileResponse(path, media_type=media_type, filename=filename)
+
+    # 视频用大块 StreamingResponse，图片/其他用 FileResponse
+    if media_type.startswith("video/"):
+        fsize = os.path.getsize(path)
+        def _reader():
+            with open(path, "rb") as f:
+                while True:
+                    chunk = f.read(4 * 1024 * 1024)  # 4MB 块
+                    if not chunk:
+                        break
+                    yield chunk
+        return StreamingResponse(_reader(), media_type=media_type,
+                                 headers={"Content-Length": str(fsize),
+                                          "Accept-Ranges": "bytes"})
+    return FileResponse(path, media_type=media_type, filename=filename)
 
 
 def _guess_mime(fp: str) -> str:
