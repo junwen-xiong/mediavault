@@ -964,7 +964,8 @@ def _serve_file(path: str, media_type: str = "application/octet-stream",
         raise HTTPException(status_code=404)
 
     if _BEHIND_NGINX:
-        npath = path.replace("\\", "/")
+        from urllib.parse import quote
+        npath = quote(path.replace("\\", "/"), safe="/:")
         resp = Response(status_code=200, media_type=media_type)
         resp.headers["X-Accel-Redirect"] = f"/protected/{npath}"
         if filename:
