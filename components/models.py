@@ -78,6 +78,7 @@ class Video(VideoModel, table=True):
     audio_stream_count: int = Field(default=1)
     subtitle_stream_count: int = Field(default=0)
     cache_path: str = Field(default="")      # HDD 转码缓存路径
+    hls_path: str = Field(default="")        # HLS playlist 路径
 
     tags: list[VideoTag] = Relationship(
         link_model=VideoTagLink,
@@ -98,6 +99,7 @@ class Video(VideoModel, table=True):
             "audio_stream_count": self.audio_stream_count,
             "subtitle_stream_count": self.subtitle_stream_count,
             "cache_path": self.cache_path,
+            "hls_path": self.hls_path,
         }
         if with_tags and self.tags is not None:
             d["tags"] = [t.name for t in self.tags]

@@ -724,6 +724,49 @@ class DbPage(QWidget):
             vl.setWordWrap(True); vl.setTextInteractionFlags(Qt.TextSelectableByMouse); rl.addWidget(vl, 1)
             layout.addWidget(rw)
 
+        # ── HLS / 缓存 ──
+        hls_path = entry.get("hls_path", "") or ""
+        cache_path_val = entry.get("cache_path", "") or ""
+        if hls_path or cache_path_val:
+            sep = QWidget(); sep.setFixedHeight(4); layout.addWidget(sep)
+            sl = QLabel("── 缓存 ──"); sl.setStyleSheet(f"color: {C['muted']}; font-size: 10px; background: transparent;")
+            layout.addWidget(sl)
+
+            if hls_path:
+                hls_d = os.path.dirname(hls_path)
+                seg_count = 0
+                if os.path.isdir(hls_d):
+                    seg_count = len([f for f in os.listdir(hls_d) if f.endswith(".ts")])
+                hls_status = f"{seg_count}段" if seg_count > 0 else "目录存在但无片段"
+                for label, value in [
+                    ("HLS切片", hls_status),
+                    ("HLS目录", hls_d),
+                ]:
+                    rw = QWidget(); rw.setStyleSheet("background: transparent;")
+                    rl = QHBoxLayout(rw); rl.setContentsMargins(0,0,0,0); rl.setSpacing(8)
+                    lb = QLabel(label); lb.setFixedWidth(80)
+                    lb.setStyleSheet(f"color: {C['muted']}; font-size: 11px; font-weight: bold; background: transparent;")
+                    lb.setAlignment(Qt.AlignRight | Qt.AlignVCenter); rl.addWidget(lb)
+                    vl = QLabel(str(value)); vl.setStyleSheet(f"color: {C['accent']}; font-size: 11px; background: transparent;")
+                    vl.setWordWrap(True); vl.setTextInteractionFlags(Qt.TextSelectableByMouse); rl.addWidget(vl, 1)
+                    layout.addWidget(rw)
+
+            if cache_path_val:
+                cache_exists = os.path.exists(cache_path_val)
+                cache_size = f"{os.path.getsize(cache_path_val)/1024/1024:.1f}MB" if cache_exists else "❌缺失"
+                for label, value in [
+                    ("转码缓存", f"{cache_size} {'✅' if cache_exists else ''}"),
+                    ("缓存路径", cache_path_val),
+                ]:
+                    rw = QWidget(); rw.setStyleSheet("background: transparent;")
+                    rl = QHBoxLayout(rw); rl.setContentsMargins(0,0,0,0); rl.setSpacing(8)
+                    lb = QLabel(label); lb.setFixedWidth(80)
+                    lb.setStyleSheet(f"color: {C['muted']}; font-size: 11px; font-weight: bold; background: transparent;")
+                    lb.setAlignment(Qt.AlignRight | Qt.AlignVCenter); rl.addWidget(lb)
+                    vl = QLabel(str(value)); vl.setStyleSheet(f"color: {C['accent']}; font-size: 11px; background: transparent;")
+                    vl.setWordWrap(True); vl.setTextInteractionFlags(Qt.TextSelectableByMouse); rl.addWidget(vl, 1)
+                    layout.addWidget(rw)
+
         thumb = entry.get("thumb","")
         if thumb and os.path.exists(thumb):
             from PySide6.QtGui import QPixmap

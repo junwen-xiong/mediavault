@@ -198,14 +198,29 @@ def find(page: int = 1, limit: int = 100, search: str = "",
 # ══════════════════════════════════════════════════════════════════
 
 def delete_one(vid: str):
-    """删除一条视频（级联删除 video_tag，清理缩略图文件）。"""
+    """删除一条视频（级联删除 video_tag，清理缩略图+HLS+缓存文件）。"""
     with get_session("video") as session:
         video = session.get(Video, vid)
         if video:
-            # 清理缩略图文件
+            # 清理缩略图
             if video.thumb and os.path.isfile(video.thumb):
                 try:
                     os.remove(video.thumb)
+                except OSError:
+                    pass
+            # 清理 HLS 目录
+            if video.hls_path:
+                hls_d = os.path.dirname(video.hls_path)
+                if os.path.isdir(hls_d):
+                    import shutil
+                    try:
+                        shutil.rmtree(hls_d)
+                    except OSError:
+                        pass
+            # 清理转码缓存
+            if video.cache_path and os.path.isfile(video.cache_path):
+                try:
+                    os.remove(video.cache_path)
                 except OSError:
                     pass
             session.delete(video)
@@ -216,13 +231,29 @@ def delete_batch(vids: list[str]) -> int:
     """批量删除视频。返回传入的数量。"""
     if not vids:
         return 0
+    import shutil
     with get_session("video") as session:
         stmt = select(Video).where(Video.id.in_(vids))
         videos = session.exec(stmt).all()
         for v in videos:
+            # 清理缩略图
             if v.thumb and os.path.isfile(v.thumb):
                 try:
                     os.remove(v.thumb)
+                except OSError:
+                    pass
+            # 清理 HLS 目录
+            if v.hls_path:
+                hls_d = os.path.dirname(v.hls_path)
+                if os.path.isdir(hls_d):
+                    try:
+                        shutil.rmtree(hls_d)
+                    except OSError:
+                        pass
+            # 清理转码缓存
+            if v.cache_path and os.path.isfile(v.cache_path):
+                try:
+                    os.remove(v.cache_path)
                 except OSError:
                     pass
             session.delete(v)
@@ -238,7 +269,7 @@ _ALLOWED_FIELDS = {
     "path", "file_size", "duration_min", "thumb", "notes", "favorite",
     "added_at", "vcodec", "acodec", "width", "height", "bitrate", "has_audio",
     "has_subtitle", "rotate", "video_stream_count", "audio_stream_count",
-    "subtitle_stream_count", "cache_path",
+    "subtitle_stream_count", "cache_path", "hls_path",
 }
 
 
@@ -489,11 +520,17 @@ def repair_record(vid: str, on_step=None, wait_transcode: bool = False,
                         set_tags(video.md5, existing_names)
                         result["fixed"].append(orientation)
 
-            # 兼容性转码（wait_transcode 决定同步/异步）
-            from components.transcode import pre_transcode
-            pre_transcode(vid, fp, video.vcodec or "", video.acodec or "",
-                          video.width or 0, video.height or 0,
-                          wait=wait_transcode, cancel_event=cancel_event)
+            # ⑤ HLS 切片 ( -c copy 不重编码，6秒/段)
+            _step("⑤ HLS切片")
+            from components.transcode import generate_hls
+            generate_hls(vid, fp)
+            # 不兼容编码 → 后台异步转码 (低优先级，HEVC→H.264)
+            from components.transcode import pre_transcode, is_browser_compatible
+            if not is_browser_compatible(video.vcodec or "", video.acodec or "",
+                                          os.path.splitext(fp)[1]):
+                _step("⑤ 后台转码")
+                pre_transcode(vid, fp, video.vcodec or "", video.acodec or "",
+                              video.width or 0, video.height or 0)
 
             session.add(video)
             session.commit()

@@ -87,6 +87,11 @@ def cache_path(vid: str, suffix: str = "") -> str:
     return os.path.join(d, f"{vid}{suffix}.mp4")
 
 
+def hls_dir(vid: str) -> str:
+    """HLS 切片目录 — {库}/cache/{数字桶}/{vid}_hls/，与 cache_path 同桶。"""
+    return cache_path(vid).replace(".mp4", "_hls")
+
+
 def clear_cache() -> int:
     base = _cache_dir()
     count = 0
@@ -322,6 +327,42 @@ def transcode_to_mp4(src: str, dst: str | None = None) -> str | None:
         _log.info("transcode done: %s (%dMB)", os.path.basename(dst),
                   os.path.getsize(dst) // 1024 // 1024)
         return dst
+    return None
+
+
+def generate_hls(vid: str, filepath: str) -> str | None:
+    """HLS 切片 — -c copy 不重编码，直接切 6 秒 TS 段 + m3u8。
+
+    Returns: playlist.m3u8 路径，失败返回 None
+    """
+    import subprocess
+    d = hls_dir(vid)
+    playlist = os.path.join(d, "playlist.m3u8")
+    if os.path.exists(playlist):
+        return playlist
+    _log.info("HLS切片: %s", os.path.basename(filepath)[:50])
+    os.makedirs(d, exist_ok=True)
+    try:
+        r = subprocess.run([
+            "ffmpeg", "-y", "-i", filepath, "-c", "copy",
+            "-hls_time", "6", "-hls_list_size", "0",
+            "-hls_segment_filename", os.path.join(d, "seg_%05d.ts"),
+            playlist,
+        ], capture_output=True, text=True,
+           encoding="utf-8", errors="replace", timeout=300)
+        if r.returncode == 0 and os.path.exists(playlist):
+            _log.info("HLS完成: %s (%d段)",
+                      os.path.basename(filepath)[:50],
+                      len([f for f in os.listdir(d) if f.endswith(".ts")]))
+            try:
+                from components.database.video import update_one
+                update_one(vid, hls_path=playlist)
+            except Exception:
+                pass
+            return playlist
+        _log.warning("HLS失败: %s", os.path.basename(filepath)[:50])
+    except Exception as e:
+        _log.warning("HLS异常: %s — %s", os.path.basename(filepath)[:50], e)
     return None
 
 

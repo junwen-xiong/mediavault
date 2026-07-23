@@ -174,6 +174,7 @@ def _migrate_new_columns(lib_dir: str):
         "audio_stream_count INTEGER DEFAULT 1",
         "subtitle_stream_count INTEGER DEFAULT 0",
         "cache_path TEXT DEFAULT ''",
+        "hls_path TEXT DEFAULT ''",
     ]
 
     # tag 表新列（video.db + image.db）

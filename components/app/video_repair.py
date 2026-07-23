@@ -221,6 +221,10 @@ def repair_library(on_progress=None, resume: bool = True) -> dict:
                 _h = (_prob_info.get("height", 0) if _prob_info else v.height) or 0
                 pre_transcode(v.id, fp, _vc, _ac, _w, _h)
 
+                # HLS 切片 (已有则跳过)
+                from components.transcode import generate_hls
+                generate_hls(v.id, fp)
+
                 thumb = thumb_path_for(md5_val, fn, fp)
                 if not os.path.exists(thumb):
                     capture_thumb(fp, thumb)
@@ -281,6 +285,10 @@ def repair_library(on_progress=None, resume: bool = True) -> dict:
                             set_tags_for_video(md5_val, existing, tag_type="technical")
                     except Exception:
                         pass
+
+                    # HLS 切片 ( -c copy，秒级)
+                    from components.transcode import generate_hls
+                    generate_hls(vid, fp)
 
             # 断点: 每文件处理完写入
             _save_vcp({"index": i + 1, "total": total,                         "updated": updated, "inserted": inserted,
