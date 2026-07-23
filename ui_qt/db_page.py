@@ -269,20 +269,8 @@ class DbPage(QWidget):
         page_entries, _ = paginate(entries, self._page)
 
         label_text = f"共 {len(self._entries)} 条 | 搜索 {total} 条 | 第{self._page+1}/{total_pages}页"
-        header = QWidget()
-        hl = QHBoxLayout(header); hl.setContentsMargins(0, 2, 0, 2); hl.setSpacing(8)
-        sel_all = QCheckBox("全选当前页")
-        sel_all.setStyleSheet(f"QCheckBox {{ color: {C['text_dim']}; font-size: 11px; }} QCheckBox::indicator {{ width: 13px; height: 13px; border: 1px solid {C['border']}; border-radius: 2px; background: {C['card']}; }} QCheckBox::indicator:checked {{ background: {C['accent']}; border-color: {C['accent']}; }}")
-        def _toggle_all(v):
-            for e in page_entries:
-                self._checks[e["id"]] = v
-            self._load()
-        sel_all.toggled.connect(_toggle_all)
-        hl.addWidget(sel_all)
-        lbl = QLabel(label_text)
-        lbl.setStyleSheet(f"color: {C['text_dim']}; font-size: 12px;")
-        hl.addWidget(lbl)
-        hl.addStretch()
+        header = QLabel(label_text)
+        header.setStyleSheet(f"color: {C['text_dim']}; font-size: 12px;")
         self._list_layout.insertWidget(self._list_layout.count() - 1, header)
 
         for e in page_entries:
