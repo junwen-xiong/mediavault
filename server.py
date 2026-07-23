@@ -958,7 +958,7 @@ _BEHIND_NGINX = False  # Nginx X-Accel 在 Windows 盘符路径不兼容，保�
 
 
 def _serve_file(path: str, media_type: str = "application/octet-stream",
-                filename: str = ""):
+                filename: str = "", cache_control: bool = True):
     """返回文件：Nginx X-Accel-Redirect 优先，否则 FileResponse。"""
     if not os.path.exists(path):
         raise HTTPException(status_code=404)
@@ -973,7 +973,10 @@ def _serve_file(path: str, media_type: str = "application/octet-stream",
                 f'inline; filename="{filename}"')
         return resp
     else:
-        return FileResponse(path, media_type=media_type, filename=filename)
+        resp = FileResponse(path, media_type=media_type, filename=filename)
+        if not cache_control:
+            resp.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
+        return resp
 
 
 def _guess_mime(fp: str) -> str:
@@ -1001,12 +1004,12 @@ async def stream_video(vid: str, request: Request):
     cached = r.get("cache_path", "") or ""
     if cached and os.path.exists(cached) and os.path.getsize(cached) > 0:
         _slog(f"[stream] 缓存命中 vid={vid} (DB)")
-        return _serve_file(cached, "video/mp4")
+        return _serve_file(cached, "video/mp4", cache_control=False)
     from components.transcode import cache_path
     cached = cache_path(vid)
     if os.path.exists(cached) and os.path.getsize(cached) > 0:
         _slog(f"[stream] 缓存命中 vid={vid} (计算)")
-        return _serve_file(cached, "video/mp4")
+        return _serve_file(cached, "video/mp4", cache_control=False)
 
     # 智能路由：有编码数据直接用，无数据才 probe
     from components.transcode import is_browser_compatible
