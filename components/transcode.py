@@ -10,9 +10,9 @@
 
 转码标准:
   只有 MP4 + H.264 + AAC(or MP3) 直出，其余全部走转码。
-  GPU 可用时 CUDA 解码 → 缩放 → 锐化 → NVENC H.264，一条 ffmpeg 管线搞定。
+  GPU 可用时 NVDEC → deband → unsharp → NVENC，24x 实时。
 
-依赖: ffmpeg (需编译 --enable-cuda --enable-nvenc)
+依赖: ffmpeg (需编译 --enable-cuda --enable-nvenc), NVIDIA 驱动 ≥610
 """
 
 import os, logging, shutil
@@ -40,11 +40,11 @@ from components.library import DATA_DIR, current_id as _current_id
 # GPU 检测
 # ══════════════════════════════════════════════════
 
-_NVENC_AVAILABLE: bool | None = None  # None=未检测
+_NVENC_AVAILABLE: bool | None = None
+_transcode_sem = None  # 延迟初始化，限制并发 ffmpeg 数
 
 
 def _check_nvenc() -> bool:
-    """检测 NVENC H.264 编码器是否可用。"""
     import subprocess
     try:
         r = subprocess.run(
@@ -57,7 +57,6 @@ def _check_nvenc() -> bool:
 
 
 def has_nvenc() -> bool:
-    """NVENC 可用？首次调用自动检测并缓存结果。"""
     global _NVENC_AVAILABLE
     if _NVENC_AVAILABLE is None:
         _NVENC_AVAILABLE = _check_nvenc()
@@ -70,7 +69,6 @@ def has_nvenc() -> bool:
 # ══════════════════════════════════════════════════
 
 def _cache_dir() -> str:
-    """缓存目录 — 优先库目录（HDD），未开库时 fallback SSD。"""
     from components.library import current_path
     lib = current_path()
     if lib:
@@ -80,28 +78,36 @@ def _cache_dir() -> str:
     return d
 
 
-def cache_path(vid: str) -> str:
-    """转码缓存路径 — 放机械盘库目录，不进 SSD。
+def cache_path(vid: str, filepath: str = "") -> str:
+    """缓存路径 — {库}/cache/{桶}/{vid}.mp4
 
-    F:/MediaLibrary/cache/v20260722001.mp4
+    桶字母跟视频源文件一致（a-z，每桶≤1000），避免单目录文件过多。
     """
     d = _cache_dir()
+    # 从源路径提取桶字母，跟视频存储分桶一致
+    bucket = os.path.basename(os.path.dirname(filepath)) if filepath else "default"
+    if len(bucket) != 1 or bucket not in "abcdefghijklmnopqrstuvwxyz":
+        bucket = "default"
+    d = os.path.join(d, bucket)
     os.makedirs(d, exist_ok=True)
     return os.path.join(d, f"{vid}.mp4")
 
 
 def clear_cache() -> int:
-    """清空转码缓存，返回删除文件数。"""
-    d = _cache_dir()
+    base = _cache_dir()
     count = 0
-    if not os.path.isdir(d):
+    if not os.path.isdir(base):
         return 0
-    for fn in os.listdir(d):
-        try:
-            os.remove(os.path.join(d, fn))
-            count += 1
-        except OSError:
-            pass
+    for bucket in os.listdir(base):
+        bd = os.path.join(base, bucket)
+        if not os.path.isdir(bd):
+            continue
+        for fn in os.listdir(bd):
+            try:
+                os.remove(os.path.join(bd, fn))
+                count += 1
+            except OSError:
+                pass
     return count
 
 
@@ -110,14 +116,6 @@ def clear_cache() -> int:
 # ══════════════════════════════════════════════════
 
 def probe(filepath: str) -> dict | None:
-    """ffprobe 探测视频元数据。
-
-    Returns:
-        {vcodec, acodec, width, height, duration, bitrate, size_mb,
-         has_audio, has_subtitle, rotate,
-         video_stream_count, audio_stream_count, subtitle_stream_count}
-        或 None
-    """
     try:
         info = ffmpeg.probe(filepath)
     except ffmpeg.Error as e:
@@ -177,11 +175,6 @@ def probe(filepath: str) -> dict | None:
 # ══════════════════════════════════════════════════
 
 def is_browser_compatible(vcodec: str, acodec: str, ext: str) -> bool:
-    """判断视频是否浏览器可直接播放。
-
-    标准: MP4 容器 + H.264 视频 + AAC/MP3 音频
-    不满足任一条 → 走转码
-    """
     ext = ext.lower()
     if ext != ".mp4":
         return False
@@ -197,20 +190,16 @@ def is_browser_compatible(vcodec: str, acodec: str, ext: str) -> bool:
 
 
 # ══════════════════════════════════════════════════
-# 转码 + 美化
+# 转码 + 画质优化
 # ══════════════════════════════════════════════════
 
 def _build_transcode_cmd(src: str, dst: str) -> list[str]:
-    """构建转码命令行。GPU→CUDA 管线，CPU→libx264 fallback。
-
-    一次 ffmpeg 调完: 解码 → 缩放(1080p) → 锐化 → 编码 → +faststart
-    """
     if has_nvenc():
-        # NVENC 高画质 + 优化: 去色带→锐化→1080p
+        # GPU 高画质: 去色带 → 锐化 → 1080p → NVENC
         return [
             "ffmpeg", "-y",
             "-i", src,
-            "-vf", ("deband=1thr=4:2thr=6:3thr=8,"
+            "-vf", ("deband,"
                     "unsharp=3:3:0.6:3:3:0.0,"
                     "scale=1920:1080:force_original_aspect_ratio=decrease"),
             "-c:v", "h264_nvenc",
@@ -220,15 +209,15 @@ def _build_transcode_cmd(src: str, dst: str) -> list[str]:
             "-movflags", "+faststart",
             dst,
         ]
-    # CPU fallback — 同策略: 去色带→锐化→1080p
+    # CPU 高画质: 去色带 → 锐化 → 1080p → libx264 veryslow
     return [
         "ffmpeg", "-y",
         "-i", src,
-        "-c:v", "libx264",
-        "-preset", "veryslow", "-crf", "22",
-        "-vf", ("deband=1thr=4:2thr=6:3thr=8,"
+        "-vf", ("deband,"
                 "unsharp=5:5:0.8:5:5:0.0,"
                 "scale=1920:1080:force_original_aspect_ratio=decrease"),
+        "-c:v", "libx264",
+        "-preset", "veryslow", "-crf", "22",
         "-c:a", "aac", "-b:a", "192k",
         "-movflags", "+faststart",
         "-threads", "auto",
@@ -237,10 +226,6 @@ def _build_transcode_cmd(src: str, dst: str) -> list[str]:
 
 
 def transcode_to_mp4(src: str, dst: str | None = None) -> str | None:
-    """同步转码 + 美化。GPU 可用时 CUDA 加速。
-
-    Returns: 成功返回目标路径，失败返回 None
-    """
     if dst is None:
         dst = os.path.join(_cache_dir(), f"{os.path.basename(src)}.mp4")
 
@@ -257,14 +242,26 @@ def transcode_to_mp4(src: str, dst: str | None = None) -> str | None:
                            encoding="utf-8", errors="replace", timeout=7200)
         if r.returncode != 0:
             err = [l for l in r.stderr.strip().split("\n") if l.strip()]
-            last = err[-2:] if len(err) >= 2 else (err or ["无输出"])
-            _log.error("转码失败: %s", " | ".join(last))
+            last = err[-8:] if len(err) >= 8 else err
+            _log.error("转码失败:\n  %s", "\n  ".join(last))
+            try:
+                os.remove(dst)
+            except OSError:
+                pass
             return None
     except subprocess.TimeoutExpired:
         _log.error("转码超时: %s", os.path.basename(src)[:50])
+        try:
+            os.remove(dst)
+        except OSError:
+            pass
         return None
     except Exception as e:
         _log.error("转码异常: %s", e)
+        try:
+            os.remove(dst)
+        except OSError:
+            pass
         return None
 
     if os.path.exists(dst) and os.path.getsize(dst) > 0:
@@ -275,19 +272,13 @@ def transcode_to_mp4(src: str, dst: str | None = None) -> str | None:
 
 
 def pre_transcode(vid: str, filepath: str, vcodec: str, acodec: str) -> None:
-    """后台异步转码 + 美化到缓存目录（不阻塞调用方）。
-
-    兼容性判断在前 — 只有 H.264+AAC+MP4 才跳过。
-    输出: {库路径}/cache/{vid}.mp4
-    """
     if not vcodec or not acodec:
         return
     if is_browser_compatible(vcodec, acodec, os.path.splitext(filepath)[1]):
         return
-    dst = cache_path(vid)
+    dst = cache_path(vid, filepath)
     if os.path.exists(dst) and os.path.getsize(dst) > 0:
         return
-    # 清理上次失败的 0 字节残留
     if os.path.exists(dst):
         os.remove(dst)
     _log.info("预转码: %s (%s+%s) → %s",
@@ -297,37 +288,44 @@ def pre_transcode(vid: str, filepath: str, vcodec: str, acodec: str) -> None:
     args = _build_transcode_cmd(filepath, dst)
 
     def _run():
-        os.makedirs(os.path.dirname(dst), exist_ok=True)
+        global _transcode_sem
+        if _transcode_sem is None:
+            import threading
+            _transcode_sem = threading.BoundedSemaphore(2)
+        _transcode_sem.acquire()
         try:
-            r = subprocess.run(args, capture_output=True, text=True,
-                               encoding="utf-8", errors="replace", timeout=7200)
-            if r.returncode != 0:
-                err = [l for l in r.stderr.strip().split("\n") if l.strip()]
-                last = err[-8:] if len(err) >= 8 else err
-                _log.warning("预转码失败 %s:\n  %s",
-                             os.path.basename(filepath)[:50],
-                             "\n  ".join(last))
-                # 清掉失败产物，避免残留 0 字节文件被当作缓存命中
+            os.makedirs(os.path.dirname(dst), exist_ok=True)
+            try:
+                r = subprocess.run(args, capture_output=True, text=True,
+                                   encoding="utf-8", errors="replace", timeout=7200)
+                if r.returncode != 0:
+                    err = [l for l in r.stderr.strip().split("\n") if l.strip()]
+                    last = err[-8:] if len(err) >= 8 else err
+                    _log.warning("预转码失败 %s:\n  %s",
+                                 os.path.basename(filepath)[:50],
+                                 "\n  ".join(last))
+                    try:
+                        os.remove(dst)
+                    except OSError:
+                        pass
+                    return
+                if os.path.exists(dst) and os.path.getsize(dst) > 0:
+                    _log.info("预转码完成: %s → %dMB",
+                              os.path.basename(filepath)[:50],
+                              os.path.getsize(dst) // 1024 // 1024)
+            except subprocess.TimeoutExpired:
+                _log.warning("预转码超时: %s", os.path.basename(filepath)[:50])
                 try:
                     os.remove(dst)
                 except OSError:
                     pass
-                return
-            if os.path.exists(dst) and os.path.getsize(dst) > 0:
-                _log.info("预转码完成: %s → %dMB",
-                          os.path.basename(filepath)[:50],
-                          os.path.getsize(dst) // 1024 // 1024)
-        except subprocess.TimeoutExpired:
-            _log.warning("预转码超时: %s", os.path.basename(filepath)[:50])
-            try:
-                os.remove(dst)
-            except OSError:
-                pass
-        except Exception as e:
-            _log.warning("预转码异常 %s: %s", os.path.basename(filepath)[:50], str(e)[:200])
-            try:
-                os.remove(dst)
-            except OSError:
-                pass
+            except Exception as e:
+                _log.warning("预转码异常 %s: %s", os.path.basename(filepath)[:50], str(e)[:200])
+                try:
+                    os.remove(dst)
+                except OSError:
+                    pass
+        finally:
+            _transcode_sem.release()
 
     threading.Thread(target=_run, daemon=True).start()

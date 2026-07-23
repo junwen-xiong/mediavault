@@ -1028,7 +1028,7 @@ async def stream_transcode(vid: str, request: Request):
         raise HTTPException(status_code=404)
 
     from components.transcode import cache_path
-    dst = cache_path(vid)
+    dst = cache_path(vid, r["path"])
 
     # 缓存命中 → 直接返回
     if os.path.exists(dst):
