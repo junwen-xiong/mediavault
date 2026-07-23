@@ -1180,7 +1180,26 @@ async def list_devices():
 
 @app.get("/stream_ios/{vid}")
 async def stream_video_ios(vid: str, request: Request):
-    return await stream_video(vid, request)
+    """iOS 专用流 — 必须走缓存/转码，原片缺 faststart 无法缓冲。"""
+    r = _get_media(vid)
+    if not r or not os.path.exists(r["path"]):
+        raise HTTPException(status_code=404)
+
+    # 优先缓存
+    cached = r.get("cache_path", "") or ""
+    if cached and os.path.exists(cached) and os.path.getsize(cached) > 0:
+        _slog(f"[ios] cache hit vid={vid}")
+        return _serve_file(cached, "video/mp4", cache_control=False)
+
+    from components.transcode import cache_path
+    cached = cache_path(vid)
+    if os.path.exists(cached) and os.path.getsize(cached) > 0:
+        _slog(f"[ios] cache hit (calc) vid={vid}")
+        return _serve_file(cached, "video/mp4", cache_control=False)
+
+    # 无缓存 → 强制转码
+    _slog(f"[ios] 无缓存，转码 vid={vid}")
+    return RedirectResponse(f"/stream_transcode/{vid}", status_code=302)
 
 
 @app.get("/raw/{vid}")
