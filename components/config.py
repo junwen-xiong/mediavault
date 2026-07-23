@@ -37,7 +37,8 @@ GPU_ENHANCE_DEFAULTS = {
     "enabled": False,      # 全局开关
     "sharpen": True,       # 锐化
     "deband": True,        # 去色带
-    "denoise": False,      # 去噪（老番自动启用）
+    "denoise": False,      # 去噪
+    "old_mode": False,     # 老番模式（强去噪+去块+强锐化）
     "frame_interp": False, # 补帧 24→60fps（耗时长）
 }
 

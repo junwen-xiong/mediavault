@@ -193,35 +193,6 @@ def is_browser_compatible(vcodec: str, acodec: str, ext: str) -> bool:
 # 转码 + 画质优化
 # ══════════════════════════════════════════════════
 
-def _is_old_anime(width: int, height: int, vcodec: str, bitrate: int) -> bool:
-    """综合判断是否是老番/老视频（需要强增强）。"""
-    max_side = max(width, height) if width and height else 0
-    if max_side <= 0:
-        return False
-
-    vc = (vcodec or "").lower()
-    ar = width / height if height else 0
-
-    # 老编码 → 几乎一定是老片
-    if vc in ("mpeg4", "wmv2", "flv", "msmpeg4", "wmv1", "h263",
-              "msmpeg4v2", "msmpeg4v3", "vc1", "vp6", "vp7", "realvideo"):
-        return True
-
-    # 4:3 画面比 + 低分辨率
-    if 1.30 <= ar <= 1.40 and max_side <= 576:
-        return True
-
-    # 极低分辨率 ≤360p
-    if max_side <= 360:
-        return True
-
-    # 极低码率 (<300kbps)
-    if bitrate > 0 and bitrate < 300_000:
-        return True
-
-    return False
-
-
 def _load_enhance_config() -> dict:
     """读取 GPU 增强设置，未配置时返回默认值。"""
     from components.config import GPU_ENHANCE_DEFAULTS, get_pref
@@ -231,8 +202,7 @@ def _load_enhance_config() -> dict:
     return {**GPU_ENHANCE_DEFAULTS, **cfg}
 
 
-def _build_vf(width: int, height: int,
-              vcodec: str = "", bitrate: int = 0) -> str:
+def _build_vf(width: int = 0, height: int = 0) -> str:
     """构建滤镜链 — 读 GPU 增强设置，未开启时只缩放不增强。"""
     cfg = _load_enhance_config()
     max_side = max(width, height) if width and height else 0
@@ -241,10 +211,8 @@ def _build_vf(width: int, height: int,
     if not cfg.get("enabled", False):
         return filters[0]  # 只缩放，不增强
 
-    # 增强已开启，按设置 + 源属性选滤镜
-    old = _is_old_anime(width, height, vcodec, bitrate)
-
-    if old:
+    # 增强已开启，按设置选滤镜
+    if cfg.get("old_mode", False):
         target = 1280 if max_side <= 576 else 1920
         filters.insert(0, "pp=default" if cfg.get("sharpen", True) else "")
         if cfg.get("denoise", False):
@@ -267,9 +235,8 @@ def _build_vf(width: int, height: int,
 
 
 def _build_transcode_cmd(src: str, dst: str,
-                         width: int = 0, height: int = 0,
-                         vcodec: str = "", bitrate: int = 0) -> list[str]:
-    vf = _build_vf(width, height, vcodec, bitrate)
+                         width: int = 0, height: int = 0) -> list[str]:
+    vf = _build_vf(width, height)
     if has_nvenc():
         return [
             "ffmpeg", "-y",
@@ -342,10 +309,13 @@ def transcode_to_mp4(src: str, dst: str | None = None) -> str | None:
 
 
 def pre_transcode(vid: str, filepath: str, vcodec: str, acodec: str,
-                  width: int = 0, height: int = 0, bitrate: int = 0) -> None:
+                  width: int = 0, height: int = 0) -> None:
     if not vcodec or not acodec:
         return
-    if is_browser_compatible(vcodec, acodec, os.path.splitext(filepath)[1]):
+    # GPU 增强开启时一律处理，不跳过兼容视频
+    cfg = _load_enhance_config()
+    enhance_on = cfg.get("enabled", False)
+    if not enhance_on and is_browser_compatible(vcodec, acodec, os.path.splitext(filepath)[1]):
         return
     dst = cache_path(vid, filepath)
     if os.path.exists(dst) and os.path.getsize(dst) > 0:
@@ -356,7 +326,7 @@ def pre_transcode(vid: str, filepath: str, vcodec: str, acodec: str,
               os.path.basename(filepath)[:50], vcodec, acodec, dst)
     import subprocess, threading
 
-    args = _build_transcode_cmd(filepath, dst, width, height, vcodec, bitrate)
+    args = _build_transcode_cmd(filepath, dst, width, height)
 
     def _run():
         global _transcode_sem

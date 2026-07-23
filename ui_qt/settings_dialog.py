@@ -119,15 +119,18 @@ class SettingsDialog(QDialog):
 
         self._gpu_sharpen_cb = QCheckBox("锐化    提升画面清晰度")
         self._gpu_deband_cb  = QCheckBox("去色带  平滑天空/暗部渐变色块")
-        self._gpu_denoise_cb = QCheckBox("去噪    减少颗粒噪点（老番自动加强）")
+        self._gpu_denoise_cb = QCheckBox("去噪    减少颗粒噪点")
+        self._gpu_old_cb     = QCheckBox("老番模式 强去噪+去块，适合老动画/老视频")
         self._gpu_fi_cb      = QCheckBox("补帧    24→60fps 更流畅（耗时长，慎用）")
 
-        for cb in (self._gpu_sharpen_cb, self._gpu_deband_cb, self._gpu_denoise_cb, self._gpu_fi_cb):
+        for cb in (self._gpu_sharpen_cb, self._gpu_deband_cb, self._gpu_denoise_cb,
+                    self._gpu_old_cb, self._gpu_fi_cb):
             gpu_layout.addWidget(cb)
 
         self._gpu_sharpen_cb.setChecked(self._gpu_cfg["sharpen"])
         self._gpu_deband_cb.setChecked(self._gpu_cfg["deband"])
         self._gpu_denoise_cb.setChecked(self._gpu_cfg["denoise"])
+        self._gpu_old_cb.setChecked(self._gpu_cfg["old_mode"])
         self._gpu_fi_cb.setChecked(self._gpu_cfg["frame_interp"])
         self._on_gpu_toggle(self._gpu_cfg["enabled"])
 
@@ -259,7 +262,7 @@ class SettingsDialog(QDialog):
 
     def _on_gpu_toggle(self, enabled):
         for cb in (self._gpu_sharpen_cb, self._gpu_deband_cb,
-                    self._gpu_denoise_cb, self._gpu_fi_cb):
+                    self._gpu_denoise_cb, self._gpu_old_cb, self._gpu_fi_cb):
             cb.setEnabled(enabled)
 
     def _save_gpu(self):
@@ -269,6 +272,7 @@ class SettingsDialog(QDialog):
             "sharpen": self._gpu_sharpen_cb.isChecked(),
             "deband": self._gpu_deband_cb.isChecked(),
             "denoise": self._gpu_denoise_cb.isChecked(),
+            "old_mode": self._gpu_old_cb.isChecked(),
             "frame_interp": self._gpu_fi_cb.isChecked(),
         }
         save_pref("gpu_enhance", cfg)
