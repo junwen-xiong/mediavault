@@ -414,7 +414,7 @@ def repair_record(vid: str, on_step=None) -> dict:
                 _step("④ 生成截图")
                 md5_val = video.md5 or vid
                 fn = os.path.basename(fp)
-                tp = thumb_path_for(md5_val, fn)
+                tp = thumb_path_for(md5_val, fn, fp)
                 os.makedirs(os.path.dirname(tp), exist_ok=True)
                 if capture_thumb(fp, tp):
                     video.thumb = tp

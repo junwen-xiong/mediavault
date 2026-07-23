@@ -152,7 +152,7 @@ def ingest_files(
                 continue
 
         # ── ⑦ 缩略图（优先用预览时生成的临时图）──
-        tp = thumb_path_for(fh, fn)
+        tp = thumb_path_for(fh, fn, f.get("path", ""))
         existing_thumb = f.get("thumb", "")
         if existing_thumb and os.path.exists(existing_thumb) and not os.path.exists(tp):
             os.makedirs(os.path.dirname(tp), exist_ok=True)

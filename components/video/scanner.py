@@ -33,13 +33,19 @@ def scan_videos(root: str) -> list[str]:
     return result
 
 
-def thumb_path_for(md5: str, filename: str) -> str:
-    """根据MD5计算缩略图路径（桶目录存储）。"""
+def thumb_path_for(md5: str, filename: str, video_path: str = "") -> str:
+    """计算缩略图路径。优先跟视频文件同桶（a-z），fallback 数字桶。"""
     from components.library import DATA_DIR, current_id
     from components.storage import thumb_bucket_dir
     name_noext = os.path.splitext(filename)[0]
-    bucket_dir = thumb_bucket_dir(DATA_DIR, current_id(), "video", md5)
-    return os.path.join(bucket_dir, f"{name_noext}.jpg")
+    base = os.path.join(DATA_DIR, current_id(), "thumbs", "video")
+    # 从视频源路径提取桶字母，跟视频存储一致
+    bucket = os.path.basename(os.path.dirname(video_path)) if video_path else ""
+    if len(bucket) == 1 and bucket in "abcdefghijklmnopqrstuvwxyz":
+        d = os.path.join(base, str(ord(bucket) - ord('a') + 1))
+    else:
+        d = thumb_bucket_dir(DATA_DIR, current_id(), "video", md5)
+    return os.path.join(d, f"{name_noext}.jpg")
 
 
 def _get_video_resolution_inner(video_path: str) -> tuple[int, int]:

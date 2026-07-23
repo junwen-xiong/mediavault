@@ -221,7 +221,7 @@ def repair_library(on_progress=None, resume: bool = True) -> dict:
                 _h = (_prob_info.get("height", 0) if _prob_info else v.height) or 0
                 pre_transcode(v.id, fp, _vc, _ac, _w, _h)
 
-                thumb = thumb_path_for(md5_val, fn)
+                thumb = thumb_path_for(md5_val, fn, fp)
                 if not os.path.exists(thumb):
                     capture_thumb(fp, thumb)
                     if os.path.exists(thumb):
@@ -233,7 +233,7 @@ def repair_library(on_progress=None, resume: bool = True) -> dict:
                 from components.video.scanner import get_video_duration
                 dur = get_video_duration(fp)
 
-                thumb = thumb_path_for(md5_val, fn)
+                thumb = thumb_path_for(md5_val, fn, fp)
                 capture_thumb(fp, thumb)
                 thumb_val = thumb if os.path.exists(thumb) else ""
 
