@@ -203,35 +203,33 @@ def _load_enhance_config() -> dict:
 
 
 def _build_vf(width: int = 0, height: int = 0) -> str:
-    """构建滤镜链 — 读 GPU 增强设置，未开启时只缩放不增强。"""
+    """构建滤镜链 — 读 GPU 增强设置，每种滤镜独立开关。"""
     cfg = _load_enhance_config()
-    max_side = max(width, height) if width and height else 0
-    filters = [f"scale=1920:1080:force_original_aspect_ratio=decrease"]
-
     if not cfg.get("enabled", False):
-        return filters[0]  # 只缩放，不增强
+        return "scale=1920:1080:force_original_aspect_ratio=decrease"
 
-    # 增强已开启，按设置选滤镜
-    if cfg.get("old_mode", False):
-        target = 1280 if max_side <= 576 else 1920
-        filters.insert(0, "pp=default" if cfg.get("sharpen", True) else "")
-        if cfg.get("denoise", False):
-            filters.insert(1, "hqdn3d=4:3:8:6")
-        if cfg.get("sharpen", True):
-            filters.insert(2, "unsharp=7:7:1.0:7:7:0.0")
-        filters[-1] = f"scale={target}:{target}:force_original_aspect_ratio=decrease"
-    elif max_side <= 720:
-        if cfg.get("denoise", False):
-            filters.insert(0, "hqdn3d=2:1:4:3")
-        if cfg.get("sharpen", True):
-            filters.insert(1, "unsharp=5:5:0.8:5:5:0.0")
-    elif max_side <= 1080:
-        if cfg.get("deband", True):
-            filters.insert(0, "deband")
-        if cfg.get("sharpen", True):
-            filters.insert(1, "unsharp=3:3:0.6:3:3:0.0")
+    max_side = max(width, height) if width and height else 0
+    parts = []
 
-    return ",".join(f for f in filters if f)
+    # 去噪（老番模式时加强）
+    if cfg.get("denoise", False) or cfg.get("old_mode", False):
+        strength = "4:3:8:6" if cfg.get("old_mode", False) else "2:1:4:3"
+        parts.append(f"hqdn3d={strength}")
+
+    # 去色带
+    if cfg.get("deband", True):
+        parts.append("deband")
+
+    # 锐化
+    if cfg.get("sharpen", True):
+        s = "7:7:1.0:7:7:0.0" if cfg.get("old_mode", False) else "5:5:0.8:5:5:0.0"
+        parts.append(f"unsharp={s}")
+
+    # 缩放目标
+    target = 1280 if max_side <= 576 else 1920
+    parts.append(f"scale={target}:{target}:force_original_aspect_ratio=decrease")
+
+    return ",".join(parts)
 
 
 def _build_transcode_cmd(src: str, dst: str,
