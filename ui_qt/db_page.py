@@ -236,6 +236,7 @@ class DbPage(QWidget):
         return entries
 
     def _on_search(self):
+        self._checks = {}
         self._page = 0
         self._show()
 
@@ -254,6 +255,7 @@ class DbPage(QWidget):
     # ══════════════════════════════════════════════════════════════
 
     def _show(self):
+        self._checks = {}
         self._scroll.setVisible(False)
         while self._list_layout.count() > 1:
             item = self._list_layout.takeAt(0)
