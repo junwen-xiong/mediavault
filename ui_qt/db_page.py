@@ -267,8 +267,21 @@ class DbPage(QWidget):
         page_entries, _ = paginate(entries, self._page)
 
         label_text = f"共 {len(self._entries)} 条 | 搜索 {total} 条 | 第{self._page+1}/{total_pages}页"
-        header = QLabel(label_text)
-        header.setStyleSheet(f"color: {C['text_dim']}; font-size: 12px;")
+        header = QWidget()
+        hl = QHBoxLayout(header); hl.setContentsMargins(0, 2, 0, 2); hl.setSpacing(8)
+        sel_all = QCheckBox("全选当前页")
+        sel_all.setStyleSheet(f"QCheckBox {{ color: {C['text_dim']}; font-size: 11px; }} QCheckBox::indicator {{ width: 13px; height: 13px; border: 1px solid {C['border']}; border-radius: 2px; background: {C['card']}; }} QCheckBox::indicator:checked {{ background: {C['accent']}; border-color: {C['accent']}; }}")
+        cur_entries = list(page_entries)  # 捕获当前页列表
+        def _toggle_all(v):
+            for e in cur_entries:
+                self._checks[e["id"]] = v
+            self._load()
+        sel_all.toggled.connect(_toggle_all)
+        hl.addWidget(sel_all)
+        lbl = QLabel(label_text)
+        lbl.setStyleSheet(f"color: {C['text_dim']}; font-size: 12px;")
+        hl.addWidget(lbl)
+        hl.addStretch()
         self._list_layout.insertWidget(self._list_layout.count() - 1, header)
 
         for e in page_entries:
@@ -313,6 +326,7 @@ class DbPage(QWidget):
         # 勾选
         cb = QCheckBox()
         cb.setChecked(self._checks.get(e["id"], False))
+        cb.setStyleSheet(f"QCheckBox::indicator {{ width: 14px; height: 14px; border: 1px solid {C['border']}; border-radius: 3px; background: {C['card']}; }} QCheckBox::indicator:checked {{ background: {C['accent']}; border-color: {C['accent']}; }}")
         cb.toggled.connect(lambda v, eid=e["id"]: self._checks.__setitem__(eid, v))
         row_layout.addWidget(cb)
 
@@ -407,6 +421,7 @@ class DbPage(QWidget):
         # 勾选
         cb = QCheckBox()
         cb.setChecked(self._checks.get(e["id"], False))
+        cb.setStyleSheet(f"QCheckBox::indicator {{ width: 14px; height: 14px; border: 1px solid {C['border']}; border-radius: 3px; background: {C['card']}; }} QCheckBox::indicator:checked {{ background: {C['accent']}; border-color: {C['accent']}; }}")
         cb.toggled.connect(lambda v, eid=e["id"]: self._checks.__setitem__(eid, v))
         row_layout.addWidget(cb)
 
@@ -846,20 +861,37 @@ class DbPage(QWidget):
     # ══════════════════════════════════════════════════════════════
 
     def _repair_all(self):
-        self._st.setText("批量修复中...")
+        vids = [vid for vid, checked in self._checks.items() if checked]
+        if not vids:
+            self._st.setText("请先勾选要修复的视频")
+            self._st.setStyleSheet(f"color: {C['danger']}; font-size: 12px;")
+            return
+        self._st.setText(f"批量修复 {len(vids)} 个...")
         self._st.setStyleSheet(f"color: {C['warn']}; font-size: 12px;")
-        pd = ProgressDialog(self, "批量修复中..."); pd.show()
+        pd = ProgressDialog(self, f"批量修复 {len(vids)} 个..."); pd.show()
 
         if self._media_type == "video":
-            from components.database.video import repair_all_records
-            def task(report): return repair_all_records(on_progress=report)
+            from components.database.video import repair_record
         else:
-            from components.database.image import repair_all_records
-            def task(report): return repair_all_records(on_progress=report)
+            from components.database.image import repair_record
+        repair_func = repair_record
+
+        def task(report):
+            total = len(vids)
+            fixed = skipped = errors = 0
+            for i, vid in enumerate(vids):
+                r = repair_func(vid)
+                if r["ok"]:
+                    fixed += len(r.get("fixed", []))
+                    skipped += (1 if not r.get("fixed") else 0)
+                else:
+                    errors += 1
+                report(i + 1, total, f"已处理 {i+1}/{total}")
+            return {"total": total, "fixed": fixed, "skipped": skipped, "errors": errors}
 
         self._repair_worker = LongWorker(task)
         self._repair_worker.signals.progress.connect(lambda d, t, m: pd.update_progress(d, t, str(m)))
-        self._repair_worker.signals.finished.connect(lambda r: pd.finish(f"共{r['total']}条\n修复{r['fixed']}条\n跳过{r['skipped']}条\n失败{r['errors']}条"))
+        self._repair_worker.signals.finished.connect(lambda r: pd.finish(f"共{r['total']}条\n修复{r['fixed']}处\n跳过{r['skipped']}条\n失败{r['errors']}条"))
         self._repair_worker.start()
 
     # ══════════════════════════════════════════════════════════════
