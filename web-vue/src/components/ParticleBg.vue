@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, onMounted, onUnmounted } from 'vue'
+import { ref, onMounted, onUnmounted, watch } from 'vue'
 import { useThemeStore } from '@/stores/theme'
 
 const props = withDefaults(defineProps<{ count?: number }>(), { count: 40 })
@@ -135,6 +135,10 @@ onMounted(() => {
   document.addEventListener('mouseleave', onMouseLeave)
   document.addEventListener('touchmove', onTouchMove, { passive: true })
   document.addEventListener('touchend', onTouchEnd)
+})
+
+watch(() => props.count, () => {
+  initParticles()
 })
 
 onUnmounted(() => {

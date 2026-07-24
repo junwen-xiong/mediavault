@@ -10,7 +10,7 @@ theme.apply()
 </script>
 
 <template>
-  <ParticleBg v-if="!$route.meta.noParticles" :count="$route.meta.particleCount ?? 40" />
+  <ParticleBg v-if="!$route.meta.noParticles && theme.particleCount > 0" :count="theme.particleCount" />
   <AppTopbar v-if="!$route.meta.hideTopbar" />
   <router-view />
 </template>

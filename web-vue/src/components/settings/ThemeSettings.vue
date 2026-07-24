@@ -1,8 +1,10 @@
 <script setup lang="ts">
+import { ref } from 'vue'
 import { useThemeStore, type BgName } from '@/stores/theme'
 import ColorPalette from '@/components/ColorPalette.vue'
 
 const theme = useThemeStore()
+const applied = ref(false)
 
 const fits = [
   { key: 'cover', label: '填充' },
@@ -66,7 +68,18 @@ const bgs: { key: BgName; label: string }[] = [
       </template>
     </div>
 
-    <button class="apply-btn" :style="{ background: theme.accent, color: '#000' }" @click="theme.commit()">应用</button>
+    <div class="setting-group">
+      <div class="sg-label">粒子数量</div>
+      <div class="sg-desc">背景粒子密度（0 = 关闭）</div>
+      <div class="slider-row">
+        <span class="slider-label">0</span>
+        <input type="range" min="0" max="300" step="20" :value="theme.particleCount" @input="theme.particleCount = Number(($event.target as HTMLInputElement).value)" @change="theme.commit()" class="slider" />
+        <span class="slider-label">300</span>
+        <span class="slider-val">{{ theme.particleCount }}</span>
+      </div>
+    </div>
+
+    <button class="apply-btn" :style="{ background: theme.accent, color: '#000' }" @click="applied = true; theme.commit(); setTimeout(() => applied = false, 1500)">{{ applied ? '已应用 ✓' : '应用' }}</button>
   </div>
 </template>
 

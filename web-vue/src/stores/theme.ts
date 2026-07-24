@@ -33,6 +33,7 @@ export const useThemeStore = defineStore('theme', () => {
   const accent = ref('#00b894')
   const cardColor = ref('#253050')  // 卡片色，默认偏蓝让卡片更亮
   const cardAlpha = ref(0.55)       // 卡片亮度 0.2~0.7
+  const particleCount = ref(40)      // 粒子数量 0~200
   const bg = ref<BgName>('none')
   const bgImage = ref('')
   const bgFit = ref('cover')
@@ -44,6 +45,7 @@ export const useThemeStore = defineStore('theme', () => {
       if (d.accent) accent.value = d.accent
       if (d.cardColor) cardColor.value = d.cardColor
       if (d.cardAlpha) cardAlpha.value = d.cardAlpha
+      if (d.particleCount) particleCount.value = d.particleCount
       if (d.bg) bg.value = d.bg
       if (d.bgImage) bgImage.value = d.bgImage
       if (d.bgFit) bgFit.value = d.bgFit
@@ -53,7 +55,8 @@ export const useThemeStore = defineStore('theme', () => {
 
   function save() {
     localStorage.setItem('mv-theme', JSON.stringify({
-      accent: accent.value, cardColor: cardColor.value, cardAlpha: cardAlpha.value, bg: bg.value,
+      accent: accent.value, cardColor: cardColor.value, cardAlpha: cardAlpha.value,
+      particleCount: particleCount.value, bg: bg.value,
       bgImage: bgImage.value, bgFit: bgFit.value, bgOpacity: bgOpacity.value,
     }))
   }
@@ -110,7 +113,7 @@ export const useThemeStore = defineStore('theme', () => {
 
   function commit() {
     save()
-    apply()
+    try { apply() } catch { /* ignore */ }
     // 壁纸持久化到服务端库目录
     if (bg.value === 'image' && bgImage.value) {
       import('@/api/auth').then(m => m.saveWallpaper(bgImage.value, bgFit.value, bgOpacity.value)).catch(() => {})
@@ -130,5 +133,5 @@ export const useThemeStore = defineStore('theme', () => {
     }
   }).catch(() => {})
 
-  return { accent, cardColor, cardAlpha, bg, bgImage, bgFit, bgOpacity, setAccent, setBg, commit, apply, load, save }
+  return { accent, cardColor, cardAlpha, particleCount, bg, bgImage, bgFit, bgOpacity, setAccent, setBg, commit, apply, load, save }
 })
