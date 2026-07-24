@@ -206,6 +206,33 @@ async def api_tags_search(q: str = Query("")):
         return {"tags": [], "error": str(e)}
 
 
+@router.post("/api/wallpaper")
+async def api_wallpaper_save(request: Request):
+    """保存壁纸设置到库 prefs.json"""
+    if not _check_auth(request):
+        return JSONResponse({"ok": False, "error": "未登录"}, status_code=401)
+    try:
+        body = await request.json()
+        from components.config import save_pref
+        save_pref("wallpaper_url", body.get("url", ""))
+        save_pref("wallpaper_fit", body.get("fit", "cover"))
+        save_pref("wallpaper_opacity", body.get("opacity", 0.25))
+        return {"ok": True}
+    except Exception as e:
+        return JSONResponse({"ok": False, "error": str(e)}, status_code=500)
+
+@router.get("/api/wallpaper")
+async def api_wallpaper_load(request: Request):
+    """加载壁纸设置"""
+    if not _check_auth(request):
+        return JSONResponse({"ok": False, "error": "未登录"}, status_code=401)
+    from components.config import get_pref
+    return {
+        "url": get_pref("wallpaper_url", ""),
+        "fit": get_pref("wallpaper_fit", "cover"),
+        "opacity": get_pref("wallpaper_opacity", 0.25),
+    }
+
 @router.get("/api/tags")
 async def api_tags():
     try:

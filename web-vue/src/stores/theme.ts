@@ -108,11 +108,27 @@ export const useThemeStore = defineStore('theme', () => {
   function setAccent(c: string) { accent.value = c }
   function setBg(b: BgName) { bg.value = b }
 
-  function commit() { save(); apply(); return accent.value }
+  function commit() {
+    save()
+    apply()
+    // 壁纸持久化到服务端库目录
+    if (bg.value === 'image' && bgImage.value) {
+      import('@/api/auth').then(m => m.saveWallpaper(bgImage.value, bgFit.value, bgOpacity.value)).catch(() => {})
+    }
+    return accent.value
+  }
 
   // 初始化
   load()
   apply()
+  // 从服务端库目录加载壁纸设置
+  import('@/api/auth').then(m => m.loadWallpaper()).then(wp => {
+    if (wp.url) {
+      bg.value = 'image'; bgImage.value = wp.url
+      bgFit.value = wp.fit; bgOpacity.value = wp.opacity
+      apply()
+    }
+  }).catch(() => {})
 
   return { accent, cardColor, cardAlpha, bg, bgImage, bgFit, bgOpacity, setAccent, setBg, commit, apply, load, save }
 })
