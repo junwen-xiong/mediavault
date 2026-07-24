@@ -87,10 +87,14 @@ def cache_path(vid: str, suffix: str = "") -> str:
     return os.path.join(d, f"{vid}{suffix}.mp4")
 
 
-def hls_dir(vid: str) -> str:
-    """HLS 切片目录 — {库}/cache/hls/{vid}/，路径与 vid 绑定，稳定不变。"""
-    d = os.path.join(_cache_dir(), "hls", vid)
-    return d
+def hls_dir(vid: str, video_path: str = "") -> str:
+    """HLS 切片目录 — {库}/cache/hls/{桶号}/{vid}/，桶号跟随视频存储桶。"""
+    bucket = "1"
+    if video_path:
+        b = os.path.basename(os.path.dirname(video_path))
+        if b.isdigit():
+            bucket = b
+    return os.path.join(_cache_dir(), "hls", bucket, vid)
 
 
 def clear_cache() -> int:
@@ -337,7 +341,7 @@ def generate_hls(vid: str, filepath: str) -> str | None:
     Returns: playlist.m3u8 路径，失败返回 None
     """
     import subprocess
-    d = hls_dir(vid)
+    d = hls_dir(vid, filepath)
     playlist = os.path.join(d, "playlist.m3u8")
     if os.path.exists(playlist):
         return playlist

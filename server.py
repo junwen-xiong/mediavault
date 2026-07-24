@@ -1000,7 +1000,7 @@ async def stream_video(vid: str, request: Request):
     from components.transcode import hls_dir
     playlist = r.get("hls_path", "") or ""
     if not playlist or not os.path.exists(playlist):
-        playlist = os.path.join(hls_dir(vid), "playlist.m3u8")
+        playlist = os.path.join(hls_dir(vid, r["path"]), "playlist.m3u8")
     if os.path.exists(playlist):
         _slog(f"[stream] HLS vid={vid}")
         return _serve_file(playlist, "application/vnd.apple.mpegurl")
@@ -1026,7 +1026,9 @@ async def stream_video(vid: str, request: Request):
 async def hls_segment(vid: str, file: str):
     """HLS 分片 — nginx X-Accel sendfile 直出。"""
     from components.transcode import hls_dir
-    fp = os.path.join(hls_dir(vid), file)
+    r = _get_media(vid)
+    video_path = r["path"] if r else ""
+    fp = os.path.join(hls_dir(vid, video_path), file)
     if not os.path.exists(fp):
         raise HTTPException(status_code=404)
     return _serve_file(fp, "video/mp2t" if file.endswith(".ts") else "application/vnd.apple.mpegurl")
