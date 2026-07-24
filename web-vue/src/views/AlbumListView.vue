@@ -125,7 +125,7 @@ onMounted(() => {
         <button :disabled="page <= 1" @click="goPage(page - 1)">◀ 上一页</button>
         <span class="page-info">第 {{ page }}/{{ totalPages }} 页</span>
         <button :disabled="page >= totalPages" @click="goPage(page + 1)">下一页 ▶</button>
-        <input v-model.number="page" type="number" :min="1" :max="totalPages" @keyup.enter="goPage(page)" style="width:50px" />
+        <input v-model.number="page" type="number" :min="1" :max="totalPages" @keyup.enter="goPage(page)" />
         <button @click="goPage(page)">GO</button>
       </div>
     </div>
@@ -194,10 +194,33 @@ onMounted(() => {
 .loading { text-align: center; padding: 40px; color: var(--text-muted); }
 .album-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 16px; }
 
-.pagination { display: flex; justify-content: center; align-items: center; gap: 10px; margin-top: 32px; padding-bottom: 20px; }
-.pagination button { background: var(--card); border: 1px solid var(--border); color: var(--text-dim); padding: 8px 16px; border-radius: 8px; font-size: 13px; cursor: pointer; }
-.pagination button:hover:not(:disabled) { border-color: #ff4088; color: #ff4088; }
+.pagination {
+  display: flex; justify-content: center; align-items: center; gap: 10px;
+  margin-top: 32px; padding: 14px 20px;
+  background: color-mix(in srgb, var(--surface) 78%, transparent);
+  backdrop-filter: blur(16px) saturate(140%);
+  -webkit-backdrop-filter: blur(16px) saturate(140%);
+  border: 1px solid color-mix(in srgb, #fff 5%, var(--border) 60%);
+  border-radius: 12px;
+  position: fixed; bottom: 12px; left: 50%; transform: translateX(-50%); z-index: 40; width: fit-content;
+}
+.pagination button {
+  background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.08);
+  color: var(--text-dim); padding: 8px 16px; border-radius: 8px;
+  font-family: var(--mv-font, inherit); font-size: var(--mv-font-size, 13px);
+  cursor: pointer; transition: all .2s;
+}
+.pagination button:hover:not(:disabled) { border-color: #ff4088; color: #ff4088; background: rgba(255,64,136,0.08); }
 .pagination button:disabled { opacity: .4; cursor: default; }
-.page-info { font-size: 13px; color: var(--text-dim); }
-.pagination input { background: var(--card); border: 1px solid var(--border); color: var(--text); padding: 8px 6px; border-radius: 6px; font-size: 13px; text-align: center; }
+.page-info {
+  font-family: var(--mv-font, inherit); font-size: var(--mv-font-size, 13px);
+  color: var(--mv-font-color, var(--text-dim));
+}
+.pagination input {
+  background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.08);
+  color: var(--mv-font-color, var(--text)); padding: 8px 6px; border-radius: 6px;
+  font-family: var(--mv-font, inherit); font-size: var(--mv-font-size, 13px);
+  text-align: center; width: 50px; outline: none; transition: border .2s;
+}
+.pagination input:focus { border-color: #ff4088; }
 </style>

@@ -1,13 +1,15 @@
 <script setup lang="ts">
 import { ref, onMounted, onUnmounted } from 'vue'
+import { useThemeStore } from '@/stores/theme'
 
 const props = withDefaults(defineProps<{ count?: number }>(), { count: 40 })
 
 const canvas = ref<HTMLCanvasElement>()
+const theme = useThemeStore()
 
 interface Particle {
   x: number; y: number; vx: number; vy: number
-  r: number; opacity: number
+  r: number; opacity: number; hue: number
 }
 
 let W = 0, H = 0
@@ -16,6 +18,21 @@ let animId = 0
 const MOUSE_RADIUS = 130
 const CONNECT_DIST = 130
 const mouse = { x: -999, y: -999 }
+
+// 从 CSS 变量读当前强调色
+function accentColor(): string {
+  return getComputedStyle(document.documentElement).getPropertyValue('--accent-color').trim() || '#a855f7'
+}
+
+// hex → rgb 数组
+function hexToRgb(hex: string): [number, number, number] {
+  const h = hex.replace('#', '')
+  return [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16)]
+}
+
+function rgbaStr(rgb: [number, number, number], a: number): string {
+  return `rgba(${rgb[0]},${rgb[1]},${rgb[2]},${a})`
+}
 
 function resize() {
   if (!canvas.value) return
@@ -33,6 +50,7 @@ function initParticles() {
       vy: (Math.random() - 0.5) * 0.5,
       r: Math.random() * 1.6 + 0.5,
       opacity: Math.random() * 0.3 + 0.12,
+      hue: Math.random() * 0.3 + 0.7, // 0.7~1.0 亮度变化
     })
   }
 }
@@ -42,6 +60,8 @@ function draw() {
   const ctx = canvas.value.getContext('2d')!
   ctx.clearRect(0, 0, W, H)
 
+  const base = hexToRgb(accentColor())
+
   for (let i = 0; i < particles.length; i++) {
     const p = particles[i]
     p.x += p.vx; p.y += p.vy
@@ -50,17 +70,22 @@ function draw() {
     if (p.y < -20) p.y = H + 20
     if (p.y > H + 20) p.y = -20
 
-    // 光晕
+    // 光晕 — 强调色半透明
     const grad = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, p.r * 3)
-    grad.addColorStop(0, `rgba(255,100,160,${p.opacity * 0.9})`)
-    grad.addColorStop(0.4, `rgba(255,64,136,${p.opacity * 0.3})`)
-    grad.addColorStop(1, 'rgba(255,64,136,0)')
+    grad.addColorStop(0, rgbaStr(base, p.opacity * 0.9 * p.hue))
+    grad.addColorStop(0.4, rgbaStr(base, p.opacity * 0.3 * p.hue))
+    grad.addColorStop(1, rgbaStr(base, 0))
     ctx.beginPath(); ctx.arc(p.x, p.y, p.r * 3, 0, Math.PI * 2)
     ctx.fillStyle = grad; ctx.fill()
 
-    // 核心
+    // 核心白点 — 强调色偏白
+    const bright: [number, number, number] = [
+      Math.min(255, base[0] + 80),
+      Math.min(255, base[1] + 80),
+      Math.min(255, base[2] + 80),
+    ]
     ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2)
-    ctx.fillStyle = `rgba(255,160,190,${p.opacity + 0.15})`
+    ctx.fillStyle = rgbaStr(bright, p.opacity + 0.15)
     ctx.fill()
 
     // 鼠标排斥
@@ -73,7 +98,7 @@ function draw() {
       p.vy += (dy / dist) * f * 0.05
     }
 
-    // 连线
+    // 连线 — 强调色半透明
     for (let j = i + 1; j < particles.length; j++) {
       const q = particles[j]
       const ddx = p.x - q.x, ddy = p.y - q.y
@@ -82,7 +107,7 @@ function draw() {
         let a = (1 - dd / CONNECT_DIST)
         a = a * a * 0.1
         ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(q.x, q.y)
-        ctx.strokeStyle = `rgba(255,100,160,${a})`
+        ctx.strokeStyle = rgbaStr(base, a)
         ctx.lineWidth = 0.5; ctx.stroke()
       }
     }
