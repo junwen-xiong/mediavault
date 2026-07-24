@@ -116,6 +116,38 @@ def clear_cache() -> int:
     return count
 
 
+def cleanup_orphan_cache() -> int:
+    """清理孤立缓存 — DB 中不存在的 vid 对应的 HLS/转码文件。"""
+    from components.database.video import get_one
+    base = _cache_dir()
+    count = 0
+    if not os.path.isdir(base):
+        return 0
+    import shutil, re
+    _vid_re = re.compile(r"^(v\d+)")
+    for bucket in os.listdir(base):
+        bd = os.path.join(base, bucket)
+        if not os.path.isdir(bd) or not bucket.isdigit():
+            continue
+        for fn in os.listdir(bd):
+            m = _vid_re.match(fn)
+            if not m:
+                continue
+            vid = m.group(1)
+            if get_one(vid) is None:
+                fp = os.path.join(bd, fn)
+                try:
+                    if os.path.isdir(fp):
+                        shutil.rmtree(fp)
+                    else:
+                        os.remove(fp)
+                    count += 1
+                    _log.info("清理孤立缓存: %s", fn)
+                except OSError:
+                    pass
+    return count
+
+
 # ══════════════════════════════════════════════════
 # 编码探测
 # ══════════════════════════════════════════════════
