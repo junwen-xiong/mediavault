@@ -329,6 +329,7 @@ web-vue/src/
 | `/app/image/{aid}` | 图集详情 |
 | `/app/image/{aid}/gallery` | 画廊 |
 | `/app/series` | 系列列表 |
+| `/app/series/:name` | 系列播放页 — 全屏播放+右侧选集面板 |
 
 ---
 
