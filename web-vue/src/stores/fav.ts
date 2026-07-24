@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
-import { toggleFavorite } from '@/api'
+import { toggleFavorite } from '@/api/tag'
 
 export const useFavStore = defineStore('fav', () => {
   const favHashes = ref<Set<string>>(new Set())

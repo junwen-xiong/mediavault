@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, onMounted } from 'vue'
 import { RouterLink } from 'vue-router'
-import { fetchHome, type RecentVideo, type RecentAlbum } from '@/api'
+import { fetchHome, type RecentVideo, type RecentAlbum } from '@/api/home'
 
 const videoCount = ref(0)
 const imageCount = ref(0)

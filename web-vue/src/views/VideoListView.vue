@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { ref, onMounted, watch } from 'vue'
-import { RouterLink, useRoute, useRouter } from 'vue-router'
-import { fetchVideos, fetchTags, type VideoItem, type TagInfo } from '@/api'
+import { RouterLink, useRoute, useRouter, onBeforeRouteLeave } from 'vue-router'
+import { fetchVideos, type VideoItem } from '@/api/video'
+import { fetchTags, type TagInfo } from '@/api/tag'
 import { useFavStore } from '@/stores/fav'
 import TagChip from '@/components/TagChip.vue'
 
@@ -36,6 +37,7 @@ function buildParams(extra: Record<string, any> = {}) {
 
 async function load() {
   loading.value = true
+  syncQuery()
   try {
     const res = await fetchVideos(buildParams())
     total.value = res.total; items.value = res.items
@@ -76,8 +78,38 @@ function onClickOutside(e: MouseEvent) {
   }
 }
 
+function syncQuery() {
+  const query: Record<string, string> = {}
+  if (search.value) query.search = search.value
+  if (selectedTags.value.length) query.tags = selectedTags.value.join(',')
+  if (sort.value !== 'newest') query.sort = sort.value
+  if (favOnly.value) query.fav = '1'
+  if (durMin.value) query.dur_min = durMin.value
+  if (durMax.value) query.dur_max = durMax.value
+  if (page.value > 1) query.page = String(page.value)
+  router.replace({ path: route.path, query })
+}
+
+// 离开页面时保存筛选状态到 sessionStorage（处理未提交表单就点进详情的情况）
+onBeforeRouteLeave((to, _from, next) => {
+  if (to.name === 'video-detail') {
+    sessionStorage.setItem('mv-video-filter', JSON.stringify({
+      search: search.value,
+      selectedTags: selectedTags.value,
+      sort: sort.value,
+      favOnly: favOnly.value,
+      durMin: durMin.value,
+      durMax: durMax.value,
+      page: page.value,
+    }))
+  }
+  next()
+})
+
 onMounted(() => {
   const q = route.query
+  const hasUrlFilter = !!(q.search || q.tags || q.page || q.sort || q.fav)
+
   if (q.search) search.value = String(q.search)
   if (q.tags) selectedTags.value = String(q.tags).split(',').filter(Boolean)
   if (q.sort) sort.value = String(q.sort)
@@ -85,6 +117,25 @@ onMounted(() => {
   if (q.dur_min) durMin.value = String(q.dur_min)
   if (q.dur_max) durMax.value = String(q.dur_max)
   if (q.page) page.value = Number(q.page)
+
+  // 如果 URL 没有筛选参数，尝试从 sessionStorage 恢复（导航回列表时）
+  if (!hasUrlFilter) {
+    try {
+      const saved = sessionStorage.getItem('mv-video-filter')
+      if (saved) {
+        const s = JSON.parse(saved)
+        if (s.search) search.value = s.search
+        if (s.selectedTags?.length) selectedTags.value = s.selectedTags
+        if (s.sort) sort.value = s.sort
+        if (s.favOnly) favOnly.value = s.favOnly
+        if (s.durMin) durMin.value = s.durMin
+        if (s.durMax) durMax.value = s.durMax
+        if (s.page > 1) page.value = s.page
+        sessionStorage.removeItem('mv-video-filter')
+      }
+    } catch { /* ignore */ }
+  }
+
   loadTags(); load()
   document.addEventListener('click', onClickOutside)
 })

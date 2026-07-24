@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { AlbumItem } from '@/api'
+import type { AlbumItem } from '@/api/album'
 import { RouterLink } from 'vue-router'
 
 defineProps<{ album: AlbumItem }>()

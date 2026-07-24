@@ -1,12 +1,13 @@
 <script setup lang="ts">
-import { ref, onMounted, computed } from 'vue'
+import { ref, onMounted, computed, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { fetchVideoDetail, retagVideo, type VideoDetail } from '@/api'
+import { fetchVideoDetail, retagVideo, type VideoDetail } from '@/api/video'
 import { useFavStore } from '@/stores/fav'
 import { useSettingsStore } from '@/stores/settings'
 import VideoPlayer from '@/components/VideoPlayer.vue'
 import TagEditor from '@/components/TagEditor.vue'
 import TagChip from '@/components/TagChip.vue'
+import { formatMeta } from '@/composables/useFormat'
 
 const route = useRoute()
 const router = useRouter()
@@ -79,17 +80,6 @@ function onTouchEnd(e: TouchEvent) {
   }
 }
 
-function formatMeta(key: string, val: any): string {
-  if (val === undefined || val === null || val === '') return ''
-  if (key === 'file_size') return `${(val / 1024 / 1024).toFixed(1)}MB`
-  if (key === 'duration_min') {
-    const m = Math.floor(val), s = Math.floor((val - m) * 60)
-    return `${m}:${String(s).padStart(2, '0')}`
-  }
-  if (key === 'bitrate') return `${(val / 1000).toFixed(0)}kbps`
-  return String(val)
-}
-
 const metaRows = [
   { key: 'file_size', label: '大小', color: '#34d399' },
   { key: 'duration_min', label: '时长', color: '#60a5fa' },
@@ -101,6 +91,13 @@ const metaRows = [
 ]
 
 onMounted(load)
+
+// SPA 导航 prev/next → vid 变但组件复用 → 重载元数据
+watch(vid, (newVid) => {
+  if (!newVid) return  // 返回列表时 vid 变 undefined，跳过
+  load()
+})
+
 </script>
 
 <template>
@@ -110,14 +107,14 @@ onMounted(load)
     <!-- 顶栏 -->
     <div class="topbar">
       <div class="topbar-inner">
-        <a @click="router.push('/video')" class="back-btn">← 视频列表</a>
+        <a @click="router.back()" class="back-btn">← 返回</a>
         <span class="fn">{{ video.filename }}</span>
         <span v-if="video.pos_info" class="pos">
           {{ video.pos_info.pos }} / {{ video.pos_info.total }}
         </span>
         <button v-if="video.pos_info?.has_prev" @click="goPrev" class="nav-btn">◀</button>
         <button v-if="video.pos_info?.has_next" @click="goNext" class="nav-btn">▶</button>
-        <button @click="toggleFs" class="nav-btn" title="全屏">⛶</button>
+        <button @click="toggleFs" class="nav-btn fs-btn" title="全屏">⛶</button>
         <button @click="toggleFav" class="fav-btn">{{ favStore.isFav(video.hash) ? '❤️' : '🤍' }}</button>
         <button @click="showPlaylist = !showPlaylist" class="pl-btn">☰</button>
       </div>
@@ -282,14 +279,21 @@ onMounted(load)
 .rec-name { font-size: 10px; padding: 6px 8px; color: var(--text-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 @media (max-width: 768px) {
+  .topbar { padding: 0 10px; }
   .topbar-inner { gap: 6px; }
   .fn { font-size: 12px; }
+  .pos { display: none; }
+  .nav-btn, .pl-btn { padding: 3px 6px; font-size: 11px; }
   .info-panel { margin: 16px auto 32px; }
   .meta-grid { grid-template-columns: repeat(2, 1fr); gap: 6px; }
   .playlist-panel { width: 280px; right: -280px; }
 }
 
 @media (max-width: 480px) {
+  .topbar { padding: 0 8px; }
+  .topbar-inner { gap: 4px; }
+  .fs-btn { display: none; }
+  .fn { font-size: 11px; max-width: 120px; }
   .meta-grid { grid-template-columns: 1fr; }
 }
 </style>

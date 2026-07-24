@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { ref, onMounted, onUnmounted, computed } from 'vue'
+import { ref, onMounted, onUnmounted, computed, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { fetchAlbumDetail, retagAlbum, type AlbumDetail } from '@/api'
+import { fetchAlbumDetail, retagAlbum, type AlbumDetail } from '@/api/album'
 import { useFavStore } from '@/stores/fav'
 import TagEditor from '@/components/TagEditor.vue'
 import PhotoSwipe from 'photoswipe'
@@ -12,7 +12,7 @@ const route = useRoute()
 const router = useRouter()
 const favStore = useFavStore()
 
-const aid = route.params.aid as string
+const aid = computed(() => route.params.aid as string)
 const album = ref<AlbumDetail | null>(null)
 const currentIdx = ref(0)
 const tags = ref<string[]>([])
@@ -27,7 +27,7 @@ const hasNext = computed(() => currentIdx.value < images.value.length - 1)
 
 async function load() {
   try {
-    album.value = await fetchAlbumDetail(aid)
+    album.value = await fetchAlbumDetail(aid.value)
     favStore.loadFromItems([album.value])
     tags.value = [...(album.value.tags_list || [])]
     document.title = `${album.value.name} — MediaVault`
@@ -58,7 +58,7 @@ function initLightbox() {
 async function saveTags() {
   tagSaving.value = true
   try {
-    await retagAlbum(aid, tags.value)
+    await retagAlbum(aid.value, tags.value)
     if (album.value) album.value.tags_list = [...tags.value]
   } catch { /* ignore */ }
   finally { tagSaving.value = false }
@@ -94,6 +94,14 @@ onMounted(() => {
   window.addEventListener('keydown', onKeydown)
 })
 
+// SPA 导航切换图集 → aid 变但组件复用 → 重载元数据 + 重建灯箱
+watch(aid, (newAid) => {
+  if (!newAid) return  // 返回列表时 aid 变 undefined，跳过
+  currentIdx.value = 0
+  if (autoTimer) { clearInterval(autoTimer); autoTimer = null; autoPlay.value = false }
+  load().then(() => initLightbox())
+})
+
 onUnmounted(() => {
   window.removeEventListener('keydown', onKeydown)
   if (autoTimer) clearInterval(autoTimer)
@@ -108,7 +116,7 @@ onUnmounted(() => {
     <!-- 顶栏 — 始终可见，sticky 置顶 -->
     <div class="topbar">
       <div class="topbar-inner">
-        <a @click="router.push('/image')" class="back-btn">← 图集</a>
+        <a @click="router.back()" class="back-btn">← 返回</a>
         <span class="fn">{{ album.name }}</span>
         <span class="info">{{ images.length }} 张 · {{ currentIdx + 1 }}/{{ images.length }}</span>
         <button @click="router.push(`/image/${aid}/gallery`)" class="gallery-btn">画廊</button>
@@ -269,4 +277,26 @@ onUnmounted(() => {
 }
 .rec-thumb img { width: 100%; height: 100%; object-fit: cover; }
 .rec-name { font-size: 10px; padding: 6px 8px; color: var(--text-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+@media (max-width: 768px) {
+  .topbar { padding: 0 10px; }
+  .topbar-inner { gap: 6px; }
+  .fn { font-size: 12px; }
+  .info { display: none; }
+  .nav-btn, .ap-btn, .gallery-btn { padding: 3px 8px; font-size: 11px; }
+  .viewer { min-height: auto; }
+  .viewer img { max-height: calc(100vh - 50vh); }
+  .info-panel { margin: 16px auto 32px; }
+  .meta-row { flex-direction: column; }
+  .meta-item { min-width: 0; }
+}
+
+@media (max-width: 480px) {
+  .topbar { padding: 0 8px; }
+  .topbar-inner { gap: 4px; }
+  .gallery-btn { display: none; }
+  .fn { font-size: 11px; max-width: 140px; }
+  .thumb-strip img { height: 44px; }
+  .viewer img { max-height: calc(100vh - 56vh); }
+}
 </style>

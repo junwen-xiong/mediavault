@@ -16,12 +16,27 @@ export default defineConfig({
     proxy: {
       '/api': 'http://localhost:8000',
       '/stream': 'http://localhost:8000',
+      '/hls': 'http://localhost:8000',
       '/thumb': 'http://localhost:8000',
       '/album_img': 'http://localhost:8000',
       '/album_thumb': 'http://localhost:8000',
       '/download': 'http://localhost:8000',
       '/login': 'http://localhost:8000',
       '/logout': 'http://localhost:8000',
+    },
+  },
+  build: {
+    target: 'es2020',
+    cssMinify: true,
+    rollupOptions: {
+      output: {
+        manualChunks: {
+          'hls': ['hls.js'],
+          'plyr': ['plyr'],
+          'photoswipe': ['photoswipe'],
+          'vue-vendor': ['vue', 'vue-router', 'pinia'],
+        },
+      },
     },
   },
 })

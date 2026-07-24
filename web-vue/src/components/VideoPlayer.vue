@@ -16,25 +16,39 @@ const videoRef = ref<HTMLVideoElement>()
 let player: Plyr | null = null
 let hls: Hls | null = null
 
-function setupHls(video: HTMLVideoElement, src: string) {
+function setupHls(video: HTMLVideoElement, src: string, autoPlay: boolean = false) {
   if (hls) { hls.destroy(); hls = null }
-  if (src.endsWith('.m3u8') && Hls.isSupported()) {
+  // Always use hls.js when supported — the /stream/{vid} endpoint returns
+  // M3U8 content (Content-Type: application/vnd.apple.mpegurl) even though
+  // the URL doesn't end with .m3u8. hls.js auto-detects the playlist format.
+  if (Hls.isSupported()) {
     hls = new Hls()
+    if (autoPlay) {
+      hls.on(Hls.Events.MANIFEST_LOADED, () => {
+        video.play().catch(() => {})
+      })
+    }
     hls.loadSource(src)
     hls.attachMedia(video)
     hls.on(Hls.Events.ERROR, (_event, _data) => {
-      // HLS error fallback — Plyr will try native
-      if (hls) { hls.destroy(); hls = null }
-      video.src = src
+      // If the response isn't actually HLS, fall back to native playback
+      if (_data.fatal) {
+        if (hls) { hls.destroy(); hls = null }
+        video.src = src
+      }
     })
   } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
     video.src = src  // Safari native HLS
+    if (autoPlay) video.play().catch(() => {})
+  } else {
+    video.src = src  // fallback: let browser try directly
+    if (autoPlay) video.play().catch(() => {})
   }
 }
 
 onMounted(() => {
   if (!videoRef.value) return
-  setupHls(videoRef.value, props.src)
+  setupHls(videoRef.value, props.src, props.autoplay)
   player = new Plyr(videoRef.value, {
     controls: ['play-large', 'play', 'progress', 'current-time', 'duration', 'mute', 'volume', 'captions', 'settings', 'pip', 'airplay', 'fullscreen'],
     settings: ['speed', 'quality'],
@@ -46,12 +60,8 @@ onMounted(() => {
 })
 
 watch(() => props.src, (newSrc) => {
-  if (player && newSrc) {
-    if (videoRef.value) setupHls(videoRef.value, newSrc)
-    player.source = { type: 'video', sources: [{ src: newSrc }] }
-    if (props.autoplay) {
-      setTimeout(() => player?.play(), 300)
-    }
+  if (player && newSrc && videoRef.value) {
+    setupHls(videoRef.value, newSrc, props.autoplay)
   }
 })
 

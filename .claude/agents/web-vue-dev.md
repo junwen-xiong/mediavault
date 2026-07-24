@@ -29,25 +29,40 @@ Axios (API)
 Plyr + HLS.js (视频播放，全平台 HLS)
 ```
 
-## 目录结构
+## 目录结构（2026-07-24 分层重构）
 
 ```
 web-vue/src/
 ├── main.ts / App.vue / style.css
-├── router/index.ts          ← base=/app/, localStorage 登录守卫
-├── api/index.ts             ← axios + 全部 API 类型
-├── stores/                  ← Pinia: theme / fav / tags / settings
+├── router/index.ts              ← base=/app/, localStorage 登录守卫
+├── api/                         ← API 层（按领域拆分，tree-shakable）
+│   ├── client.ts                ← axios 实例 + 401 拦截器
+│   ├── home.ts                  ← 首页 API + 类型
+│   ├── video.ts                 ← 视频 API + 类型
+│   ├── album.ts                 ← 图集 API + 类型
+│   ├── tag.ts                   ← 标签 + 收藏 API
+│   ├── series.ts                ← 系列 API
+│   ├── auth.ts                  ← 登录 + 统计 API
+│   └── index.ts                 ← barrel 重导出（向后兼容）
+├── composables/                 ← 组合式函数层（跨组件共享逻辑）
+│   └── useFormat.ts             ← formatFileSize/Duration/Bitrate/Meta
+├── stores/                      ← Pinia: theme / fav / tags / settings
 ├── components/
-│   ├── AppTopbar.vue        ← 顶栏 Logo+导航+皮肤+登出
-│   ├── ParticleBg.vue       ← Canvas 粒子
-│   ├── TagChip.vue          ← 标签芯片
-│   ├── TagEditor.vue        ← 标签编辑面板
-│   ├── VideoPlayer.vue      ← Plyr + HLS.js (playsinline preload=auto)
-│   ├── AlbumCard.vue        ← 图集卡片
-│   └── SettingsModal.vue    ← 设置弹窗
-└── views/                   ← Login, Home, VideoList/Detail,
-                                AlbumList/Detail/Gallery, SeriesList, NotFound
+│   ├── AppTopbar.vue            ← 顶栏 Logo+导航+皮肤+登出
+│   ├── ParticleBg.vue           ← Canvas 粒子
+│   ├── TagChip.vue              ← 标签芯片
+│   ├── TagEditor.vue            ← 标签编辑面板
+│   ├── VideoPlayer.vue          ← Plyr + HLS.js (playsinline preload=auto)
+│   ├── AlbumCard.vue            ← 图集卡片
+│   └── SettingsModal.vue        ← 设置弹窗
+└── views/                       ← Login, Home, VideoList/Detail,
+                                    AlbumList/Detail/Gallery, SeriesList, NotFound
 ```
+
+### 导入约定
+- **新代码**: 从领域模块导入 → `import { fetchVideos } from '@/api/video'`
+- **旧代码兼容**: barrel `@/api` 仍可用，但不利于 tree-shaking
+- **格式化**: 统一用 `@/composables/useFormat`，不在组件内重复定义
 
 ## 视频播放（2026-07-24 HLS）
 
@@ -56,7 +71,8 @@ web-vue/src/
 ```
 - `playsinline`: iOS 内联播放不强制全屏
 - `preload="auto"`: 预加载元数据
-- HLS.js 自动处理 m3u8 播放列表
+- **hls.js 始终激活**（2026-07-24 修复）：不检查 URL 后缀，`Hls.isSupported()` 就直接用。`/stream/{vid}` 端点返回 M3U8 但 URL 不以 `.m3u8` 结尾。
+- 只对 `_data.fatal` 做 fallback，非致命错误（单个分片失败）交给 hls.js 内置重试
 
 流 URL: `/stream/{vid}` → 后端返 HLS playlist.m3u8（全平台统一）
 
@@ -110,3 +126,34 @@ web-vue/src/
 **每次改 web-vue/ 后，检查本文件是否需要更新。**
 
 更新自己：直接 Edit `.claude/agents/web-vue-dev.md`。
+
+## 列表页返回导航丢失筛选状态 — 2026-07-24 修复
+
+**症状**：用户搜索/筛选后进详情 → 点返回 → 筛选状态（搜索词、标签、页码）丢失。
+
+**根因**：`syncQuery()` 在异步 API 调用之后执行（`await fetch...` 之后），如果用户在 API 返回前就导航到详情页，`syncQuery()` 不会执行，URL 永远不更新，返回后 `route.query` 是空的。
+
+**修复**（`VideoListView.vue` + `AlbumListView.vue`）：
+
+```javascript
+async function load() {
+  loading.value = true
+  syncQuery()                    // ← 移到 API 调用之前，保证 URL 立即同步
+  try {
+    const res = await fetch(...) // ← 异步调用
+    // 处理响应...
+  } catch { /* ignore */ }
+  finally { loading.value = false }
+}
+```
+
+同时增加了 `onBeforeRouteLeave` + `sessionStorage` 兜底：
+- 离开列表页去详情页时，将当前筛选状态存到 `sessionStorage`
+- 重新挂载时如果 URL 没有筛选参数，从 `sessionStorage` 恢复
+- 取走后立即清除，防止跨导航污染
+- 仅 `to.name === 'video-detail'` 时保存（/ 视频），/ `to.name === 'album-detail'` 或 `'album-gallery'`（图集）
+- URL 参数优先级高于 sessionStorage（显式导航优先）
+
+**涉及的文件的改动**：
+- `web-vue/src/views/VideoListView.vue` — syncQuery 提前 + onBeforeRouteLeave + sessionStorage
+- `web-vue/src/views/AlbumListView.vue` — syncQuery 提前 + onBeforeRouteLeave + sessionStorage

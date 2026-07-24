@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, computed } from 'vue'
 import TagChip from './TagChip.vue'
-import { searchTags, fetchTags, type TagInfo } from '@/api'
+import { searchTags, fetchTags, type TagInfo } from '@/api/tag'
 
 const props = defineProps<{
   modelValue: string[]

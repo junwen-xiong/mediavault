@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { ref, onMounted, watch } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
-import { fetchAlbums, fetchTags, type AlbumItem, type TagInfo } from '@/api'
+import { useRoute, useRouter, onBeforeRouteLeave } from 'vue-router'
+import { fetchAlbums, type AlbumItem } from '@/api/album'
+import { fetchTags, type TagInfo } from '@/api/tag'
 import { useFavStore } from '@/stores/fav'
 import TagChip from '@/components/TagChip.vue'
 import AlbumCard from '@/components/AlbumCard.vue'
@@ -25,6 +26,7 @@ const showTagPopup = ref(false)
 
 async function load() {
   loading.value = true
+  syncQuery()
   try {
     const params: Record<string, any> = { page: page.value, limit: 50, search: search.value, sort: sort.value }
     if (selectedTags.value.length) params.tags = selectedTags.value.join(',')
@@ -65,12 +67,52 @@ function onClickOutside(e: MouseEvent) {
   }
 }
 
+function syncQuery() {
+  const query: Record<string, string> = {}
+  if (search.value) query.search = search.value
+  if (selectedTags.value.length) query.tags = selectedTags.value.join(',')
+  if (sort.value !== 'newest') query.sort = sort.value
+  if (page.value > 1) query.page = String(page.value)
+  router.replace({ path: route.path, query })
+}
+
+// 离开页面时保存筛选状态到 sessionStorage（处理未提交表单就点进详情的情况）
+onBeforeRouteLeave((to, _from, next) => {
+  if (to.name === 'album-detail' || to.name === 'album-gallery') {
+    sessionStorage.setItem('mv-album-filter', JSON.stringify({
+      search: search.value,
+      selectedTags: selectedTags.value,
+      sort: sort.value,
+      page: page.value,
+    }))
+  }
+  next()
+})
+
 onMounted(() => {
   const q = route.query
+  const hasUrlFilter = !!(q.search || q.tags || q.page || q.sort)
+
   if (q.search) search.value = String(q.search)
   if (q.tags) selectedTags.value = String(q.tags).split(',').filter(Boolean)
   if (q.sort) sort.value = String(q.sort)
   if (q.page) page.value = Number(q.page)
+
+  // 如果 URL 没有筛选参数，尝试从 sessionStorage 恢复
+  if (!hasUrlFilter) {
+    try {
+      const saved = sessionStorage.getItem('mv-album-filter')
+      if (saved) {
+        const s = JSON.parse(saved)
+        if (s.search) search.value = s.search
+        if (s.selectedTags?.length) selectedTags.value = s.selectedTags
+        if (s.sort) sort.value = s.sort
+        if (s.page > 1) page.value = s.page
+        sessionStorage.removeItem('mv-album-filter')
+      }
+    } catch { /* ignore */ }
+  }
+
   loadTags(); load()
   document.addEventListener('click', onClickOutside)
 })

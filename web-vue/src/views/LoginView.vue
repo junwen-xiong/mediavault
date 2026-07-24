@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref } from 'vue'
-import { loginApi } from '@/api'
+import { loginApi } from '@/api/auth'
 
 const password = ref('')
 const error = ref('')

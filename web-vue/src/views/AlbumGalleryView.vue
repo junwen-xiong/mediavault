@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, onMounted, onUnmounted } from 'vue'
 import { useRoute } from 'vue-router'
-import { fetchAlbumDetail, fetchNextAlbum, type AlbumDetail } from '@/api'
+import { fetchAlbumDetail, fetchNextAlbum, type AlbumDetail } from '@/api/album'
 import { useFavStore } from '@/stores/fav'
 
 const route = useRoute()

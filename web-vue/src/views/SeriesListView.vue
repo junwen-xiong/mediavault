@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, onMounted } from 'vue'
 import { RouterLink } from 'vue-router'
-import { fetchSeries, type SeriesInfo } from '@/api'
+import { fetchSeries, type SeriesInfo } from '@/api/series'
 
 const series = ref<SeriesInfo[]>([])
 const tab = ref<'all' | 'video' | 'image'>('all')

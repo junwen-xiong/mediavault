@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
-import { fetchTags, searchTags } from '@/api'
+import { fetchTags, searchTags } from '@/api/tag'
 
 export interface Tag {
   name: string
