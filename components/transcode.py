@@ -384,6 +384,7 @@ def generate_hls(vid: str, filepath: str) -> str | None:
             "ffmpeg", "-y", "-i", filepath, "-c", "copy",
             "-hls_time", "6", "-hls_list_size", "0",
             "-hls_segment_filename", os.path.join(d, "seg_%05d.ts"),
+            "-hls_base_url", f"/hls/{vid}/",
             playlist,
         ], capture_output=True, text=True,
            encoding="utf-8", errors="replace", timeout=300)
