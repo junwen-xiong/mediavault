@@ -88,8 +88,9 @@ def cache_path(vid: str, suffix: str = "") -> str:
 
 
 def hls_dir(vid: str) -> str:
-    """HLS 切片目录 — {库}/cache/{数字桶}/{vid}_hls/，与 cache_path 同桶。"""
-    return cache_path(vid).replace(".mp4", "_hls")
+    """HLS 切片目录 — {库}/cache/hls/{vid}/，路径与 vid 绑定，稳定不变。"""
+    d = os.path.join(_cache_dir(), "hls", vid)
+    return d
 
 
 def clear_cache() -> int:
