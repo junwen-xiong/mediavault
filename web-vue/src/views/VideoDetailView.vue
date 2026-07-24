@@ -228,16 +228,16 @@ watch(vid, (newVid) => {
   border-bottom: 1px solid var(--border); padding: 0 20px;
 }
 .topbar-inner { display: flex; align-items: center; height: 48px; gap: 10px; }
-.back-btn { color: #93c5fd; font-size: 13px; cursor: pointer; }
-.fn { font-size: 14px; font-weight: 600; color: #bfdbfe; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.pos { font-size: 11px; color: var(--text-muted); }
+.back-btn { color: #60a5fa; font-size: 13px; cursor: pointer; font-weight: 600; }
+.fn { font-size: 14px; font-weight: 700; color: #93c5fd; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pos { font-size: 11px; color: #60a5fa; font-weight: 600; }
 .nav-btn, .pl-btn {
   background: var(--card); border: 1px solid var(--border);
-  color: var(--text-dim); padding: 4px 8px; border-radius: 6px;
+  color: #93c5fd; padding: 4px 8px; border-radius: 6px;
   font-size: 13px; cursor: pointer;
 }
-.fav-btn { font-size: 18px; background: none; border: none; padding: 2px 4px; cursor: pointer; }
-.nav-btn:hover, .pl-btn:hover { border-color: var(--blue); color: var(--blue); }
+.fav-btn { font-size: 18px; background: none; border: none; padding: 2px 4px; cursor: pointer; color: #e94560; }
+.nav-btn:hover, .pl-btn:hover { border-color: #60a5fa; color: #bfdbfe; background: rgba(96,165,250,0.1); }
 
 /* 播放器 */
 .player-area { max-width: 100%; margin: 0 auto; }
@@ -292,12 +292,12 @@ watch(vid, (newVid) => {
 .meta-val { font-size: 14px; font-weight: 600; }
 
 .path-text {
-  font-size: 11px; color: var(--text-muted);
+  font-size: 11px; color: #a78bfa;
   word-break: break-all; background: var(--card); padding: 10px 14px; border-radius: 8px;
 }
 
 .rec-group { margin-bottom: 18px; }
-.rec-group h4 { font-size: 12px; color: var(--text-dim); margin-bottom: 8px; font-weight: 600; }
+.rec-group h4 { font-size: 13px; color: #e9a040; margin-bottom: 8px; font-weight: 700; }
 .rec-row { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 4px; }
 .rec-card {
   flex: 0 0 130px; background: var(--card); border: 1px solid var(--border);

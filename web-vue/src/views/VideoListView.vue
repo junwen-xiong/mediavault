@@ -277,9 +277,9 @@ onMounted(() => {
 .video-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 16px; }
 
 .video-card {
-  background: color-mix(in srgb, var(--card) 82%, transparent);
+  background: var(--card);
   backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
-  border: 1px solid var(--border);
+  border: 1px solid color-mix(in srgb, #fff 6%, var(--border));
   border-radius: 12px; overflow: hidden; text-decoration: none; color: inherit;
   transition: all .3s cubic-bezier(.22,.61,.36,1);
   animation: cardFadeUp .5s ease both;

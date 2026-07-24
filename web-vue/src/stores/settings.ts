@@ -1,28 +1,72 @@
 import { defineStore } from 'pinia'
-import { ref } from 'vue'
+import { ref, watch } from 'vue'
+
+const DEFAULTS = {
+  autoPlayNext: true,
+  fontFamily: 'system',
+  fontSize: 14,
+  fontColor: 'auto',
+}
+
+export const FONT_COLORS = [
+  { key: 'auto', label: '跟随皮肤', color: '#888' },
+  { key: '#cdd6e0', label: '冷白', color: '#cdd6e0' },
+  { key: '#e8d8c0', label: '暖白', color: '#e8d8c0' },
+  { key: '#93c5fd', label: '天蓝', color: '#93c5fd' },
+  { key: '#a78bfa', label: '淡紫', color: '#a78bfa' },
+  { key: '#f0b860', label: '琥珀', color: '#f0b860' },
+  { key: '#6ee7b7', label: '青绿', color: '#6ee7b7' },
+]
 
 export const useSettingsStore = defineStore('settings', () => {
   const autoPlayNext = ref(true)
+  const fontFamily = ref('system')
+  const fontSize = ref(14)
+  const fontColor = ref('auto')
+
+  const fontColors = FONT_COLORS
+
+  const families: { key: string; label: string; css: string }[] = [
+    { key: 'system', label: '系统默认', css: '-apple-system, "Microsoft YaHei", "PingFang SC", sans-serif' },
+    { key: 'yahei', label: '微软雅黑', css: '"Microsoft YaHei", sans-serif' },
+    { key: 'pingfang', label: '苹方', css: '"PingFang SC", "Hiragino Sans GB", sans-serif' },
+    { key: 'song', label: '宋体', css: '"Noto Serif CJK SC", "SimSun", serif' },
+    { key: 'mono', label: '等宽', css: '"JetBrains Mono", "Fira Code", "Consolas", monospace' },
+  ]
 
   function load() {
     try {
-      const d = JSON.parse(localStorage.getItem('mv-playback') || '{}')
-      if (d.autoPlayNext !== undefined) autoPlayNext.value = d.autoPlayNext
+      const d = JSON.parse(localStorage.getItem('mv-settings') || '{}')
+      autoPlayNext.value = d.autoPlayNext ?? DEFAULTS.autoPlayNext
+      fontFamily.value = d.fontFamily ?? DEFAULTS.fontFamily
+      fontSize.value = d.fontSize ?? DEFAULTS.fontSize
+      fontColor.value = d.fontColor ?? DEFAULTS.fontColor
     } catch { /* ignore */ }
   }
 
   function save() {
-    localStorage.setItem('mv-playback', JSON.stringify({
+    localStorage.setItem('mv-settings', JSON.stringify({
       autoPlayNext: autoPlayNext.value,
+      fontFamily: fontFamily.value,
+      fontSize: fontSize.value,
+      fontColor: fontColor.value,
     }))
+    applyFont()
   }
 
-  function toggleAutoPlayNext() {
-    autoPlayNext.value = !autoPlayNext.value
-    save()
+  function applyFont() {
+    const f = families.find(x => x.key === fontFamily.value)
+    document.documentElement.style.setProperty('--mv-font', f?.css || families[0].css)
+    document.documentElement.style.setProperty('--mv-font-size', fontSize.value + 'px')
+    const fc = fontColor.value === 'auto' ? '' : fontColor.value
+    document.documentElement.style.setProperty('--mv-font-color', fc)
   }
+
+  function toggleAutoPlayNext() { autoPlayNext.value = !autoPlayNext.value; save() }
+  function setFont(key: string) { fontFamily.value = key; save() }
 
   load()
+  applyFont()
 
-  return { autoPlayNext, toggleAutoPlayNext, load, save }
+  return { autoPlayNext, fontFamily, fontSize, fontColor, families, fontColors, toggleAutoPlayNext, setFont, load, save, applyFont }
 })
