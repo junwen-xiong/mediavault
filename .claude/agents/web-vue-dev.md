@@ -104,3 +104,9 @@ web-vue/src/
 5. 登录状态用 `mv_authed` localStorage 标记
 6. 构建: `npx vite build`（跳过 `vue-tsc`，有预存 TS 错误）
 7. **`playsinline` 必须加**——缺少会导致 iOS 强制全屏和播放中断
+
+## 自我维护
+
+**每次改 web-vue/ 后，检查本文件是否需要更新。**
+
+更新自己：直接 Edit `.claude/agents/web-vue-dev.md`。

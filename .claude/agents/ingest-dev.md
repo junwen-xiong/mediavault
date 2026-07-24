@@ -79,6 +79,15 @@ assign_bucket(base_dir) → str
 # 返回: {base_dir}/{桶号}/
 ```
 
+## 自我维护
+
+**每次修改入库相关代码后，检查本文件是否需要更新：**
+- 新增/删除函数 → 更新"文件地图"和函数说明
+- 入库流程变化 → 更新流程图
+- 文件路径变更 → 更新文件地图
+
+更新自己：直接 Edit `.claude/agents/ingest-dev.md`。
+
 ## 规则
 
 1. 视频走 video.db，图集走 image.db — `get_session("video")` / `get_session("image")`

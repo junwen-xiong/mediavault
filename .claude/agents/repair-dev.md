@@ -143,6 +143,15 @@ fix_container(filepath) → str | None
 # 纯 remux，修复损坏的时长/时间戳元数据
 ```
 
+## 自我维护
+
+**每次修改修复/转码/HLS 相关代码后，检查本文件是否需要更新：**
+- 新增/删除函数 → 更新文件地图和函数签名
+- 流程变化 → 更新流程图
+- 缓存路径规则变化 → 更新说明
+
+更新自己：直接 Edit `.claude/agents/repair-dev.md`。
+
 ## 规则
 
 1. 修复走 `get_session("video")` / `get_session("image")`

@@ -93,6 +93,12 @@ HLS目录    F:\MediaLibrary\cache\3\v001_hls\
 - `_repair_all()` — 勾选批量修复，LongWorker 循环 `repair_record()`
 - `_repair()` — 全库修复，`repair_library()` + 断点续扫对话框
 
+## 自我维护
+
+**每次改 ui_qt/ 后，检查本文件是否需要更新。**
+
+更新自己：直接 Edit `.claude/agents/desktop-dev.md`。
+
 ## 规则
 
 1. ui_qt/ 只做控件，SQL/文件操作走 components/

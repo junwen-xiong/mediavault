@@ -122,6 +122,12 @@ FastAPI `_serve_file()` 生成 `X-Accel-Redirect: /protected/{盘符}:/{路径}`
 
 `videos.hls_path` — HLS playlist.m3u8 绝对路径，`generate_hls()` 写入，流端点优先读。
 
+## 自我维护
+
+**每次改 server 模块（路由/配置/鉴权）后，检查本文件是否需要更新。**
+
+更新自己：直接 Edit `.claude/agents/web-dev.md`。
+
 ## 规则
 
 1. API 统一走 `api/index.ts`，组件不直接调 axios

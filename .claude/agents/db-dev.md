@@ -100,6 +100,12 @@ total = session.exec(select(func.count()).select_from(stmt.subquery())).one()
 
 **规则：所有列表查询必须分页。严禁 limit=99999 拉全量。**
 
+## 自我维护
+
+**每次改表结构/CRUD/迁移后，检查本文件是否需要更新。**
+
+更新自己：直接 Edit `.claude/agents/db-dev.md`。
+
 ## 迁移规则
 
 **新增字段三步走：**
