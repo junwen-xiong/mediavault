@@ -3,7 +3,10 @@ import { ref, onMounted, onUnmounted, computed, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { fetchAlbumDetail, retagAlbum, type AlbumDetail } from '@/api/album'
 import { useFavStore } from '@/stores/fav'
-import TagEditor from '@/components/TagEditor.vue'
+import TagFilterButton from '@/components/TagFilterButton.vue'
+import TagChip from '@/components/TagChip.vue'
+import { fetchTags, type TagInfo } from '@/api/tag'
+import { useTagsStore } from '@/stores/tags'
 import PhotoSwipe from 'photoswipe'
 import PhotoSwipeLightbox from 'photoswipe/lightbox'
 import 'photoswipe/style.css'
@@ -17,6 +20,8 @@ const album = ref<AlbumDetail | null>(null)
 const currentIdx = ref(0)
 const tags = ref<string[]>([])
 const tagSaving = ref(false)
+const allTags = ref<TagInfo[]>([])
+const tagsStore = useTagsStore()
 const autoPlay = ref(false)
 let autoTimer: ReturnType<typeof setInterval> | null = null
 let lightbox: PhotoSwipeLightbox | null = null
@@ -92,6 +97,7 @@ function onKeydown(e: KeyboardEvent) {
 onMounted(() => {
   load().then(() => initLightbox())
   window.addEventListener('keydown', onKeydown)
+  fetchTags().then(ts => { allTags.value = ts; tagsStore.hydrate(ts) }).catch(() => {})
 })
 
 // SPA 导航切换图集 → aid 变但组件复用 → 重载元数据 + 重建灯箱
@@ -157,10 +163,20 @@ onUnmounted(() => {
     <!-- 信息面板 -->
     <div class="info-panel">
       <div class="ip-section">
-        <TagEditor v-model="tags" />
-        <button @click="saveTags" :disabled="tagSaving" class="save-btn">
+        <!-- 已选标签 -->
+        <div class="tag-chips" v-if="tags.length">
+          <TagChip
+            v-for="t in tags" :key="t"
+            :name="t" :color="tagsStore.getColor(t)"
+            :active="true"
+          />
+        </div>
+        <div class="tag-row">
+          <TagFilterButton v-model="tags" :allTags="allTags" />
+          <button @click="saveTags" :disabled="tagSaving" class="save-btn">
           {{ tagSaving ? '保存中...' : '保存标签' }}
         </button>
+        </div>
       </div>
 
       <div class="ip-section meta-row">
@@ -246,10 +262,13 @@ onUnmounted(() => {
 /* 信息面板 */
 .info-panel { max-width: 900px; margin: 24px auto 40px; padding: 0 16px; }
 .ip-section { margin-bottom: 20px; }
+.tag-chips { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; }
+.tag-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .save-btn {
-  margin-top: 8px; background: linear-gradient(135deg, #a855f7, #7c3aed);
-  border: none; color: #fff; padding: 8px 20px; border-radius: 8px;
-  font-size: 13px; cursor: pointer;
+  background: linear-gradient(135deg, #a855f7, #7c3aed);
+  border: none; color: #fff; padding: 10px 20px; border-radius: 8px;
+  font-size: 13px; font-weight: 600; cursor: pointer; transition: all .2s;
+  white-space: nowrap;
 }
 .save-btn:hover:not(:disabled) { box-shadow: 0 0 16px rgba(168,85,247,0.3); }
 .save-btn:disabled { opacity: .6; }

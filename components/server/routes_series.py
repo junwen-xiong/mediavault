@@ -125,7 +125,35 @@ async def api_series_list(request: Request):
     if not _check_auth(request):
         return JSONResponse({"ok": False, "error": "未登录"}, status_code=401)
     all_series = list_all_series()
-    return {"series": all_series}
+    # 给每个系列补封面缩略图（取第一个视频/图集的封面）
+    enriched = []
+    for s in all_series:
+        thumbs = []
+        name = s["name"]
+        if s.get("video_count", 0) > 0:
+            with get_session("video") as session:
+                stmt = (
+                    select(Video.id)
+                    .join(VideoSeriesItem, Video.id == VideoSeriesItem.video_id)
+                    .where(VideoSeriesItem.series_name == name)
+                    .order_by(VideoSeriesItem.sort_order)
+                    .limit(4)
+                )
+                for vid in session.exec(stmt).all():
+                    thumbs.append(f"/thumb/{vid}")
+        if s.get("image_count", 0) > 0:
+            with get_session("image") as session:
+                stmt = (
+                    select(Album.id)
+                    .join(ImageSeriesItem, Album.id == ImageSeriesItem.album_id)
+                    .where(ImageSeriesItem.series_name == name)
+                    .order_by(ImageSeriesItem.sort_order)
+                    .limit(4)
+                )
+                for aid in session.exec(stmt).all():
+                    thumbs.append(f"/album_thumb/{aid}")
+        enriched.append({**s, "thumbs": thumbs[:4]})
+    return {"series": enriched}
 
 
 @router.get("/api/series/{name:path}")

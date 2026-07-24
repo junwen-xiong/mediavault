@@ -1,14 +1,16 @@
 <script setup lang="ts">
-import { ref, onMounted, watch } from 'vue'
+import { ref, onMounted } from 'vue'
 import { RouterLink, useRoute, useRouter, onBeforeRouteLeave } from 'vue-router'
 import { fetchVideos, type VideoItem } from '@/api/video'
 import { fetchTags, type TagInfo } from '@/api/tag'
 import { useFavStore } from '@/stores/fav'
-import TagChip from '@/components/TagChip.vue'
+import { useTagsStore } from '@/stores/tags'
+import TagFilterButton from '@/components/TagFilterButton.vue'
 
 const route = useRoute()
 const router = useRouter()
 const favStore = useFavStore()
+const tagsStore = useTagsStore()
 
 const search = ref('')
 const selectedTags = ref<string[]>([])
@@ -21,10 +23,7 @@ const total = ref(0)
 const totalPages = ref(1)
 const items = ref<VideoItem[]>([])
 const allTags = ref<TagInfo[]>([])
-const tagSearch = ref('')
-const filteredTags = ref<TagInfo[]>([])
 const loading = ref(false)
-const showTagPopup = ref(false)
 
 function buildParams(extra: Record<string, any> = {}) {
   const params: Record<string, any> = { page: page.value, limit: 50, search: search.value, sort: sort.value, ...extra }
@@ -49,34 +48,14 @@ async function load() {
 
 async function loadTags() {
   try {
-    allTags.value = await fetchTags()
-    filteredTags.value = allTags.value.filter(t => t.count > 0)
+    const tags = await fetchTags()
+    allTags.value = tags
+    tagsStore.hydrate(tags)  // 同步填充标签颜色表
   } catch { /* ignore */ }
 }
-
-function filterTags() {
-  const q = tagSearch.value.toLowerCase()
-  filteredTags.value = allTags.value.filter(t => t.count > 0 && (!q || t.name.toLowerCase().includes(q)))
-}
-
-function toggleTag(name: string) {
-  const idx = selectedTags.value.indexOf(name)
-  if (idx >= 0) selectedTags.value.splice(idx, 1)
-  else selectedTags.value.push(name)
-}
-
-function clearTags() { selectedTags.value = [] }
 function applyFilters() { page.value = 1; load() }
 function goPage(p: number) { page.value = p; load(); window.scrollTo({ top: 0, behavior: 'smooth' }) }
 function toggleFavFilter() { favOnly.value = !favOnly.value; applyFilters() }
-
-// 点击弹窗外关闭
-function onClickOutside(e: MouseEvent) {
-  const target = e.target as HTMLElement
-  if (!target.closest('.tag-popup') && !target.closest('.tag-btn')) {
-    showTagPopup.value = false
-  }
-}
 
 function syncQuery() {
   const query: Record<string, string> = {}
@@ -137,10 +116,7 @@ onMounted(() => {
   }
 
   loadTags(); load()
-  document.addEventListener('click', onClickOutside)
 })
-
-watch(tagSearch, filterTags)
 </script>
 
 <template>
@@ -148,10 +124,7 @@ watch(tagSearch, filterTags)
     <div class="filter-bar">
       <form @submit.prevent="applyFilters">
         <input v-model="search" type="text" placeholder="搜索文件名..." />
-        <!-- 标签按钮 -->
-        <button type="button" class="tag-btn" @click="showTagPopup = !showTagPopup">
-          🏷 标签<span v-if="selectedTags.length" class="badge">{{ selectedTags.length }}</span>
-        </button>
+        <TagFilterButton v-model="selectedTags" :allTags="allTags" />
         <select v-model="sort">
           <option value="newest">🕐 最新</option>
           <option value="oldest">📅 最早</option>
@@ -161,24 +134,8 @@ watch(tagSearch, filterTags)
         </select>
         <button type="submit" class="filter-btn">筛选</button>
         <button type="button" :class="['fav-btn', { on: favOnly }]" @click="toggleFavFilter">❤️ 收藏</button>
+        <RouterLink to="/series" class="series-btn">📺 系列</RouterLink>
       </form>
-
-      <!-- 标签弹窗 -->
-      <div v-if="showTagPopup" class="tag-popup">
-        <input v-model="tagSearch" type="text" placeholder="搜索标签..." class="tag-popup-search" />
-        <div class="tag-popup-row">
-          <TagChip
-            v-for="t in filteredTags.slice(0, 60)" :key="t.name"
-            :name="`${t.name} (${t.count})`"
-            :color="t.color"
-            :active="selectedTags.includes(t.name)"
-            @click="toggleTag(t.name)"
-          />
-        </div>
-        <div class="tag-popup-actions">
-          <TagChip name="✕ 清除" color="#e94560" @click="clearTags()" />
-        </div>
-      </div>
 
       <!-- 时长 -->
       <div class="dur-row">
@@ -192,19 +149,30 @@ watch(tagSearch, filterTags)
       <div class="results-header">共 {{ total }} 个视频</div>
       <div v-if="loading" class="loading">加载中...</div>
       <div v-else class="video-grid">
-        <RouterLink v-for="v in items" :key="v.id" :to="`/video/${v.id}`" class="video-card">
+        <RouterLink v-for="(v, i) in items" :key="v.id" :to="{ path: `/video/${v.id}`, query: route.query }" class="video-card" :style="{ animationDelay: `${Math.min(i, 5) * 0.03}s` }">
           <div class="vc-thumb">
             <img v-if="v.thumb_url" :src="v.thumb_url" :alt="v.filename" loading="lazy" />
             <svg v-else width="36" height="36" viewBox="0 0 24 24" class="vc-placeholder"><path d="M8 5.5v13l11-6.5L8 5.5z" fill="currentColor"/></svg>
-            <span class="vc-dur" v-if="v.duration_str">{{ v.duration_str }}</span>
+            <div class="vc-badges">
+              <span class="vc-badge-type">视频</span>
+              <span class="vc-badge-dur" v-if="v.duration_str">{{ v.duration_str }}</span>
+            </div>
           </div>
-          <div class="vc-info">
+          <div class="vc-body">
+            <div class="vc-tags" v-if="v.tags_list.length">
+              <span
+                v-for="t in v.tags_list.slice(0, 3)" :key="t"
+                class="tag-mini"
+                :style="{ borderColor: tagsStore.getColor(t), color: tagsStore.getColor(t) }"
+              >{{ t }}</span>
+            </div>
             <div class="vc-name" :title="v.filename">{{ v.filename }}</div>
             <div class="vc-meta">
-              <span class="vc-size">{{ v.size_mb }}</span>
-              <span class="vc-tags">
-                <TagChip v-for="t in v.tags_list.slice(0, 2)" :key="t" :name="t" :color="'#93c5fd'" />
+              <span class="vc-meta-item">
+                <svg width="11" height="11" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" stroke="currentColor" stroke-width="2" fill="none"/><path d="M12 6v6l4 2" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+                <span class="val">{{ v.duration_str || '?' }}</span>
               </span>
+              <span class="vc-meta-item"><span class="val">{{ v.size_mb }}</span></span>
             </div>
           </div>
         </RouterLink>
@@ -227,9 +195,10 @@ watch(tagSearch, filterTags)
 .filter-bar {
   padding: 16px 0 18px;
   position: sticky; top: 52px; z-index: 50;
-  background: color-mix(in srgb, var(--surface) 82%, transparent);
-  backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
-  border-bottom: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
+  background: color-mix(in srgb, var(--surface) 78%, transparent);
+  backdrop-filter: blur(16px) saturate(140%);
+  -webkit-backdrop-filter: blur(16px) saturate(140%);
+  border-bottom: 1px solid color-mix(in srgb, #fff 5%, var(--border) 60%);
 }
 .filter-bar form { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 .filter-bar input[type=text] {
@@ -237,9 +206,11 @@ watch(tagSearch, filterTags)
   border: 1px solid rgba(96,165,250,0.25); color: #bfdbfe;
   padding: 10px 16px; border-radius: 8px; font-size: 13px;
   outline: none; min-width: 160px; flex: 1; max-width: 260px;
+  transition: all .25s;
 }
 .filter-bar input[type=text]:focus {
-  border-color: var(--blue);
+  border-color: #60a5fa;
+  background: rgba(30,60,120,0.3);
   box-shadow: 0 0 0 3px rgba(96,165,250,0.12), 0 0 24px rgba(96,165,250,0.08);
 }
 .filter-bar input[type=text]::placeholder { color: #5a7a9a; }
@@ -247,7 +218,12 @@ watch(tagSearch, filterTags)
   background: color-mix(in srgb, #1a1008 70%, transparent);
   border: 1px solid rgba(233,160,64,0.25); color: #f0c878;
   padding: 10px 14px; border-radius: 8px; font-size: 13px;
-  outline: none; cursor: pointer;
+  outline: none; cursor: pointer; transition: all .25s;
+  color-scheme: dark;
+}
+.filter-bar select:focus {
+  border-color: #e9a040;
+  box-shadow: 0 0 0 3px rgba(233,160,64,0.12), 0 0 20px rgba(233,160,64,0.08);
 }
 .filter-bar select option { background: #1a1008; color: #e8d8c0; }
 .filter-btn {
@@ -261,73 +237,102 @@ watch(tagSearch, filterTags)
   box-shadow: 0 0 28px rgba(255,64,136,0.25); transform: translateY(-1px);
 }
 
-.tag-btn {
-  background: var(--card); border: 1px solid var(--border);
-  color: var(--text-dim); padding: 10px 16px; border-radius: 8px;
-  font-size: 13px; cursor: pointer; transition: all .2s;
-  white-space: nowrap; flex-shrink: 0; display: inline-flex;
-  align-items: center; gap: 6px;
-}
-.tag-btn:hover { border-color: #a855f7; color: #c4a8f0; }
-.tag-btn:has(.badge) { border-color: #a855f7; color: #d8c8f8; }
-.tag-btn .badge {
-  background: #a855f7; color: #fff;
-  font-size: 11px; min-width: 18px; height: 18px; line-height: 18px;
-  padding: 0 6px; border-radius: 9px; font-weight: 600; text-align: center;
-}
-
-.tag-popup {
-  position: absolute; top: 100%; left: 0; right: 0; z-index: 60;
-  background: var(--surface); border: 1px solid rgba(168,85,247,0.2);
-  border-radius: 12px; padding: 14px; margin-top: 10px;
-  box-shadow: 0 8px 32px rgba(0,0,0,.5);
-  backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px);
-}
-.tag-popup-search {
-  width: 100%; margin-bottom: 10px;
-  background: var(--card); border: 1px solid var(--border);
-  color: var(--text); padding: 8px 12px; border-radius: 8px;
-  font-size: 13px; outline: none; max-width: none !important;
-}
-.tag-popup-search:focus { border-color: #a855f7; }
-.tag-popup-row { display: flex; gap: 4px; flex-wrap: wrap; }
-.tag-popup-actions { margin-top: 10px; }
-
 /* 时长 */
 .dur-row { display: flex; gap: 6px; align-items: center; margin-top: 8px; }
 .dur-row input {
   width: 100px; background: var(--card); border: 1px solid var(--border);
   color: var(--text); padding: 6px 10px; border-radius: 6px; font-size: 12px;
+  transition: all .25s;
 }
+.dur-row input:focus { border-color: #60a5fa; }
 .dur-row span { color: var(--text-muted); font-size: 12px; }
 
 .fav-btn {
-  background: var(--card); border: 1px solid var(--border);
-  color: var(--text-dim); padding: 10px 16px; border-radius: 8px;
-  font-size: 13px; cursor: pointer; transition: all .2s;
+  background: color-mix(in srgb, #1a0810 60%, transparent);
+  border: 1px solid rgba(233,69,96,0.2); color: #d090a0;
+  padding: 10px 16px; border-radius: 8px; font-size: 13px;
+  cursor: pointer; transition: all .25s;
 }
-.fav-btn.on { background: rgba(233,69,96,0.2); border-color: var(--red); color: var(--red); }
+.fav-btn:hover { border-color: rgba(233,69,96,0.5); color: #f0a0b0; }
+.fav-btn.on {
+  background: rgba(233,69,96,0.18); border-color: #e94560; color: #f08090;
+  box-shadow: 0 0 16px rgba(233,69,96,0.2);
+}
+
+.series-btn {
+  background: color-mix(in srgb, #1a1028 60%, transparent);
+  border: 1px solid rgba(168,85,247,0.2); color: #c0a8e0;
+  padding: 10px 16px; border-radius: 8px; font-size: 13px;
+  text-decoration: none; cursor: pointer; transition: all .25s;
+  display: inline-flex; align-items: center; white-space: nowrap;
+}
+.series-btn:hover {
+  background: rgba(168,85,247,0.15); border-color: #a855f7; color: #d8c8f8;
+}
 
 .results { margin-top: 20px; }
 .results-header { margin-bottom: 12px; font-size: 13px; color: var(--text-dim); }
 .loading { text-align: center; padding: 40px; color: var(--text-muted); }
 
-.video-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 14px; }
+.video-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 16px; }
+
 .video-card {
-  background: var(--card); border: 1px solid var(--border);
+  background: color-mix(in srgb, var(--card) 82%, transparent);
+  backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+  border: 1px solid var(--border);
   border-radius: 12px; overflow: hidden; text-decoration: none; color: inherit;
-  transition: all .25s;
+  transition: all .3s cubic-bezier(.22,.61,.36,1);
+  animation: cardFadeUp .5s ease both;
 }
-.video-card:hover { transform: translateY(-3px); border-color: var(--blue); box-shadow: 0 12px 32px rgba(0,0,0,.4), 0 0 24px rgba(96,165,250,0.12); }
-.vc-thumb { width: 100%; height: 0; padding-bottom: 56.25%; background: #0a0f1a; position: relative; display: flex; align-items: center; justify-content: center; }
-.vc-thumb img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
-.vc-placeholder { color: var(--blue); opacity: .3; }
-.vc-dur { position: absolute; bottom: 6px; right: 6px; background: rgba(0,0,0,.75); color: #93c5fd; padding: 2px 6px; border-radius: 4px; font-size: 11px; font-weight: 600; }
-.vc-info { padding: 10px 12px 12px; }
-.vc-name { font-size: 12px; font-weight: 600; color: #93c5fd; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.vc-meta { display: flex; gap: 8px; align-items: center; margin-top: 4px; }
-.vc-size { font-size: 10px; color: var(--text-muted); }
-.vc-tags { display: flex; gap: 3px; overflow: hidden; }
+.video-card:hover {
+  transform: translateY(-4px);
+  border-color: var(--blue);
+  box-shadow: 0 16px 48px rgba(0,0,0,.5), 0 0 40px rgba(96,165,250,0.12);
+}
+
+@keyframes cardFadeUp {
+  from { opacity: 0; transform: translateY(16px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+.vc-thumb {
+  width: 100%; height: 156px; background: #0a0f1a;
+  position: relative; display: flex; align-items: center; justify-content: center; overflow: hidden;
+}
+.vc-thumb img { width: 100%; height: 100%; object-fit: cover; transition: transform .35s; }
+.video-card:hover .vc-thumb img { transform: scale(1.05); }
+.vc-placeholder { opacity: .25; color: var(--text-dim); }
+
+.vc-badges { position: absolute; top: 8px; left: 8px; right: 8px; display: flex; justify-content: space-between; pointer-events: none; }
+.vc-badge-type {
+  font-size: 10px; padding: 3px 8px; border-radius: 4px; font-weight: 600;
+  background: rgba(0,0,0,.7); color: var(--blue);
+  backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px);
+  border: 1px solid rgba(96,165,250,0.2);
+}
+.vc-badge-dur {
+  font-size: 10px; padding: 3px 8px; border-radius: 4px; font-weight: 600;
+  background: rgba(0,0,0,.75); color: #93c5fd;
+}
+
+.vc-body { padding: 12px 14px 14px; }
+.vc-tags { display: flex; gap: 3px; flex-wrap: wrap; margin-bottom: 6px; }
+.tag-mini {
+  font-size: 10px; padding: 2px 7px; border-radius: 4px; border: 1px solid;
+  white-space: nowrap; font-weight: 600;
+}
+.vc-name {
+  font-size: 13px; font-weight: 700; color: #93c5fd; letter-spacing: .2px;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-bottom: 6px;
+  transition: color .25s;
+}
+.video-card:hover .vc-name { color: #bfdbfe; }
+.vc-meta { display: flex; justify-content: space-between; align-items: center; }
+.vc-meta-item {
+  font-size: 11px; color: var(--text-dim);
+  display: flex; align-items: center; gap: 3px;
+}
+.vc-meta-item .val { font-weight: 700; font-size: 12px; color: #b0c8e0; }
 
 .pagination { display: flex; justify-content: center; align-items: center; gap: 10px; margin-top: 32px; padding-bottom: 20px; }
 .pagination button { background: var(--card); border: 1px solid var(--border); color: var(--text-dim); padding: 8px 16px; border-radius: 8px; font-size: 13px; cursor: pointer; }

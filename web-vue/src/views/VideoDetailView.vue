@@ -5,8 +5,10 @@ import { fetchVideoDetail, retagVideo, type VideoDetail } from '@/api/video'
 import { useFavStore } from '@/stores/fav'
 import { useSettingsStore } from '@/stores/settings'
 import VideoPlayer from '@/components/VideoPlayer.vue'
-import TagEditor from '@/components/TagEditor.vue'
+import TagFilterButton from '@/components/TagFilterButton.vue'
 import TagChip from '@/components/TagChip.vue'
+import { fetchTags, type TagInfo } from '@/api/tag'
+import { useTagsStore } from '@/stores/tags'
 import { formatMeta } from '@/composables/useFormat'
 
 const route = useRoute()
@@ -20,12 +22,21 @@ const tags = ref<string[]>([])
 const tagSaving = ref(false)
 const playerRef = ref<InstanceType<typeof VideoPlayer>>()
 const settings = useSettingsStore()
+const tagsStore = useTagsStore()
+const allTags = ref<TagInfo[]>([])
 const autoplay = ref(false)
 
 async function load() {
   try {
     const params: Record<string, string> = {}
+    // 传递所有筛选上下文 → 后端据此构建播放列表
     if (route.query.series) params.series = String(route.query.series)
+    if (route.query.search) params.search = String(route.query.search)
+    if (route.query.tags) params.tags = String(route.query.tags)
+    if (route.query.sort) params.sort = String(route.query.sort)
+    if (route.query.fav) params.fav = String(route.query.fav)
+    if (route.query.dur_min) params.dur_min = String(route.query.dur_min)
+    if (route.query.dur_max) params.dur_max = String(route.query.dur_max)
     video.value = await fetchVideoDetail(vid.value, params)
     favStore.loadFromItems([video.value])
     tags.value = [...(video.value.tags_list || [])]
@@ -48,8 +59,14 @@ function toggleFav() {
   if (video.value) favStore.toggle(video.value.hash)
 }
 
-function goPrev() { autoplay.value = true; if (video.value?.prev_vid) router.push(`/video/${video.value.prev_vid}`) }
-function goNext() { autoplay.value = true; if (video.value?.next_vid) router.push(`/video/${video.value.next_vid}`) }
+function goPrev() {
+  autoplay.value = true
+  if (video.value?.prev_vid) router.push({ path: `/video/${video.value.prev_vid}`, query: route.query })
+}
+function goNext() {
+  autoplay.value = true
+  if (video.value?.next_vid) router.push({ path: `/video/${video.value.next_vid}`, query: route.query })
+}
 
 function onVideoEnded() {
   if (settings.autoPlayNext && video.value?.next_vid) {
@@ -90,7 +107,11 @@ const metaRows = [
   { key: 'added_at', label: '入库日期', color: '#a78bfa' },
 ]
 
-onMounted(load)
+onMounted(() => {
+  load()
+  // 加载标签列表供 TagFilterButton 使用
+  fetchTags().then(ts => { allTags.value = ts; tagsStore.hydrate(ts) }).catch(() => {})
+})
 
 // SPA 导航 prev/next → vid 变但组件复用 → 重载元数据
 watch(vid, (newVid) => {
@@ -135,7 +156,7 @@ watch(vid, (newVid) => {
         <a
           v-for="(p, i) in video.playlist" :key="p.id"
           :href="`/video/${p.id}`" :class="['pl-item', { current: p.id === vid }]"
-          @click.prevent="router.push(`/video/${p.id}`)"
+          @click.prevent="router.push({ path: `/video/${p.id}`, query: route.query })"
         >
           <span class="pl-num">{{ i + 1 }}</span>
           <span class="pl-name">{{ p.filename }}</span>
@@ -146,10 +167,20 @@ watch(vid, (newVid) => {
     <!-- 信息面板 -->
     <div class="info-panel">
       <div class="ip-section">
-        <TagEditor v-model="tags" />
-        <button @click="saveTags" :disabled="tagSaving" class="save-tags-btn">
+        <!-- 已选标签 -->
+        <div class="tag-chips" v-if="tags.length">
+          <TagChip
+            v-for="t in tags" :key="t"
+            :name="t" :color="tagsStore.getColor(t)"
+            :active="true"
+          />
+        </div>
+        <div class="tag-row">
+          <TagFilterButton v-model="tags" :allTags="allTags" />
+          <button @click="saveTags" :disabled="tagSaving" class="save-tags-btn">
           {{ tagSaving ? '保存中...' : '保存标签' }}
         </button>
+        </div>
       </div>
 
       <div class="ip-section meta-grid">
@@ -172,7 +203,7 @@ watch(vid, (newVid) => {
             <a
               v-for="r in recs" :key="r.id"
               :href="`/video/${r.id}`" class="rec-card"
-              @click.prevent="router.push(`/video/${r.id}`)"
+              @click.prevent="router.push({ path: `/video/${r.id}`, query: route.query })"
             >
               <div class="rec-thumb">
                 <img v-if="r.thumb_url" :src="r.thumb_url" loading="lazy" />
@@ -240,10 +271,13 @@ watch(vid, (newVid) => {
 /* 信息面板 */
 .info-panel { max-width: 900px; margin: 24px auto 40px; padding: 0 16px; }
 .ip-section { margin-bottom: 20px; }
+.tag-chips { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; }
+.tag-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .save-tags-btn {
-  margin-top: 8px; background: linear-gradient(135deg, #a855f7, #7c3aed);
-  border: none; color: #fff; padding: 8px 20px; border-radius: 8px;
-  font-size: 13px; cursor: pointer; transition: all .2s;
+  background: linear-gradient(135deg, #a855f7, #7c3aed);
+  border: none; color: #fff; padding: 10px 20px; border-radius: 8px;
+  font-size: 13px; font-weight: 600; cursor: pointer; transition: all .2s;
+  white-space: nowrap;
 }
 .save-tags-btn:hover:not(:disabled) { box-shadow: 0 0 16px rgba(168,85,247,0.3); }
 .save-tags-btn:disabled { opacity: .6; }

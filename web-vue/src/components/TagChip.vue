@@ -15,7 +15,7 @@ const emit = defineEmits<{
 <template>
   <span
     :class="['tag-chip', { active }]"
-    :style="color ? { borderColor: color, color } : {}"
+    :style="active && color ? { borderColor: color, color, background: color + '22' } : {}"
     @click="emit('click')"
   >
     {{ name }}
@@ -24,17 +24,6 @@ const emit = defineEmits<{
 </template>
 
 <style scoped>
-.tag-chip {
-  display: inline-block; padding: 3px 9px; border-radius: 4px;
-  font-size: 11px; cursor: pointer;
-  background: transparent;
-  border: 1px solid var(--text-muted);
-  color: var(--text-dim);
-  user-select: none; transition: all .15s;
-  white-space: nowrap; line-height: 1.5;
-}
-.tag-chip:hover { opacity: .8; }
-.tag-chip.active { font-weight: 600; }
 .tag-x { cursor: pointer; opacity: .5; margin-left: 2px; font-weight: 700; }
 .tag-x:hover { opacity: 1; color: #f87171; }
 </style>

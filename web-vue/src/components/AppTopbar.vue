@@ -36,14 +36,27 @@ function handleLogout() {
   border-bottom: 1px solid color-mix(in srgb, var(--accent) 12%, var(--border));
   padding: 0 24px;
 }
-.topbar-inner { max-width: 1400px; margin: 0 auto; display: flex; align-items: center; justify-content: space-between; height: 52px; }
+.topbar-inner { max-width: 1400px; margin: 0 auto; display: flex; align-items: center; justify-content: space-between; height: 64px; }
 .logo {
-  font-size: 22px; letter-spacing: 1px; display: flex; align-items: center; gap: 8px;
-  text-decoration: none;
-  filter: drop-shadow(0 2px 4px rgba(0,0,0,0.5)) drop-shadow(0 0 24px rgba(180,160,220,0.3));
+  font-family: 'Cinzel Decorative', serif; font-weight: 900;
+  font-size: 52px; letter-spacing: 3px; display: flex; align-items: center; gap: 12px;
+  text-decoration: none; color: transparent;
+  background: linear-gradient(135deg,
+    #ffffff 0%, #e0c0ff 10%, #b0c8ff 22%, #a0ffe0 34%,
+    #fff0b0 46%, #ffb0cc 58%, #d0b8ff 70%, #a8d8ff 82%, #ffffff 100%);
+  background-size: 250% 250%;
+  -webkit-background-clip: text; background-clip: text;
+  animation: logoShimmer 5s ease-in-out infinite;
+  filter: drop-shadow(0 2px 4px rgba(0,0,0,0.5)) drop-shadow(0 0 32px rgba(255,255,255,0.25));
 }
-.dot { width: 7px; height: 7px; border-radius: 50%; background: #c0a8e0; box-shadow: 0 0 10px rgba(180,150,210,0.6); }
+.dot { width: 12px; height: 12px; border-radius: 50%; background: #fff; box-shadow: 0 0 16px rgba(255,255,255,0.7), 0 0 32px rgba(200,180,255,0.4); }
 .topbar-actions { display: flex; gap: 4px; align-items: center; }
 .theme-btn { font-size: 16px; background: none; border: none; cursor: pointer; padding: 4px 6px; border-radius: var(--radius-sm); color: var(--text-dim); transition: all .2s; }
 .theme-btn:hover { color: var(--text); background: var(--card); }
+
+@keyframes logoShimmer {
+  0%   { background-position: 0% 50%; }
+  50%  { background-position: 100% 50%; }
+  100% { background-position: 0% 50%; }
+}
 </style>

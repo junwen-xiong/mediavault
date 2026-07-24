@@ -1,15 +1,17 @@
 <script setup lang="ts">
-import { ref, onMounted, watch } from 'vue'
+import { ref, onMounted } from 'vue'
 import { useRoute, useRouter, onBeforeRouteLeave } from 'vue-router'
 import { fetchAlbums, type AlbumItem } from '@/api/album'
 import { fetchTags, type TagInfo } from '@/api/tag'
 import { useFavStore } from '@/stores/fav'
-import TagChip from '@/components/TagChip.vue'
+import { useTagsStore } from '@/stores/tags'
+import TagFilterButton from '@/components/TagFilterButton.vue'
 import AlbumCard from '@/components/AlbumCard.vue'
 
 const route = useRoute()
 const router = useRouter()
 const favStore = useFavStore()
+const tagsStore = useTagsStore()
 
 const search = ref('')
 const selectedTags = ref<string[]>([])
@@ -19,10 +21,7 @@ const total = ref(0)
 const totalPages = ref(1)
 const items = ref<AlbumItem[]>([])
 const allTags = ref<TagInfo[]>([])
-const tagSearch = ref('')
-const filteredTags = ref<TagInfo[]>([])
 const loading = ref(false)
-const showTagPopup = ref(false)
 
 async function load() {
   loading.value = true
@@ -40,32 +39,13 @@ async function load() {
 
 async function loadTags() {
   try {
-    allTags.value = await fetchTags()
-    filteredTags.value = allTags.value.filter((t: TagInfo) => t.count > 0)
+    const tags = await fetchTags()
+    allTags.value = tags
+    tagsStore.hydrate(tags)  // 同步填充标签颜色表
   } catch { /* ignore */ }
 }
-
-function filterTags() {
-  const q = tagSearch.value.toLowerCase()
-  filteredTags.value = allTags.value.filter((t: TagInfo) => t.count > 0 && (!q || t.name.toLowerCase().includes(q)))
-}
-
-function toggleTag(name: string) {
-  const idx = selectedTags.value.indexOf(name)
-  if (idx >= 0) selectedTags.value.splice(idx, 1)
-  else selectedTags.value.push(name)
-}
-
-function clearTags() { selectedTags.value = [] }
 function applyFilters() { page.value = 1; load() }
 function goPage(p: number) { page.value = p; load(); window.scrollTo({ top: 0, behavior: 'smooth' }) }
-
-function onClickOutside(e: MouseEvent) {
-  const target = e.target as HTMLElement
-  if (!target.closest('.tag-popup') && !target.closest('.tag-btn')) {
-    showTagPopup.value = false
-  }
-}
 
 function syncQuery() {
   const query: Record<string, string> = {}
@@ -114,10 +94,7 @@ onMounted(() => {
   }
 
   loadTags(); load()
-  document.addEventListener('click', onClickOutside)
 })
-
-watch(tagSearch, filterTags)
 </script>
 
 <template>
@@ -125,9 +102,7 @@ watch(tagSearch, filterTags)
     <div class="filter-bar">
       <form @submit.prevent="applyFilters">
         <input v-model="search" type="text" placeholder="搜索图集名..." />
-        <button type="button" class="tag-btn" @click="showTagPopup = !showTagPopup">
-          🏷 标签<span v-if="selectedTags.length" class="badge">{{ selectedTags.length }}</span>
-        </button>
+        <TagFilterButton v-model="selectedTags" :allTags="allTags" />
         <select v-model="sort">
           <option value="newest">🕐 最新</option>
           <option value="name">📝 名称</option>
@@ -135,30 +110,15 @@ watch(tagSearch, filterTags)
           <option value="size">📦 大小</option>
         </select>
         <button type="submit" class="filter-btn">筛选</button>
+        <RouterLink to="/series" class="series-btn">📺 系列</RouterLink>
       </form>
-
-      <div v-if="showTagPopup" class="tag-popup">
-        <input v-model="tagSearch" type="text" placeholder="搜索标签..." class="tag-popup-search" />
-        <div class="tag-popup-row">
-          <TagChip
-            v-for="t in filteredTags.slice(0, 60)" :key="t.name"
-            :name="`${t.name} (${t.count})`"
-            :color="t.color"
-            :active="selectedTags.includes(t.name)"
-            @click="toggleTag(t.name)"
-          />
-        </div>
-        <div class="tag-popup-actions">
-          <TagChip name="✕ 清除标签" color="#e94560" @click="clearTags()" />
-        </div>
-      </div>
     </div>
 
     <div class="results">
       <div class="results-header">共 {{ total }} 个图集</div>
       <div v-if="loading" class="loading">加载中...</div>
       <div v-else class="album-grid">
-        <AlbumCard v-for="a in items" :key="a.id" :album="a" />
+        <AlbumCard v-for="(a, i) in items" :key="a.id" :album="a" :index="i" />
       </div>
 
       <div v-if="totalPages > 1" class="pagination">
@@ -177,9 +137,10 @@ watch(tagSearch, filterTags)
 
 .filter-bar {
   padding: 16px 0 18px; position: sticky; top: 52px; z-index: 50;
-  background: color-mix(in srgb, var(--surface) 82%, transparent);
-  backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
-  border-bottom: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
+  background: color-mix(in srgb, var(--surface) 78%, transparent);
+  backdrop-filter: blur(16px) saturate(140%);
+  -webkit-backdrop-filter: blur(16px) saturate(140%);
+  border-bottom: 1px solid color-mix(in srgb, #fff 5%, var(--border) 60%);
 }
 .filter-bar form { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 .filter-bar input[type=text] {
@@ -187,9 +148,10 @@ watch(tagSearch, filterTags)
   border: 1px solid rgba(96,165,250,0.25); color: #bfdbfe;
   padding: 10px 16px; border-radius: 8px; font-size: 13px;
   outline: none; min-width: 160px; flex: 1; max-width: 260px;
+  transition: all .25s;
 }
 .filter-bar input[type=text]:focus {
-  border-color: var(--blue);
+  border-color: #60a5fa; background: rgba(30,60,120,0.3);
   box-shadow: 0 0 0 3px rgba(96,165,250,0.12), 0 0 24px rgba(96,165,250,0.08);
 }
 .filter-bar input[type=text]::placeholder { color: #5a7a9a; }
@@ -197,7 +159,12 @@ watch(tagSearch, filterTags)
   background: color-mix(in srgb, #1a1008 70%, transparent);
   border: 1px solid rgba(233,160,64,0.25); color: #f0c878;
   padding: 10px 14px; border-radius: 8px; font-size: 13px;
-  outline: none; cursor: pointer;
+  outline: none; cursor: pointer; transition: all .25s;
+  color-scheme: dark;
+}
+.filter-bar select:focus {
+  border-color: #e9a040;
+  box-shadow: 0 0 0 3px rgba(233,160,64,0.12), 0 0 20px rgba(233,160,64,0.08);
 }
 .filter-bar select option { background: #1a1008; color: #e8d8c0; }
 .filter-btn {
@@ -211,42 +178,21 @@ watch(tagSearch, filterTags)
   box-shadow: 0 0 28px rgba(255,64,136,0.25); transform: translateY(-1px);
 }
 
-.tag-btn {
-  background: var(--card); border: 1px solid var(--border);
-  color: var(--text-dim); padding: 10px 16px; border-radius: 8px;
-  font-size: 13px; cursor: pointer; transition: all .2s;
-  white-space: nowrap; flex-shrink: 0; display: inline-flex;
-  align-items: center; gap: 6px;
+.series-btn {
+  background: color-mix(in srgb, #1a1028 60%, transparent);
+  border: 1px solid rgba(168,85,247,0.2); color: #c0a8e0;
+  padding: 10px 16px; border-radius: 8px; font-size: 13px;
+  text-decoration: none; cursor: pointer; transition: all .25s;
+  display: inline-flex; align-items: center; white-space: nowrap;
 }
-.tag-btn:hover { border-color: #a855f7; color: #c4a8f0; }
-.tag-btn:has(.badge) { border-color: #a855f7; color: #d8c8f8; }
-.tag-btn .badge {
-  background: #a855f7; color: #fff;
-  font-size: 11px; min-width: 18px; height: 18px; line-height: 18px;
-  padding: 0 6px; border-radius: 9px; font-weight: 600; text-align: center;
+.series-btn:hover {
+  background: rgba(168,85,247,0.15); border-color: #a855f7; color: #d8c8f8;
 }
-
-.tag-popup {
-  position: absolute; top: 100%; left: 0; right: 0; z-index: 60;
-  background: var(--surface); border: 1px solid rgba(168,85,247,0.2);
-  border-radius: 12px; padding: 14px; margin-top: 10px;
-  box-shadow: 0 8px 32px rgba(0,0,0,.5);
-  backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px);
-}
-.tag-popup-search {
-  width: 100%; margin-bottom: 10px;
-  background: var(--card); border: 1px solid var(--border);
-  color: var(--text); padding: 8px 12px; border-radius: 8px;
-  font-size: 13px; outline: none; max-width: none !important;
-}
-.tag-popup-search:focus { border-color: #a855f7; }
-.tag-popup-row { display: flex; gap: 4px; flex-wrap: wrap; }
-.tag-popup-actions { margin-top: 10px; }
 
 .results { margin-top: 20px; }
 .results-header { margin-bottom: 12px; font-size: 13px; color: var(--text-dim); }
 .loading { text-align: center; padding: 40px; color: var(--text-muted); }
-.album-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 14px; }
+.album-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 16px; }
 
 .pagination { display: flex; justify-content: center; align-items: center; gap: 10px; margin-top: 32px; padding-bottom: 20px; }
 .pagination button { background: var(--card); border: 1px solid var(--border); color: var(--text-dim); padding: 8px 16px; border-radius: 8px; font-size: 13px; cursor: pointer; }
