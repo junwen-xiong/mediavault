@@ -300,13 +300,14 @@ web-vue/src/
 
 ### 架构
 
+- **设置面板**：右侧滑出，毛玻璃底，无遮罩（原页面可操作）
+- **注册表机制**：`components/settings/` 下每个设置独立组件，`SettingsModal` 的 `registry[]` 注册一行即加入菜单
+- **新增设置步骤**：1) 建 `components/settings/XxxSettings.vue`  2) `registry` 加一行 `{ key, label, icon, comp }`
 - **背景色**（24 色板 + 取色器）：控制页面底色 + UI 高亮（`--accent` / `--bg` / `--surface`）
-- **卡片颜色**（独立 24 色板 + 取色器 + 亮度滑块 20%~70%）：独立于背景色，控制 `--card`
+- **卡片颜色**（独立色板 + 取色器 + 亮度 20%~70%）：独立于背景色，控制 `--card`
 - **背景纹理**（纯色/渐变/网点/网格）
-- 选色不立即生效，点「应用」才 commit（`save()` + `apply()`）
-- `apply()` 往 `document.documentElement` 写 CSS 变量
-- body 设 `transition: background-color 0.5s ease` 平滑过渡
-- 卡片背景 = `mixColor(#000, cardColor, cardAlpha)`，默认 `#1a2035` + 45%
+- **字体**：5 款字体 + 字号 12-20px + 7 色
+- **播放**：自动播放下一集开关
 
 ### 踩过的坑
 

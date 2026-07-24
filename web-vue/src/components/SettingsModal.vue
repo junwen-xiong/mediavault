@@ -1,213 +1,170 @@
 <script setup lang="ts">
-import { ref } from 'vue'
-import { useThemeStore, PALETTE, type BgName } from '@/stores/theme'
-import { useSettingsStore, FONT_COLORS } from '@/stores/settings'
+import { ref, markRaw, type Component } from 'vue'
+import ThemeSettings from './settings/ThemeSettings.vue'
+import PlaybackSettings from './settings/PlaybackSettings.vue'
+import FontSettings from './settings/FontSettings.vue'
 
 const emit = defineEmits<{ close: [] }>()
-const theme = useThemeStore()
-const settings = useSettingsStore()
-const fontColors = FONT_COLORS
-const tab = ref<'theme' | 'playback' | 'font'>('theme')
 
-const bgs: { key: BgName; label: string }[] = [
-  { key: 'none', label: '纯色' },
-  { key: 'gradient', label: '渐变' },
-  { key: 'dots', label: '网点' },
-  { key: 'grid', label: '网格' },
+// ── 设置注册表 ──
+// 新增设置：1) 建组件文件  2) 在这里加一行
+interface RegistryEntry {
+  key: string
+  label: string
+  icon: string
+  comp: Component
+}
+const registry: RegistryEntry[] = [
+  { key: 'theme',    label: '皮肤', icon: '🎨', comp: markRaw(ThemeSettings) },
+  { key: 'playback', label: '播放', icon: '▶', comp: markRaw(PlaybackSettings) },
+  { key: 'font',     label: '字体', icon: '🔤', comp: markRaw(FontSettings) },
 ]
 
-function handleOverlay(e: MouseEvent) {
-  if (e.target === e.currentTarget) emit('close')
+const active = ref('theme')
+
+// 先显示分类菜单，点分类后展开设置面板
+const showPanel = ref(false)
+const currentComp = ref<Component | null>(null)
+
+function select(key: string) {
+  active.value = key
+  const entry = registry.find(x => x.key === key)
+  currentComp.value = entry?.comp || null
+  showPanel.value = true
+}
+
+function showMenu() {
+  showPanel.value = false
+  currentComp.value = null
 }
 </script>
 
 <template>
-  <div class="overlay" @click="handleOverlay">
-    <div class="modal">
-      <div class="modal-header">
-        <h2>⚙ 设置</h2>
-        <button class="close-btn" @click="emit('close')">✕</button>
-      </div>
+  <!-- 无遮罩 — 原页面可操作 -->
 
-      <div class="tabs">
-        <button :class="{ active: tab === 'theme' }" @click="tab = 'theme'">🎨 皮肤</button>
-        <button :class="{ active: tab === 'playback' }" @click="tab = 'playback'">▶ 播放</button>
-        <button :class="{ active: tab === 'font' }" @click="tab = 'font'">🔤 字体</button>
-      </div>
-
-      <div class="modal-body">
-        <!-- ── 皮肤 ── -->
-        <div v-show="tab === 'theme'">
-          <h3>背景纹理</h3>
-          <div class="chip-row">
-            <span v-for="b in bgs" :key="b.key" :class="['chip', { active: theme.bg === b.key }]" @click="theme.setBg(b.key)">{{ b.label }}</span>
+  <!-- 右侧面板容器 -->
+  <div class="panel-wrap">
+    <!-- 面板容器 — 单页切换，不挤压 -->
+    <div class="panel-inner">
+      <!-- 分类菜单 -->
+      <Transition name="slide-left">
+        <div v-if="!showPanel" class="panel-menu">
+          <div class="menu-header">
+            <span>设置</span>
+            <button class="menu-close-btn" @click="emit('close')">关闭</button>
           </div>
-
-          <h3>背景色</h3>
-          <div class="palette">
-            <button v-for="c in PALETTE" :key="c" :class="['swatch', { active: theme.accent === c }]" :style="{ background: c }" @click="theme.setAccent(c)"></button>
-            <label class="swatch picker" :style="{ background: theme.accent }">
-              <span>+</span>
-              <input type="color" :value="theme.accent" @input="theme.setAccent(($event.target as HTMLInputElement).value)" />
-            </label>
-          </div>
-
-          <h3>卡片颜色</h3>
-          <div class="palette">
-            <button v-for="c in PALETTE" :key="c" :class="['swatch', { active: theme.cardColor === c }]" :style="{ background: c }" @click="theme.cardColor = c"></button>
-            <label class="swatch picker" :style="{ background: theme.cardColor }">
-              <span>+</span>
-              <input type="color" :value="theme.cardColor" @input="theme.cardColor = ($event.target as HTMLInputElement).value" />
-            </label>
-          </div>
-          <div class="font-size-row" style="margin-top:8px">
-            <span class="fs-label">暗</span>
-            <input type="range" min="0.2" max="0.7" step="0.05" :value="theme.cardAlpha" @input="theme.cardAlpha = Number(($event.target as HTMLInputElement).value)" class="fs-slider" />
-            <span class="fs-label fs-big">亮</span>
-            <span class="fs-val">{{ Math.round(theme.cardAlpha * 100) }}%</span>
-          </div>
-
-          <button class="apply-btn" :style="{ background: theme.accent, color: '#000' }" @click="theme.commit()">应用</button>
+          <button v-for="item in registry" :key="item.key" class="menu-item" @click="select(item.key)">
+            <span class="menu-icon">{{ item.icon }}</span>
+            <span class="menu-label">{{ item.label }}</span>
+          </button>
+          <div class="menu-footer"></div>
         </div>
+      </Transition>
 
-        <!-- ── 播放 ── -->
-        <div v-show="tab === 'playback'">
-          <div class="setting-row">
-            <div>
-              <div class="setting-label">自动播放下一集</div>
-              <div class="setting-desc">当前视频结束后自动跳转并播放下一集</div>
-            </div>
-            <button :class="['toggle', { on: settings.autoPlayNext }]" @click="settings.toggleAutoPlayNext()">
-              <span class="toggle-knob"></span>
-            </button>
+      <!-- 设置详情 -->
+      <Transition name="slide-right">
+        <div v-if="showPanel" class="panel-content">
+          <div class="panel-content-header">
+            <button class="back-btn" @click="showMenu">← 返回</button>
+            <span>{{ registry.find(x => x.key === active)?.label }} 设置</span>
           </div>
+          <component :is="currentComp" />
         </div>
-
-        <!-- ── 字体 ── -->
-        <div v-show="tab === 'font'">
-          <h3>字体</h3>
-          <div class="chip-row">
-            <span
-              v-for="f in settings.families" :key="f.key"
-              :class="['chip', { active: settings.fontFamily === f.key }]"
-              @click="settings.setFont(f.key)"
-            >{{ f.label }}</span>
-          </div>
-
-          <h3>字号</h3>
-          <div class="font-size-row">
-            <span class="fs-label">A</span>
-            <input
-              type="range" min="12" max="20" step="1"
-              :value="settings.fontSize"
-              @input="settings.fontSize = Number(($event.target as HTMLInputElement).value); settings.save()"
-              class="fs-slider"
-            />
-            <span class="fs-label fs-big">A</span>
-            <span class="fs-val">{{ settings.fontSize }}px</span>
-          </div>
-
-          <h3>字体颜色</h3>
-          <div class="chip-row">
-            <span
-              v-for="c in fontColors" :key="c.key"
-              :class="['chip', { active: settings.fontColor === c.key }]"
-              :style="{ borderColor: c.key === 'auto' ? 'transparent' : c.color, color: c.color }"
-              @click="settings.fontColor = c.key; settings.save()"
-            >
-              <span class="dot" :style="{ background: c.color }"></span>{{ c.label }}
-            </span>
-          </div>
-        </div>
-      </div>
+      </Transition>
     </div>
   </div>
 </template>
 
 <style scoped>
-.overlay {
-  position: fixed; inset: 0; z-index: 1000;
-  background: rgba(0,0,0,.6); backdrop-filter: blur(4px);
-  display: flex; align-items: center; justify-content: center;
+.panel-wrap {
+  position: fixed; top: 0; right: 0; bottom: 0; z-index: 1000;
+  display: flex;
 }
-.modal {
-  background: var(--surface); border: 1px solid var(--border);
-  border-radius: 16px; width: 440px; max-width: 92vw; max-height: 85vh;
-  overflow-y: auto; box-shadow: 0 16px 64px rgba(0,0,0,.6);
-  animation: modalIn .2s ease;
+
+.panel-inner {
+  position: relative; width: 400px; height: 100%;
+  overflow: hidden;
+  border-left: 1px solid rgba(255,255,255,0.06);
+  box-shadow: -8px 0 40px rgba(0,0,0,.5);
 }
-@keyframes modalIn { from { opacity: 0; transform: scale(.95); } to { opacity: 1; transform: scale(1); } }
-.modal-header { display: flex; justify-content: space-between; align-items: center; padding: 20px 24px 0; }
-.modal-header h2 { font-size: 18px; }
-.close-btn { background: none; border: none; color: var(--text-dim); font-size: 20px; cursor: pointer; }
-.close-btn:hover { color: var(--text); }
 
-.tabs { display: flex; gap: 4px; padding: 16px 24px 0; border-bottom: 1px solid var(--border); }
-.tabs button {
-  background: none; border: none; border-bottom: 2px solid transparent;
-  color: var(--text-dim); padding: 10px 18px; font-size: 13px; cursor: pointer;
-  transition: all .2s; margin-bottom: -1px;
+/* ── 分类菜单 ── */
+.panel-menu {
+  position: absolute; inset: 0;
+  width: 100%;
+  background: color-mix(in srgb, var(--surface) 92%, transparent);
+  backdrop-filter: blur(20px) saturate(180%);
+  -webkit-backdrop-filter: blur(20px) saturate(180%);
+  display: flex; flex-direction: column; padding: 24px 14px; gap: 2px;
 }
-.tabs button.active { color: var(--accent-color, var(--accent)); border-bottom-color: var(--accent-color, var(--accent)); }
-
-.modal-body { padding: 24px; height: 390px; overflow-y: auto; }
-
-/* 统一节标题 */
-.modal-body h3 { font-size: 12px; color: var(--text-muted); margin: 16px 0 8px; text-transform: uppercase; letter-spacing: 1px; }
-.modal-body h3:first-child { margin-top: 0; }
-
-.chip-row { display: flex; gap: 6px; flex-wrap: wrap; }
-.chip {
-  display: inline-flex; align-items: center; gap: 5px; padding: 6px 14px;
-  border-radius: 14px; font-size: 12px; cursor: pointer;
-  background: var(--card); color: var(--text-dim);
-  border: 1px solid var(--border); transition: all .15s;
+.menu-header {
+  display: flex; justify-content: space-between; align-items: center;
+  font-size: 11px; color: var(--text-muted);
+  text-transform: uppercase; letter-spacing: 1.5px;
+  padding: 0 10px 20px; font-weight: 600;
 }
-.chip:hover { border-color: var(--border-hover); }
-.chip.active { background: var(--accent); color: #000; border-color: var(--accent-color, var(--accent)); font-weight: 600; }
-.dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
-
-.palette { display: flex; gap: 8px; flex-wrap: wrap; }
-.swatch {
-  width: 36px; height: 36px; border-radius: 10px; border: 2px solid transparent;
-  cursor: pointer; transition: all .15s; padding: 0;
+.menu-close-btn {
+  background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.08);
+  color: var(--text-dim); font-size: 11px; cursor: pointer;
+  padding: 4px 10px; border-radius: 6px; transition: all .15s;
 }
-.swatch:hover { transform: scale(1.12); }
-.swatch.active { border-color: #fff; box-shadow: 0 0 0 2px var(--accent-color, var(--accent)); }
-.picker { display: flex; align-items: center; justify-content: center; border-style: dashed; border-color: var(--border-hover); position: relative; }
-.picker span { color: #fff; font-size: 18px; font-weight: 700; text-shadow: 0 1px 3px rgba(0,0,0,.5); pointer-events: none; }
-.picker input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
-
-.apply-btn {
-  margin-top: 16px; width: 100%;
-  border: none; padding: 12px; border-radius: 10px; font-size: 14px;
-  font-weight: 700; cursor: pointer; transition: all .2s;
+.menu-close-btn:hover { color: #f08090; border-color: rgba(233,69,96,0.3); background: rgba(233,69,96,0.08); }
+.menu-item {
+  display: flex; align-items: center; gap: 12px;
+  padding: 12px 14px; border-radius: 10px;
+  background: rgba(255,255,255,0.03);
+  border: 1px solid rgba(255,255,255,0.05);
+  color: var(--text-dim); font-size: 13px; cursor: pointer;
+  text-align: left; transition: all .2s;
 }
-.apply-btn:hover { filter: brightness(1.2); }
-
-/* 播放 */
-.setting-row { display: flex; justify-content: space-between; align-items: center; padding: 12px 0 0; }
-.setting-label { font-size: 14px; font-weight: 600; }
-.setting-desc { font-size: 12px; color: var(--text-muted); margin-top: 2px; }
-
-.toggle {
-  width: 48px; height: 28px; border-radius: 14px;
-  border: none; cursor: pointer; transition: all .2s;
-  background: var(--border); position: relative; flex-shrink: 0;
+.menu-item:hover {
+  background: rgba(255,255,255,0.06);
+  border-color: rgba(255,255,255,0.1);
+  color: var(--text);
+  transform: translateX(2px);
 }
-.toggle.on { background: var(--accent); }
-.toggle-knob {
-  position: absolute; top: 3px; left: 3px;
-  width: 22px; height: 22px; border-radius: 50%;
-  background: #fff; transition: all .2s;
-  box-shadow: 0 1px 3px rgba(0,0,0,.2);
-}
-.toggle.on .toggle-knob { left: 23px; }
+.menu-icon { font-size: 16px; width: 24px; text-align: center; flex-shrink: 0; }
+.menu-label { white-space: nowrap; }
+.menu-footer { margin-top: auto; }
 
-/* 字体 */
-.font-size-row { display: flex; align-items: center; gap: 12px; }
-.fs-label { font-size: 14px; color: var(--text-dim); }
-.fs-label.fs-big { font-size: 22px; }
-.fs-val { font-size: 13px; color: var(--accent-color, var(--accent)); font-weight: 600; min-width: 40px; }
-.fs-slider { flex: 1; accent-color: var(--accent); cursor: pointer; height: 6px; }
+/* ── 设置内容 ── */
+.panel-content {
+  position: absolute; inset: 0;
+  width: 100%;
+  background: color-mix(in srgb, var(--surface) 95%, transparent);
+  backdrop-filter: blur(20px) saturate(180%);
+  -webkit-backdrop-filter: blur(20px) saturate(180%);
+  overflow-y: auto; display: flex; flex-direction: column;
+}
+.panel-content-header {
+  display: flex; align-items: center; gap: 12px;
+  padding: 18px 24px; font-size: 15px; font-weight: 600;
+  border-bottom: 1px solid rgba(255,255,255,0.06); flex-shrink: 0;
+  position: sticky; top: 0; z-index: 1;
+  background: color-mix(in srgb, var(--surface) 96%, transparent);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+}
+.back-btn {
+  background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.08);
+  color: var(--text-dim); font-size: 12px; cursor: pointer;
+  padding: 5px 10px; border-radius: 6px; transition: all .15s;
+}
+.back-btn:hover { color: var(--text); border-color: rgba(255,255,255,0.15); background: rgba(255,255,255,0.06); }
+.panel-content :deep(.setting-section) { padding: 0 24px 24px; }
+.panel-content :deep(.setting-group) { padding: 16px 0; border-bottom: 1px solid rgba(255,255,255,0.04); display: flex; flex-direction: column; gap: 8px; }
+.panel-content :deep(.setting-group:last-child) { border-bottom: none; }
+.panel-content :deep(.sg-label) { font-size: 13px; font-weight: 600; }
+.panel-content :deep(.sg-desc) { font-size: 11px; color: var(--text-muted); line-height: 1.4; }
+
+/* ── 过渡动画 ── */
+.slide-left-enter-active,
+.slide-left-leave-active { transition: all .25s cubic-bezier(.16,1,.3,1); }
+.slide-left-enter-from { opacity: 0; transform: translateX(-30px); }
+.slide-left-leave-to { opacity: 0; transform: translateX(60px); }
+
+.slide-right-enter-active { transition: all .25s cubic-bezier(.16,1,.3,1); }
+.slide-right-leave-active { transition: all .2s ease; }
+.slide-right-enter-from { opacity: 0; transform: translateX(-60px); }
+.slide-right-leave-to { opacity: 0; transform: translateX(-30px); }
 </style>

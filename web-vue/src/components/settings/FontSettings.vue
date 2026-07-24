@@ -1,0 +1,49 @@
+<script setup lang="ts">
+import { useSettingsStore, FONT_COLORS } from '@/stores/settings'
+const settings = useSettingsStore()
+const fontColors = FONT_COLORS
+</script>
+
+<template>
+  <div class="setting-section">
+    <div class="setting-group">
+      <div class="sg-label">字体</div>
+      <div class="chip-row">
+        <span v-for="f in settings.families" :key="f.key" :class="['chip', { active: settings.fontFamily === f.key }]" @click="settings.setFont(f.key)">{{ f.label }}</span>
+      </div>
+    </div>
+    <div class="setting-group">
+      <div class="sg-label">字号</div>
+      <div class="slider-row">
+        <span class="slider-label">A</span>
+        <input type="range" min="12" max="20" step="1" :value="settings.fontSize" @input="settings.fontSize = Number(($event.target as HTMLInputElement).value); settings.save()" class="slider" />
+        <span class="slider-label fs-big">A</span>
+        <span class="slider-val">{{ settings.fontSize }}px</span>
+      </div>
+    </div>
+    <div class="setting-group">
+      <div class="sg-label">字体颜色</div>
+      <div class="chip-row">
+        <span v-for="c in fontColors" :key="c.key" :class="['chip', { active: settings.fontColor === c.key }]" :style="{ borderColor: c.key === 'auto' ? 'transparent' : c.color, color: c.color }" @click="settings.fontColor = c.key; settings.save()">
+          <span class="dot" :style="{ background: c.color }"></span>{{ c.label }}
+        </span>
+      </div>
+    </div>
+  </div>
+</template>
+
+<style scoped>
+.setting-section { padding: 0 0 20px; }
+.setting-group { padding: 12px 0; border-bottom: 1px solid rgba(255,255,255,0.04); display: flex; flex-direction: column; gap: 6px; }
+.sg-label { font-size: 13px; font-weight: 600; }
+.chip-row { display: flex; gap: 6px; flex-wrap: wrap; }
+.chip { display: inline-flex; align-items: center; gap: 5px; padding: 5px 12px; border-radius: 12px; font-size: 12px; cursor: pointer; background: var(--card); color: var(--text-dim); border: 1px solid var(--border); transition: all .15s; }
+.chip:hover { border-color: var(--border-hover); }
+.chip.active { background: var(--accent); color: #000; border-color: var(--accent); font-weight: 600; }
+.dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+.slider-row { display: flex; align-items: center; gap: 8px; }
+.slider-label { font-size: 13px; color: var(--text-dim); }
+.slider-label.fs-big { font-size: 18px; }
+.slider-val { font-size: 12px; color: var(--accent-color, var(--accent)); font-weight: 600; min-width: 32px; }
+.slider { flex: 1; accent-color: var(--accent-color, var(--accent)); height: 4px; }
+</style>
