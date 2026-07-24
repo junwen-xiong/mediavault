@@ -23,6 +23,7 @@ export default defineConfig({
       '/download': 'http://localhost:8000',
       '/login': 'http://localhost:8000',
       '/logout': 'http://localhost:8000',
+      '/wallpaper': 'http://localhost:8000',
     },
   },
   build: {

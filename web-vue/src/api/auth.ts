@@ -13,3 +13,9 @@ export async function loginApi(password: string): Promise<{ ok: boolean; error?:
   const { data } = await api.post('/login', { password })
   return data
 }
+
+export interface WallpaperItem { id: string; name: string; preview: string; video?: string | null }
+export async function fetchWallpapers(): Promise<WallpaperItem[]> {
+  const { data } = await api.get('/wallpapers')
+  return data.wallpapers || []
+}

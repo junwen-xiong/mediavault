@@ -77,9 +77,31 @@ export const useThemeStore = defineStore('theme', () => {
     root.setAttribute('data-bg', bg.value)
 
     if (bg.value === 'image' && bgImage.value) {
-      root.style.setProperty('--custom-bg-image', `url(${bgImage.value})`)
-      root.style.setProperty('--custom-bg-fit', bgFit.value)
-      root.style.setProperty('--custom-bg-opacity', String(bgOpacity.value))
+      const isVideo = bgImage.value.endsWith('.mp4')
+      if (isVideo) {
+        // 视频壁纸：注入 <video> 元素
+        let v = document.getElementById('mv-bg-video') as HTMLVideoElement | null
+        if (!v) {
+          v = document.createElement('video')
+          v.id = 'mv-bg-video'
+          v.autoplay = true; v.loop = true; v.muted = true; v.playsInline = true
+          v.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;object-fit:cover;z-index:-1;pointer-events:none;opacity:' + bgOpacity.value
+          document.body.prepend(v)
+        }
+        v.style.opacity = String(bgOpacity.value)
+        if (v.src !== bgImage.value) v.src = bgImage.value
+        root.style.removeProperty('--custom-bg-image')
+      } else {
+        // 图片壁纸
+        const v = document.getElementById('mv-bg-video')
+        if (v) v.remove()
+        root.style.setProperty('--custom-bg-image', `url(${bgImage.value})`)
+        root.style.setProperty('--custom-bg-fit', bgFit.value)
+        root.style.setProperty('--custom-bg-opacity', String(bgOpacity.value))
+      }
+    } else {
+      const v = document.getElementById('mv-bg-video')
+      if (v) v.remove()
     }
   }
 

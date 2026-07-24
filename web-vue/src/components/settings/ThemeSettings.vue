@@ -4,11 +4,17 @@ import ColorPalette from '@/components/ColorPalette.vue'
 
 const theme = useThemeStore()
 
+const fits = [
+  { key: 'cover', label: '填充' },
+  { key: 'contain', label: '适应' },
+  { key: 'auto', label: '原始' },
+]
 const bgs: { key: BgName; label: string }[] = [
   { key: 'none', label: '纯色' },
   { key: 'gradient', label: '渐变' },
   { key: 'dots', label: '网点' },
   { key: 'grid', label: '网格' },
+  { key: 'image', label: '壁纸' },
 ]
 </script>
 
@@ -37,6 +43,27 @@ const bgs: { key: BgName; label: string }[] = [
       <div class="chip-row">
         <span v-for="b in bgs" :key="b.key" :class="['chip', { active: theme.bg === b.key }]" @click="theme.setBg(b.key)">{{ b.label }}</span>
       </div>
+      <template v-if="theme.bg === 'image'">
+        <div class="sg-desc" style="margin-top:6px">推荐壁纸站</div>
+        <div class="wp-links">
+          <a href="https://wallhaven.cc" target="_blank" class="wp-link">Wallhaven</a>
+          <a href="https://unsplash.com/t/wallpapers" target="_blank" class="wp-link">Unsplash</a>
+          <a href="https://www.pexels.com/zh-cn/search/4k%20wallpaper/" target="_blank" class="wp-link">Pexels</a>
+          <a href="https://wall.alphacoders.com" target="_blank" class="wp-link">Wallpaper Abyss</a>
+          <a href="https://wallhere.com" target="_blank" class="wp-link">Wallhere</a>
+          <a href="http://www.netbian.com" target="_blank" class="wp-link">彼岸桌面</a>
+        </div>
+        <div class="sg-desc">打开图片 → 右键「复制图片地址」→ 以 .jpg/.png/.mp4 结尾的直链才有效</div>
+        <input v-model="theme.bgImage" type="text" placeholder="https://..." class="url-input" />
+        <div class="chip-row" style="margin-top:4px">
+          <span v-for="f in fits" :key="f.key" :class="['chip', { active: theme.bgFit === f.key }]" @click="theme.bgFit = f.key">{{ f.label }}</span>
+        </div>
+        <div class="slider-row" style="margin-top:4px">
+          <span class="slider-label">透明度</span>
+          <input type="range" min="0.05" max="0.6" step="0.05" :value="theme.bgOpacity" @input="theme.bgOpacity = Number(($event.target as HTMLInputElement).value)" class="slider" />
+          <span class="slider-val">{{ Math.round(theme.bgOpacity * 100) }}%</span>
+        </div>
+      </template>
     </div>
 
     <button class="apply-btn" :style="{ background: theme.accent, color: '#000' }" @click="theme.commit()">应用</button>
@@ -58,4 +85,29 @@ const bgs: { key: BgName; label: string }[] = [
 .chip.active { background: var(--accent); color: #000; border-color: var(--accent); font-weight: 600; }
 .apply-btn { margin-top: 12px; padding: 10px; border: none; border-radius: 8px; font-size: 13px; font-weight: 600; cursor: pointer; width: 100%; }
 .apply-btn:hover { filter: brightness(1.15); }
+.wp-links { display: flex; gap: 8px; margin-top: 4px; }
+.wp-link {
+  display: inline-block; padding: 6px 14px; border-radius: 8px;
+  background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.08);
+  color: var(--accent-color, var(--accent)); font-size: 12px; text-decoration: none;
+  transition: all .15s;
+}
+.wp-link:hover { border-color: var(--accent-color, var(--accent)); background: rgba(255,255,255,0.06); }
+.url-input {
+  width: 100%; background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.08);
+  color: var(--text); padding: 6px 10px; border-radius: 6px; font-size: 12px; outline: none;
+}
+.url-input:focus { border-color: var(--accent-color, var(--accent)); }
+.wp-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; max-height: 240px; overflow-y: auto; }
+.wp-item {
+  cursor: pointer; border-radius: 6px; overflow: hidden;
+  border: 2px solid transparent; transition: all .15s;
+  background: #0a0f1a;
+}
+.wp-item:hover { border-color: rgba(255,255,255,0.2); }
+.wp-item.active { border-color: var(--accent-color, var(--accent)); box-shadow: 0 0 8px rgba(168,85,247,0.3); }
+.wp-item { position: relative; }
+.wp-item img { width: 100%; height: 56px; object-fit: cover; display: block; }
+.wp-badge { position: absolute; top: 4px; right: 4px; background: rgba(0,0,0,.7); color: #fff; font-size: 10px; padding: 1px 5px; border-radius: 3px; }
+.wp-name { font-size: 9px; color: var(--text-dim); padding: 3px 4px; display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 </style>
