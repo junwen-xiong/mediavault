@@ -102,9 +102,10 @@ def clear_cache() -> int:
     count = 0
     if not os.path.isdir(base):
         return 0
+    # 数字桶缓存（转码 .mp4）
     for bucket in os.listdir(base):
         bd = os.path.join(base, bucket)
-        if not os.path.isdir(bd):
+        if not os.path.isdir(bd) or not bucket.isdigit():
             continue
         for fn in os.listdir(bd):
             try:
@@ -112,6 +113,15 @@ def clear_cache() -> int:
                 count += 1
             except OSError:
                 pass
+    # HLS 缓存目录
+    hls_base = os.path.join(base, "hls")
+    if os.path.isdir(hls_base):
+        import shutil
+        try:
+            shutil.rmtree(hls_base)
+            count += 1
+        except OSError:
+            pass
     return count
 
 
