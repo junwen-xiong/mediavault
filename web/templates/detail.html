@@ -206,10 +206,10 @@ select { color-scheme: dark; }
 <div class="topbar">
     <div class="topbar-inner">
         {% if series_name %}
-        <a href="/video/series/{{ series_name }}">← {{ series_name }}</a>
+        <a href="/video/series/{{ series_name }}" onclick="history.back();return false;">← {{ series_name }}</a>
         <span style="color:#c084fc;font-size:11px;font-weight:600;white-space:nowrap;">{% if pos_info %}{{ pos_info.pos }}/{{ pos_info.total }} 集{% endif %}</span>
         {% else %}
-        <a href="/video?sort={{ sort }}&tags={{ tags }}&search={{ search }}{% if dur_min %}&dur_min={{ dur_min }}{% endif %}{% if dur_max %}&dur_max={{ dur_max }}{% endif %}{% if fav %}&fav={{ fav }}{% endif %}">← 列表</a>
+        <a href="/video" onclick="history.back();return false;">← 返回</a>
         {% endif %}
         <span class="fn">{{ media.filename }}</span>
         {% if pos_info %}

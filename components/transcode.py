@@ -499,10 +499,10 @@ def pre_transcode(vid: str, filepath: str, vcodec: str, acodec: str,
 # ══════════════════════════════════════════════════
 
 def fix_container(filepath: str) -> str | None:
-    """Remux 修复损坏的容器元数据（时长/时间戳/编辑列表）。
+    """Remux 修复损坏的容器元数据（时长/时间戳）。
 
-    纯复制流，不重新编码，速度接近磁盘拷贝。
-    成功返回输出路径，失败返回 None。
+    纯复制流，不重新编码。修复后对比前后时长——
+    无变化说明容器本身没问题，删除输出文件，返回 None。
     """
     import subprocess
     base, ext = os.path.splitext(filepath)
@@ -512,7 +512,11 @@ def fix_container(filepath: str) -> str | None:
         _log.info("容器修复跳过，输出已存在: %s", os.path.basename(output))
         return output
 
-    _log.info("容器修复: %s", os.path.basename(filepath))
+    # 先 probe 原始文件
+    before = probe(filepath)
+    before_dur = before.get("duration", 0) if before else 0
+
+    _log.info("容器修复: %s (原始时长 %.1fs)", os.path.basename(filepath), before_dur)
     try:
         r = subprocess.run([
             "ffmpeg", "-y",
@@ -524,16 +528,31 @@ def fix_container(filepath: str) -> str | None:
             output,
         ], capture_output=True, text=True,
            encoding="utf-8", errors="replace", timeout=300)
-        if r.returncode == 0 and os.path.exists(output) and os.path.getsize(output) > 0:
-            # 比较修复前后的时长
-            before = probe(filepath)
-            after = probe(output)
-            if before and after:
-                _log.info("容器修复完成: %.1fs → %.1fs",
-                          before.get("duration", 0), after.get("duration", 0))
-            return output
-        _log.warning("容器修复失败: %s", os.path.basename(filepath))
-        return None
+
+        if not (r.returncode == 0 and os.path.exists(output) and os.path.getsize(output) > 0):
+            _log.warning("容器修复失败: %s (ffmpeg rc=%d)", os.path.basename(filepath), r.returncode)
+            try: os.remove(output)
+            except OSError: pass
+            return None
+
+        # 验证：对比前后时长，无变化 = 容器本来就没问题
+        after = probe(output)
+        after_dur = after.get("duration", 0) if after else 0
+        dur_diff = abs(after_dur - before_dur)
+
+        if dur_diff < 0.1:
+            _log.info("容器无需修复 (%.1fs → %.1fs，无变化): %s",
+                      before_dur, after_dur, os.path.basename(filepath))
+            try: os.remove(output)
+            except OSError: pass
+            return None
+
+        _log.info("容器修复有效: %.1fs → %.1fs (+%.1fs), %s",
+                  before_dur, after_dur, dur_diff, os.path.basename(filepath))
+        return output
+
     except Exception as e:
         _log.warning("容器修复异常: %s — %s", os.path.basename(filepath), e)
+        try: os.remove(output)
+        except OSError: pass
         return None

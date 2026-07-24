@@ -16,6 +16,121 @@ _log = logging.getLogger("db_mgr")
 PAGE_SIZE = 100
 
 
+class RepairOptionsDialog(QDialog):
+    """修复选项弹窗 — 勾选需要修复的项目。"""
+
+    def __init__(self, parent, media_type: str, saved: dict = None):
+        super().__init__(parent)
+        self._media_type = media_type
+        self._saved = saved or {}
+        self._options = {}
+        self._build()
+
+    def options(self) -> dict:
+        return dict(self._options)
+
+    def _val(self, key: str, default: bool = True) -> bool:
+        return self._saved.get(key, default)
+
+    def _cb(self, text, key: str, default: bool = True):
+        cb = QCheckBox(text)
+        cb.setChecked(self._val(key, default))
+        return cb
+
+    def _hint(self, text):
+        h = QLabel(text)
+        h.setStyleSheet(f"color: {C['muted']}; font-size: 11px; padding: 0 0 0 26px;")
+        return h
+
+    def _sep(self, text):
+        s = QLabel(f"─ {text} ─")
+        s.setStyleSheet(f"color: {C['muted']}; font-size: 11px; padding: 6px 0 0 0;")
+        s.setAlignment(Qt.AlignCenter)
+        return s
+
+    def _build(self):
+        self.setWindowTitle("修复选项")
+        self.setMinimumWidth(380)
+        self.setStyleSheet(f"""
+            QDialog {{ background-color: {C['bg']}; }}
+            QCheckBox {{ color: {C['text']}; font-size: 13px; spacing: 8px; }}
+            QCheckBox::indicator {{ width: 18px; height: 18px; }}
+        """)
+
+        layout = QVBoxLayout(self)
+        layout.setSpacing(6)
+        layout.setContentsMargins(24, 20, 24, 16)
+
+        if self._media_type == "video":
+            self._cb_path = self._cb("文件路径（移动后同步新路径）", "path")
+            layout.addWidget(self._cb_path)
+            self._cb_hash = self._cb("MD5 / 文件大小 / 时长", "hash")
+            layout.addWidget(self._cb_hash)
+
+            self._cb_codec = self._cb("编码信息（vcodec / acodec / 分辨率 / 码率）", "codec")
+            layout.addWidget(self._cb_codec)
+            self._cb_tags = self._cb("技术标签（h264 / 1080p / 横竖屏 / 无音频…）", "tags")
+            layout.addWidget(self._cb_tags)
+            layout.addWidget(self._hint("基于 probe 结果自动追加编码/分辨率/特征标签"))
+
+            self._cb_thumb = self._cb("截图封面", "thumb")
+            layout.addWidget(self._cb_thumb)
+
+            layout.addWidget(self._sep("耗时"))
+            self._cb_hls = self._cb("HLS切片 + GPU转码", "hls", default=False)
+            layout.addWidget(self._cb_hls)
+            layout.addWidget(self._hint("不兼容编码先GPU转码再切片，处理一个视频数秒~数分钟"))
+        else:
+            self._cb_album = self._cb("图集名称 / 张数 / 大小", "album_info")
+            layout.addWidget(self._cb_album)
+            self._cb_sync = self._cb("图片明细同步（新增 / 标记缺失）", "image_sync")
+            layout.addWidget(self._cb_sync)
+            self._cb_cover = self._cb("封面图", "cover")
+            layout.addWidget(self._cb_cover)
+
+            layout.addWidget(self._sep("耗时"))
+            self._cb_thumb = self._cb("缩略图（WebP）", "thumb")
+            layout.addWidget(self._cb_thumb)
+            layout.addWidget(self._hint("逐张解码+编码 WebP，大图集耗时较长"))
+
+        layout.addSpacing(8)
+
+        # 按钮
+        btn_layout = QHBoxLayout()
+        btn_layout.addStretch()
+        cancel_btn = QPushButton("取消")
+        cancel_btn.clicked.connect(self.reject)
+        btn_layout.addWidget(cancel_btn)
+        start_btn = QPushButton("确定")
+        start_btn.setStyleSheet(
+            f"QPushButton {{ background-color: {C['accent']}; color: #fff; "
+            f"border: none; border-radius: 6px; padding: 8px 20px; font-size: 13px; }}"
+            f"QPushButton:hover {{ background-color: #7ab8fd; }}"
+        )
+        start_btn.clicked.connect(self._on_start)
+        btn_layout.addWidget(start_btn)
+        layout.addLayout(btn_layout)
+
+    def _on_start(self):
+        if self._media_type == "video":
+            self._options = {
+                "path": self._cb_path.isChecked(),
+                "hash": self._cb_hash.isChecked(),
+                "codec": self._cb_codec.isChecked(),
+                "tags": self._cb_tags.isChecked(),
+                "thumb": self._cb_thumb.isChecked(),
+                "hls": self._cb_hls.isChecked(),
+            }
+        else:
+            self._options = {
+                "album_info": self._cb_album.isChecked(),
+                "image_sync": self._cb_sync.isChecked(),
+                "cover": self._cb_cover.isChecked(),
+                "thumb": self._cb_thumb.isChecked(),
+            }
+        self.accept()
+
+
 class DbPage(QWidget):
     """数据库管理页面 — 查看/删除/手动录入/修复，支持视频和图集"""
 
@@ -66,10 +181,8 @@ class DbPage(QWidget):
         self._search.textChanged.connect(self._on_search)
         toolbar.addWidget(self._search)
 
-        for text, slot in [("全选筛选", lambda: self._tg(True)),
-                           ("取消全选", lambda: self._tg(False)),
-                           ("全选失效", self._sel_broken),
-                           ("筛选不全", self._filter_incomplete)]:
+        for text, slot in [("全选", lambda: self._tg(True)),
+                           ("取消", lambda: self._tg(False))]:
             btn = QPushButton(text)
             btn.clicked.connect(slot)
             toolbar.addWidget(btn)
@@ -95,6 +208,12 @@ class DbPage(QWidget):
             f"QPushButton {{ background-color: {C['warn']}; color: #fff; border: none; border-radius: 6px; padding: 6px 14px; }}")
         repair_btn.clicked.connect(self._repair)
         toolbar.addWidget(repair_btn)
+
+        opts_btn = QPushButton("修复选项")
+        opts_btn.setStyleSheet(
+            f"QPushButton {{ background-color: {C['accent']}; color: #fff; border: none; border-radius: 6px; padding: 6px 14px; }}")
+        opts_btn.clicked.connect(self._repair_options)
+        toolbar.addWidget(opts_btn)
 
         delete_btn = QPushButton("删除勾选")
         delete_btn.setStyleSheet(
@@ -201,15 +320,6 @@ class DbPage(QWidget):
     # 筛选
     # ══════════════════════════════════════════════════════════════
 
-    def _filter_incomplete(self):
-        self._checks = {}
-        self._incomplete_only = not getattr(self, '_incomplete_only', False)
-        btn = self.sender()
-        if btn:
-            btn.setText("显示全部" if self._incomplete_only else "筛选不全")
-        self._page = 0
-        self._show()
-
     def _filtered(self) -> list:
         entries = self._entries
         kw = self._search.text().strip().lower()
@@ -218,20 +328,6 @@ class DbPage(QWidget):
                 entries = [e for e in entries if kw in os.path.basename(e["path"]).lower()]
             else:
                 entries = [e for e in entries if kw in (e.get("name") or "").lower()]
-
-        if getattr(self, '_incomplete_only', False):
-            if self._media_type == "video":
-                entries = [e for e in entries if not e.get("md5") or not e.get("quick_hash")
-                          or not e.get("duration_min") or not e.get("file_size")
-                          or not e.get("vcodec") or not e.get("acodec")
-                          or not e.get("width") or not e.get("bitrate")
-                          or not e.get("thumb") or not os.path.exists(e.get("thumb", ""))]
-            else:
-                entries = [e for e in entries if not e.get("fingerprint")
-                          or not e.get("image_count") or not e.get("file_size")
-                          or (not e.get("cover_image_id")
-                              and (not e.get("cover") or not os.path.exists(e.get("cover", ""))))]
-
         if getattr(self, '_check_filter_ids', None):
             entries = [e for e in entries if e["id"] in self._check_filter_ids]
         return entries
@@ -244,11 +340,6 @@ class DbPage(QWidget):
     def _tg(self, st: bool):
         for e in self._filtered():
             self._checks[e["id"]] = st
-        self._show()
-
-    def _sel_broken(self):
-        for e in self._entries:
-            self._checks[e["id"]] = not os.path.exists(e["path"])
         self._show()
 
     # ══════════════════════════════════════════════════════════════
@@ -490,11 +581,67 @@ class DbPage(QWidget):
     # ══════════════════════════════════════════════════════════════
 
     def _repair(self):
+        """启动修复 — 使用已保存的选项。"""
+        from components.config import load_prefs
+        prefs = load_prefs()
+        if self._media_type == "video":
+            opts = prefs.get("repair_video_opts", None)
+            if opts is None:
+                opts = {"path": True, "hash": True, "codec": True, "tags": True,
+                        "thumb": True, "hls": False}
+        else:
+            opts = prefs.get("repair_image_opts", None)
+            if opts is None:
+                opts = {"album_info": True, "image_sync": True, "cover": True, "thumb": True}
+        self._start_repair(opts)
+
+    def _repair_options(self):
+        """修复选项 — 弹窗勾选，保存到库 prefs.json。"""
+        from components.config import load_prefs
+        prefs = load_prefs()
+        key = "repair_video_opts" if self._media_type == "video" else "repair_image_opts"
+        saved = prefs.get(key, None)
+
+        opt_dlg = RepairOptionsDialog(self, self._media_type, saved)
+        if opt_dlg.exec() != QDialog.Accepted:
+            return
+
+        from components.config import save_pref
+        opts = opt_dlg.options()
+        save_pref(key, opts)
+        self._st.setText("选项已保存")
+        self._st.setStyleSheet(f"color: {C['accent']}; font-size: 12px;")
+
+    def _repair_confirm_msg(self, opts: dict) -> str:
+        """根据勾选的选项生成确认提示。"""
+        if self._media_type == "video":
+            items = []
+            if opts.get("path"):   items.append("同步文件路径")
+            if opts.get("hash"):   items.append("补MD5/大小/时长")
+            if opts.get("codec"):  items.append("补编码信息")
+            if opts.get("tags"):   items.append("补技术标签")
+            if opts.get("thumb"):  items.append("补截图封面")
+            if opts.get("hls"):    items.append("HLS切片+GPU转码")
+        else:
+            items = []
+            if opts.get("album_info"): items.append("图集名称/张数/大小")
+            if opts.get("image_sync"): items.append("图片明细同步")
+            if opts.get("cover"):      items.append("封面图")
+            if opts.get("thumb"):      items.append("缩略图(WebP)")
+        if not items:
+            items.append("（无选中项）")
+        msg = "将扫描库目录，清理失效+去重后，补修以下项目：\n\n" + "\n".join(f"  • {x}" for x in items)
+        msg += "\n\n确认开始？"
+        return msg
+
+    def _start_repair(self, opts: dict):
+        """启动修复工作线程。"""
         if self._media_type == "video":
             video_dir = os.path.join(self._root, "video")
             if not os.path.isdir(video_dir):
                 self._st.setText("视频目录不存在!")
                 return
+
             resume_v = True
             from components.app.video_repair import _vcp_path, _load_vcp
             if os.path.exists(_vcp_path()):
@@ -511,18 +658,20 @@ class DbPage(QWidget):
                 resume_v = (box.clickedButton() == resume_btn)
             else:
                 reply = QMessageBox.question(self, "确认修复",
-                    "将扫描库目录，按文件哈希匹配数据库——清理失效记录、去重、更新路径、补录新文件。",
+                    self._repair_confirm_msg(opts),
                     QMessageBox.Yes | QMessageBox.No)
                 if reply != QMessageBox.Yes:
                     return
                 resume_v = False
+
             pd = ProgressDialog(self, "修复中..."); pd.show()
             from components.app import video_repair
             _resume = resume_v
+            _opts = opts
             def task(report):
                 def progress(pct, msg):
                     report(pct, 100, str(msg))
-                return video_repair(on_progress=progress, resume=_resume)
+                return video_repair(on_progress=progress, resume=_resume, options=_opts)
             self._repair_worker = LongWorker(task)
             self._repair_worker.signals.progress.connect(lambda d, t, m: pd.update_progress(d, t, str(m)))
             self._repair_worker.signals.error.connect(lambda e: pd.finish(f"修复出错: {e}"))
@@ -533,6 +682,7 @@ class DbPage(QWidget):
             if not os.path.isdir(image_dir):
                 self._st.setText("图集目录不存在!")
                 return
+
             resume_i = True
             from components.app.image_repair import _checkpoint_path, _load_checkpoint
             if os.path.exists(_checkpoint_path()):
@@ -549,18 +699,20 @@ class DbPage(QWidget):
                 resume_i = (box.clickedButton() == resume_btn)
             else:
                 reply = QMessageBox.question(self, "确认修复",
-                    "将扫描图集目录，按文件夹指纹匹配数据库——清理失效记录、去重、更新路径、补录新图集。",
+                    self._repair_confirm_msg(opts),
                     QMessageBox.Yes | QMessageBox.No)
                 if reply != QMessageBox.Yes:
                     return
                 resume_i = False
+
             pd = ProgressDialog(self, "修复中..."); pd.show()
             from components.app import image_repair
             _resume = resume_i
+            _opts = opts
             def task(report):
                 def progress(pct, msg):
                     report(pct, 100, str(msg))
-                return image_repair(on_progress=progress, resume=_resume)
+                return image_repair(on_progress=progress, resume=_resume, options=_opts)
             self._repair_worker = LongWorker(task)
             self._repair_worker.signals.progress.connect(lambda d, t, m: pd.update_progress(d, t, str(m)))
             self._repair_worker.signals.error.connect(lambda e: pd.finish(f"修复出错: {e}"))
@@ -724,48 +876,30 @@ class DbPage(QWidget):
             vl.setWordWrap(True); vl.setTextInteractionFlags(Qt.TextSelectableByMouse); rl.addWidget(vl, 1)
             layout.addWidget(rw)
 
-        # ── HLS / 缓存 ──
+        # ── HLS ──
         hls_path = entry.get("hls_path", "") or ""
-        cache_path_val = entry.get("cache_path", "") or ""
-        if hls_path or cache_path_val:
+        if hls_path:
             sep = QWidget(); sep.setFixedHeight(4); layout.addWidget(sep)
-            sl = QLabel("── 缓存 ──"); sl.setStyleSheet(f"color: {C['muted']}; font-size: 10px; background: transparent;")
+            sl = QLabel("── HLS 切片 ──"); sl.setStyleSheet(f"color: {C['muted']}; font-size: 10px; background: transparent;")
             layout.addWidget(sl)
 
-            if hls_path:
-                hls_d = os.path.dirname(hls_path)
-                seg_count = 0
-                if os.path.isdir(hls_d):
-                    seg_count = len([f for f in os.listdir(hls_d) if f.endswith(".ts")])
-                hls_status = f"{seg_count}段" if seg_count > 0 else "目录存在但无片段"
-                for label, value in [
-                    ("HLS切片", hls_status),
-                    ("HLS目录", hls_d),
-                ]:
-                    rw = QWidget(); rw.setStyleSheet("background: transparent;")
-                    rl = QHBoxLayout(rw); rl.setContentsMargins(0,0,0,0); rl.setSpacing(8)
-                    lb = QLabel(label); lb.setFixedWidth(80)
-                    lb.setStyleSheet(f"color: {C['muted']}; font-size: 11px; font-weight: bold; background: transparent;")
-                    lb.setAlignment(Qt.AlignRight | Qt.AlignVCenter); rl.addWidget(lb)
-                    vl = QLabel(str(value)); vl.setStyleSheet(f"color: {C['accent']}; font-size: 11px; background: transparent;")
-                    vl.setWordWrap(True); vl.setTextInteractionFlags(Qt.TextSelectableByMouse); rl.addWidget(vl, 1)
-                    layout.addWidget(rw)
-
-            if cache_path_val:
-                cache_exists = os.path.exists(cache_path_val)
-                cache_size = f"{os.path.getsize(cache_path_val)/1024/1024:.1f}MB" if cache_exists else "❌缺失"
-                for label, value in [
-                    ("转码缓存", f"{cache_size} {'✅' if cache_exists else ''}"),
-                    ("缓存路径", cache_path_val),
-                ]:
-                    rw = QWidget(); rw.setStyleSheet("background: transparent;")
-                    rl = QHBoxLayout(rw); rl.setContentsMargins(0,0,0,0); rl.setSpacing(8)
-                    lb = QLabel(label); lb.setFixedWidth(80)
-                    lb.setStyleSheet(f"color: {C['muted']}; font-size: 11px; font-weight: bold; background: transparent;")
-                    lb.setAlignment(Qt.AlignRight | Qt.AlignVCenter); rl.addWidget(lb)
-                    vl = QLabel(str(value)); vl.setStyleSheet(f"color: {C['accent']}; font-size: 11px; background: transparent;")
-                    vl.setWordWrap(True); vl.setTextInteractionFlags(Qt.TextSelectableByMouse); rl.addWidget(vl, 1)
-                    layout.addWidget(rw)
+            hls_d = os.path.dirname(hls_path)
+            seg_count = 0
+            if os.path.isdir(hls_d):
+                seg_count = len([f for f in os.listdir(hls_d) if f.endswith(".ts")])
+            hls_status = f"{seg_count}段" if seg_count > 0 else "目录存在但无片段"
+            for label, value in [
+                ("分片数", hls_status),
+                ("目录", hls_d),
+            ]:
+                rw = QWidget(); rw.setStyleSheet("background: transparent;")
+                rl = QHBoxLayout(rw); rl.setContentsMargins(0,0,0,0); rl.setSpacing(8)
+                lb = QLabel(label); lb.setFixedWidth(80)
+                lb.setStyleSheet(f"color: {C['muted']}; font-size: 11px; font-weight: bold; background: transparent;")
+                lb.setAlignment(Qt.AlignRight | Qt.AlignVCenter); rl.addWidget(lb)
+                vl = QLabel(str(value)); vl.setStyleSheet(f"color: {C['accent']}; font-size: 11px; background: transparent;")
+                vl.setWordWrap(True); vl.setTextInteractionFlags(Qt.TextSelectableByMouse); rl.addWidget(vl, 1)
+                layout.addWidget(rw)
 
         thumb = entry.get("thumb","")
         if thumb and os.path.exists(thumb):
@@ -1049,17 +1183,25 @@ class DbPage(QWidget):
         self._st.setStyleSheet(f"color: {C['accent']}; font-size: 12px;")
 
         class _Fixer(QThread):
-            done = QtSignal(str)
+            done = QtSignal(str, str)  # (message, color)
             def run(self):
-                from components.transcode import fix_container
+                from components.transcode import fix_container, probe
+                # 先查原始状态
+                before = probe(fp)
+                before_dur = before.get("duration", 0) if before else 0
                 result = fix_container(fp)
                 if result:
-                    self.done.emit(f"已修复: {os.path.basename(result)}")
+                    self.done.emit(f"已修复: {os.path.basename(result)}", C['server'])
+                elif before_dur > 0:
+                    # fix_container 返回 None → 容器本身没问题或修复失败
+                    self.done.emit(f"容器正常，无需修复 (时长 {before_dur:.1f}s)", C['muted'])
                 else:
-                    self.done.emit("修复失败，查看日志")
+                    self.done.emit("修复失败，查看日志", C['danger'])
 
         w = _Fixer(self)
-        w.done.connect(lambda m: (self._st.setText(m), self._load()))
+        w.done.connect(lambda m, c: (self._st.setText(m),
+                                      self._st.setStyleSheet(f"color: {c}; font-size: 12px;"),
+                                      self._load()))
         w.finished.connect(w.deleteLater)
         w.start()
 

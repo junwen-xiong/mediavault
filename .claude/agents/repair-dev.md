@@ -21,31 +21,68 @@ components/
 │   │                         check_all_records, _ALLOWED_FIELDS
 │   └── image.py           ← repair_record (图集)
 ├── app/
-│   ├── video_repair.py    ← repair_library (全库修复，断点续扫)
-│   └── image_repair.py    ← repair_library (图集全库修复)
+│   ├── video_repair.py    ← repair_library (全库修复，断点续扫，options 参数)
+│   └── image_repair.py    ← repair_library (图集全库修复，options 参数)
 └── models.py              ← Video.cache_path, Video.hls_path
 
 server.py                  ← /stream/{vid}, /hls/{vid}/{file},
                                /stream_transcode/{vid}, /stream_ios/{vid}
 
 ui_qt/
-└── db_page.py             ← _repair_one, _repair_all, _repair (UI)
+├── db_page.py             ← _repair_one, _repair_all, _repair (UI)
+│                             RepairOptionsDialog (修复选项弹窗)
 ```
 
-## 修复流程 repair_record()
+## 修复流程
+
+### 单条/批量修复 — repair_record()
 
 ```
 ① 查询记录 → get_one(vid)
 ② 文件存在 → os.path.exists()
 ③ 有效性检测 → check_video_valid()
-④ ensure_metadata() → 缺啥补啥
+④ ensure_metadata() → 缺啥补啥（md5/时长/截图/编码/标签）
 ⑤ ensure_hls() → 兼容直接切，不兼容转码→切→删mp4
 ```
 
-三个入口都走同一流程：
+两个入口：
 - 单行"修复"按钮 → `_repair_one()` → `repair_record()`
 - 勾选批量修复 → `_repair_all()` → 循环 `repair_record()`
-- 全库修复 → `_repair()` → `repair_library()` → 内联逻辑
+
+### 全库修复 — repair_library(options)
+
+全库修复走 `app/video_repair.py::repair_library()` 和 `app/image_repair.py::repair_library()`。
+
+**支持 options 参数，按需选择修复项目：**
+
+```python
+# 视频 — 6 个独立选项，默认全开（hls 默认关）
+repair_library(on_progress, resume=True, options={
+    "path": True,    # 文件路径同步
+    "hash": True,    # MD5 / 文件大小 / 时长
+    "codec": True,   # vcodec / acodec / 分辨率 / 码率
+    "tags": True,    # 技术标签（编码/分辨率/横竖屏/音轨）
+    "thumb": True,   # 截图封面
+    "hls": False,    # HLS切片+GPU转码
+})
+
+# 图集 — 4 个独立选项
+repair_library(on_progress, resume=True, options={
+    "album_info": True,   # 名称 / 张数 / 大小
+    "image_sync": True,   # 图片明细（新增 / 标记缺失）
+    "cover": True,        # 封面图
+    "thumb": True,        # WebP 缩略图
+})
+```
+
+**UI 入口（db_page.py 工具栏）：**
+
+| 按钮 | 行为 |
+|------|------|
+| **修复选项** | 弹出 `RepairOptionsDialog`，每项独立勾选 → 确定 → 保存到 `dbN/prefs.json`（`repair_video_opts` / `repair_image_opts`）。纯配置，不启动修复。 |
+| **修复库** | 从 `prefs.json` 读取上次保存的选项 → 动态确认弹窗（根据勾选拼提示文字）→ 断点续扫 → 启动修复。 |
+
+默认值：视频全开（hls 关）、图集全开。首次使用没配过就直接用默认值。
 
 ## ensure_metadata(vid, on_step) → {ok, fixed, probe}
 
@@ -141,6 +178,10 @@ cleanup_orphan_cache() → int
 fix_container(filepath) → str | None
 # ffmpeg -fflags +genpts -i src -c copy -map 0 dst
 # 纯 remux，修复损坏的时长/时间戳元数据
+# 修复后 probe 对比前后时长:
+#   时长差 < 0.1s → 容器本身没问题，删 _fixed 文件，返回 None
+#   时长差 ≥ 0.1s → 修复有效，返回输出路径
+# UI 三种提示: 已修复(绿) / 容器正常无需修复(灰) / 修复失败(红)
 ```
 
 ## 自我维护

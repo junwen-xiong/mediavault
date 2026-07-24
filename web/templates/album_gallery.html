@@ -42,7 +42,7 @@ body.immersive.show-cursor { cursor: default; }
 
 <div class="topbar">
     <div class="topbar-inner">
-        <a href="/image{% if tags %}?tags={{ tags }}{% endif %}">← 图集</a>
+        <a href="/image" onclick="history.back();return false;">← 返回</a>
         <span class="fn" id="titleBar">{{ album.name }}</span>
         <span class="info" id="pageInfo">{{ album.image_count }} 张</span>
         <input type="range" id="speedSlider" min="1" max="100" value="20" oninput="changeSpeed(this.value)"

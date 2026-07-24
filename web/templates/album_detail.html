@@ -110,7 +110,7 @@ body.fs-mode:hover .thumb-strip { opacity:1; }
 <body>
 
 <div class="topbar" id="topbar">
-    <a href="/image{% if tags %}?tags={{ tags }}{% endif %}">← 图集</a>
+    <a href="/image" onclick="history.back();return false;">← 返回</a>
     <span class="fn">{{ album.name }}</span>
     {% if album.tags_list %}
     <span class="album-tags">

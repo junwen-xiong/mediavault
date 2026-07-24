@@ -56,13 +56,19 @@ def _clear_checkpoint():
             pass
 
 
-def repair_library(on_progress=None, resume: bool = True) -> dict:
+def repair_library(on_progress=None, resume: bool = True, options: dict = None) -> dict:
     """扫描桶目录修复图集库。
 
     Args:
         on_progress: (pct, msg) 回调
         resume: True=从断点续扫, False=全量重扫
+        options: {"album_info","image_sync","cover","thumb"} 全部 bool，默认全开
     """
+    opts = dict(options) if options else {}
+    do_album_info = opts.get("album_info", True)
+    do_image_sync = opts.get("image_sync", True)
+    do_cover = opts.get("cover", True)
+    do_thumb = opts.get("thumb", True)
     from components.library import current_path
     from components.image.scanner import (
         image_thumb_path, generate_webp_thumb,
@@ -189,15 +195,22 @@ def repair_library(on_progress=None, resume: bool = True) -> dict:
                                   "deleted": deleted, "dup_deleted": dup_deleted, "errors": errors})
                 continue
 
-            # 更新 album 基础信息
-            album_update(album_id, image_count=info["image_count"],
-                         file_size=info["total_size"], name=name)
-            updated += 1
+            # 图集基础信息
+            if do_album_info:
+                album_update(album_id, image_count=info["image_count"],
+                             file_size=info["total_size"], name=name)
+                updated += 1
 
-            # 同步 image_file: 新增/缺失/补缩略图
-            new_cnt, miss_cnt, thumb_ok = _sync_image_files(
-                album_id, folder, info["images"])
-            _fix_cover(album_id, folder, info["images"])
+            # 图片明细同步 + 缩略图
+            new_cnt = miss_cnt = thumb_ok = 0
+            if do_image_sync or do_thumb:
+                new_cnt, miss_cnt, thumb_ok = _sync_image_files(
+                    album_id, folder, info["images"],
+                    do_sync=do_image_sync, do_thumb=do_thumb)
+
+            # 封面图
+            if do_cover:
+                _fix_cover(album_id, folder, info["images"])
 
             _log.info("[%d/%d] %s | %d张 新增%d 缺失%d 缩略图%d",
                       i + 1, total, name,
@@ -224,53 +237,58 @@ def repair_library(on_progress=None, resume: bool = True) -> dict:
     return result
 
 
-def _sync_image_files(album_id: str, folder: str, scanned_images: list[dict]) -> tuple[int, int, int]:
+def _sync_image_files(album_id: str, folder: str, scanned_images: list[dict],
+                      do_sync: bool = True, do_thumb: bool = True) -> tuple[int, int, int]:
     """同步 image_file: 缺啥补啥。返回 (新增图片数, 缺失标记数, 缩略图成功数)。"""
     from components.database.image import (
         get_album_images, add_images_batch, update_thumb, update_image_status,
     )
-    from components.image.scanner import image_thumb_path, generate_webp_thumb
 
     db_images = get_album_images(album_id)
     db_by_fn = {img["filename"]: img for img in db_images}
     scanned_by_fn = {img["filename"]: img for img in scanned_images}
 
-    # 1. 新增
-    new_images = []
-    for fn, s in scanned_by_fn.items():
-        if fn not in db_by_fn:
-            s["sort_order"] = len(db_by_fn) + len(new_images)
-            new_images.append(s)
-    if new_images:
-        add_images_batch(album_id, new_images)
+    new_cnt = miss_cnt = 0
 
-    # 2. 标记缺失
-    miss_cnt = 0
-    for fn, db_img in db_by_fn.items():
-        if fn not in scanned_by_fn:
-            update_image_status(db_img["id"], 1)
-            miss_cnt += 1
+    if do_sync:
+        # 1. 新增
+        new_images = []
+        for fn, s in scanned_by_fn.items():
+            if fn not in db_by_fn:
+                s["sort_order"] = len(db_by_fn) + len(new_images)
+                new_images.append(s)
+        if new_images:
+            add_images_batch(album_id, new_images)
+        new_cnt = len(new_images)
+
+        # 2. 标记缺失
+        for fn, db_img in db_by_fn.items():
+            if fn not in scanned_by_fn:
+                update_image_status(db_img["id"], 1)
+                miss_cnt += 1
 
     # 3. 补缩略图
     thumb_ok = 0
-    all_imgs = get_album_images(album_id)
-    for img in all_imgs:
-        if img["thumb_status"] == 1 and img["thumb_path"] and os.path.exists(img["thumb_path"]):
-            thumb_ok += 1
-            continue
-        thumb_path = image_thumb_path(album_id, img["sort_order"])
-        if os.path.exists(thumb_path):
-            update_thumb(img["id"], thumb_path, 1)
-            thumb_ok += 1
-        else:
-            src = os.path.join(folder, img["filename"])
-            if os.path.exists(src) and generate_webp_thumb(src, thumb_path):
+    if do_thumb:
+        from components.image.scanner import image_thumb_path, generate_webp_thumb
+        all_imgs = get_album_images(album_id)
+        for img in all_imgs:
+            if img["thumb_status"] == 1 and img["thumb_path"] and os.path.exists(img["thumb_path"]):
+                thumb_ok += 1
+                continue
+            thumb_path = image_thumb_path(album_id, img["sort_order"])
+            if os.path.exists(thumb_path):
                 update_thumb(img["id"], thumb_path, 1)
                 thumb_ok += 1
-            elif not img["file_hash"]:
-                update_thumb(img["id"], "", -1)
+            else:
+                src = os.path.join(folder, img["filename"])
+                if os.path.exists(src) and generate_webp_thumb(src, thumb_path):
+                    update_thumb(img["id"], thumb_path, 1)
+                    thumb_ok += 1
+                elif not img["file_hash"]:
+                    update_thumb(img["id"], "", -1)
 
-    return len(new_images), miss_cnt, thumb_ok
+    return new_cnt, miss_cnt, thumb_ok
 
 
 def _fix_cover(album_id: str, folder: str, images: list[dict]):

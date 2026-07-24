@@ -40,13 +40,21 @@ def _clear_vcp():
         except OSError: pass
 
 
-def repair_library(on_progress=None, resume: bool = True) -> dict:
+def repair_library(on_progress=None, resume: bool = True, options: dict = None) -> dict:
     """扫描桶目录修复视频库。
 
     Args:
         on_progress: (pct, msg) 回调
         resume: True=从断点续扫, False=全量重扫
+        options: {"path","hash","codec","tags","thumb","hls"} 全部 bool，默认全开(hls 默认关)
     """
+    opts = dict(options) if options else {}
+    do_path = opts.get("path", True)
+    do_hash = opts.get("hash", True)
+    do_codec = opts.get("codec", True)
+    do_tags = opts.get("tags", True)
+    do_thumb = opts.get("thumb", True)
+    do_hls = opts.get("hls", False)
     from components.library import current_path, current_id
     from components.hashing import file_hash
     from components.video.scanner import thumb_path_for, capture_thumb
@@ -165,71 +173,91 @@ def repair_library(on_progress=None, resume: bool = True) -> dict:
 
             if md5_val in db_by_md5:
                 v = db_by_md5[md5_val]
-                if os.path.normpath(v.path) != os.path.normpath(fp):
+
+                # 路径更新
+                if do_path and os.path.normpath(v.path) != os.path.normpath(fp):
                     update_one(v.id, path=fp)
                     updated += 1
 
-                _prob_info = None  # 存 probe 结果，后续预转码用
+                # 基础字段 (MD5/size/duration)
+                if do_hash:
+                    changed = {}
+                    if not v.md5:
+                        changed["md5"] = md5_val
+                    if not v.quick_hash:
+                        from components.hashing import quick_hash
+                        qh = quick_hash(fp)
+                        if qh:
+                            changed["quick_hash"] = qh
+                    if not v.file_size:
+                        changed["file_size"] = os.path.getsize(fp)
+                    if not v.duration_min:
+                        from components.video.scanner import get_video_duration
+                        dur = get_video_duration(fp)
+                        if dur:
+                            changed["duration_min"] = dur
+                    if changed:
+                        update_one(v.id, **changed)
 
-                # 补编码/分辨率/码率/音频轨
-                if not v.vcodec or not v.acodec or not v.width or not v.bitrate:
+                # 编码信息 + 标签（共享一次 probe）
+                _prob_info = None
+                need_codec = do_codec and (not v.vcodec or not v.acodec or not v.width or not v.bitrate)
+                need_tags = do_tags
+                if need_codec or need_tags:
                     try:
                         from components.transcode import probe
                         from components.database.video import _resolution_tag
                         from components.tagger import set_tags_for_video, get_tags_for_video
                         info = probe(fp)
-                        _prob_info = info  # 记下 probe 结果
+                        _prob_info = info
                         if info:
-                            update_one(v.id,
-                                       vcodec=info.get("vcodec", v.vcodec),
-                                       acodec=info.get("acodec", v.acodec),
-                                       width=info.get("width", v.width),
-                                       height=info.get("height", v.height),
-                                       bitrate=info.get("bitrate", v.bitrate),
-                                       has_audio=info.get("has_audio", v.has_audio),
-                                       has_subtitle=info.get("has_subtitle", 0),
-                                       rotate=info.get("rotate", v.rotate or 0),
-                                       video_stream_count=info.get("video_stream_count", 1),
-                                       audio_stream_count=info.get("audio_stream_count", 1),
-                                       subtitle_stream_count=info.get("subtitle_stream_count", 0))
-                            existing = [t["name"] for t in get_tags_for_video(md5_val)]
-                            changed = False
-                            for c in (info.get("vcodec", ""), info.get("acodec", "")):
-                                if c and c not in existing:
-                                    existing.append(c); changed = True
-                            res_tag = _resolution_tag(info.get("width", 0), info.get("height", 0))
-                            if res_tag and res_tag not in existing:
-                                existing.append(res_tag); changed = True
-                            if not info.get("has_audio") and "无音频" not in existing:
-                                existing.append("无音频"); changed = True
-                            if info.get("rotate") and str(info["rotate"]) not in existing:
-                                existing.append(f"旋转{info['rotate']}度"); changed = True
-                            if info.get("audio_stream_count", 1) > 1 and "多音轨" not in existing:
-                                existing.append("多音轨"); changed = True
-                            if info.get("has_subtitle") and "内嵌字幕" not in existing:
-                                existing.append("内嵌字幕"); changed = True
-                            if changed:
-                                set_tags_for_video(md5_val, existing, tag_type="technical")
+                            if need_codec:
+                                update_one(v.id,
+                                           vcodec=info.get("vcodec", v.vcodec),
+                                           acodec=info.get("acodec", v.acodec),
+                                           width=info.get("width", v.width),
+                                           height=info.get("height", v.height),
+                                           bitrate=info.get("bitrate", v.bitrate),
+                                           has_audio=info.get("has_audio", v.has_audio),
+                                           has_subtitle=info.get("has_subtitle", 0),
+                                           rotate=info.get("rotate", v.rotate or 0),
+                                           video_stream_count=info.get("video_stream_count", 1),
+                                           audio_stream_count=info.get("audio_stream_count", 1),
+                                           subtitle_stream_count=info.get("subtitle_stream_count", 0))
+                            if need_tags:
+                                existing = [t["name"] for t in get_tags_for_video(md5_val)]
+                                changed = False
+                                for c in (info.get("vcodec", ""), info.get("acodec", "")):
+                                    if c and c not in existing:
+                                        existing.append(c); changed = True
+                                res_tag = _resolution_tag(info.get("width", 0), info.get("height", 0))
+                                if res_tag and res_tag not in existing:
+                                    existing.append(res_tag); changed = True
+                                if not info.get("has_audio") and "无音频" not in existing:
+                                    existing.append("无音频"); changed = True
+                                if info.get("rotate") and str(info["rotate"]) not in existing:
+                                    existing.append(f"旋转{info['rotate']}度"); changed = True
+                                if info.get("audio_stream_count", 1) > 1 and "多音轨" not in existing:
+                                    existing.append("多音轨"); changed = True
+                                if info.get("has_subtitle") and "内嵌字幕" not in existing:
+                                    existing.append("内嵌字幕"); changed = True
+                                if changed:
+                                    set_tags_for_video(md5_val, existing, tag_type="technical")
                     except Exception:
                         pass
 
-                # 不兼容编码 → 后台预转码（优先用 probe 结果，因 v 可能未刷新）
-                from components.transcode import pre_transcode
-                _vc = (_prob_info.get("vcodec", "") if _prob_info else v.vcodec) or ""
-                _ac = (_prob_info.get("acodec", "") if _prob_info else v.acodec) or ""
-                _w = (_prob_info.get("width", 0) if _prob_info else v.width) or 0
-                _h = (_prob_info.get("height", 0) if _prob_info else v.height) or 0
-                pre_transcode(v.id, fp, _vc, _ac, _w, _h)
+                # HLS切片+转码 — 走 ensure_hls 保证兼容→直接切，不兼容→转码→切→删mp4
+                if do_hls:
+                    from components.database.video import ensure_hls
+                    ensure_hls(v.id, fp, _prob_info)
 
-                # HLS 切片 (已有则跳过)
-                from components.transcode import generate_hls
-                generate_hls(v.id, fp)
-
-                thumb = thumb_path_for(md5_val, fn, fp)
-                if not os.path.exists(thumb):
-                    capture_thumb(fp, thumb)
-                    if os.path.exists(thumb):
-                        update_one(v.id, thumb=thumb)
+                # 缩略图
+                if do_thumb:
+                    thumb = thumb_path_for(md5_val, fn, fp)
+                    if not os.path.exists(thumb):
+                        capture_thumb(fp, thumb)
+                        if os.path.exists(thumb):
+                            update_one(v.id, thumb=thumb)
             else:
                 from components.database.video import _gen_id
                 vid = _gen_id()
@@ -237,9 +265,12 @@ def repair_library(on_progress=None, resume: bool = True) -> dict:
                 from components.video.scanner import get_video_duration
                 dur = get_video_duration(fp)
 
-                thumb = thumb_path_for(md5_val, fn, fp)
-                capture_thumb(fp, thumb)
-                thumb_val = thumb if os.path.exists(thumb) else ""
+                # 缩略图（仅当 thumb=True）
+                thumb_val = ""
+                if do_thumb:
+                    thumb = thumb_path_for(md5_val, fn, fp)
+                    capture_thumb(fp, thumb)
+                    thumb_val = thumb if os.path.exists(thumb) else ""
 
                 result = add_one(
                     path=fp, md5_val=md5_val, id=vid,
@@ -248,47 +279,52 @@ def repair_library(on_progress=None, resume: bool = True) -> dict:
                 )
                 if result:
                     inserted += 1
-                    # 新文件也补编码/分辨率/码率
-                    try:
-                        from components.transcode import probe
-                        from components.database.video import _resolution_tag
-                        from components.tagger import set_tags_for_video, get_tags_for_video
-                        info = probe(fp)
-                        if info:
-                            update_one(vid,
-                                       vcodec=info.get("vcodec", ""),
-                                       acodec=info.get("acodec", ""),
-                                       width=info.get("width", 0),
-                                       height=info.get("height", 0),
-                                       bitrate=info.get("bitrate", 0),
-                                       has_audio=info.get("has_audio", 1),
-                                       has_subtitle=info.get("has_subtitle", 0),
-                                       rotate=info.get("rotate", 0),
-                                       video_stream_count=info.get("video_stream_count", 1),
-                                       audio_stream_count=info.get("audio_stream_count", 1),
-                                       subtitle_stream_count=info.get("subtitle_stream_count", 0))
-                            existing = [t["name"] for t in get_tags_for_video(md5_val)]
-                            for c in (info.get("vcodec", ""), info.get("acodec", "")):
-                                if c and c not in existing:
-                                    existing.append(c)
-                            res_tag = _resolution_tag(info.get("width", 0), info.get("height", 0))
-                            if res_tag and res_tag not in existing:
-                                existing.append(res_tag)
-                            if not info.get("has_audio") and "无音频" not in existing:
-                                existing.append("无音频")
-                            if info.get("rotate") and str(info["rotate"]) not in existing:
-                                existing.append(f"旋转{info['rotate']}度")
-                            if info.get("audio_stream_count", 1) > 1 and "多音轨" not in existing:
-                                existing.append("多音轨")
-                            if info.get("has_subtitle") and "内嵌字幕" not in existing:
-                                existing.append("内嵌字幕")
-                            set_tags_for_video(md5_val, existing, tag_type="technical")
-                    except Exception:
-                        pass
+                    # 新文件补编码/标签（共享 probe）
+                    _prob_info = None
+                    if do_codec or do_tags:
+                        try:
+                            from components.transcode import probe
+                            from components.database.video import _resolution_tag
+                            from components.tagger import set_tags_for_video, get_tags_for_video
+                            info = probe(fp)
+                            _prob_info = info
+                            if info:
+                                if do_codec:
+                                    update_one(vid,
+                                               vcodec=info.get("vcodec", ""),
+                                               acodec=info.get("acodec", ""),
+                                               width=info.get("width", 0),
+                                               height=info.get("height", 0),
+                                               bitrate=info.get("bitrate", 0),
+                                               has_audio=info.get("has_audio", 1),
+                                               has_subtitle=info.get("has_subtitle", 0),
+                                               rotate=info.get("rotate", 0),
+                                               video_stream_count=info.get("video_stream_count", 1),
+                                               audio_stream_count=info.get("audio_stream_count", 1),
+                                               subtitle_stream_count=info.get("subtitle_stream_count", 0))
+                                if do_tags:
+                                    existing = [t["name"] for t in get_tags_for_video(md5_val)]
+                                    for c in (info.get("vcodec", ""), info.get("acodec", "")):
+                                        if c and c not in existing:
+                                            existing.append(c)
+                                    res_tag = _resolution_tag(info.get("width", 0), info.get("height", 0))
+                                    if res_tag and res_tag not in existing:
+                                        existing.append(res_tag)
+                                    if not info.get("has_audio") and "无音频" not in existing:
+                                        existing.append("无音频")
+                                    if info.get("rotate") and str(info["rotate"]) not in existing:
+                                        existing.append(f"旋转{info['rotate']}度")
+                                    if info.get("audio_stream_count", 1) > 1 and "多音轨" not in existing:
+                                        existing.append("多音轨")
+                                    if info.get("has_subtitle") and "内嵌字幕" not in existing:
+                                        existing.append("内嵌字幕")
+                                    set_tags_for_video(md5_val, existing, tag_type="technical")
+                        except Exception:
+                            pass
 
-                    # HLS 切片 ( -c copy，秒级)
-                    from components.transcode import generate_hls
-                    generate_hls(vid, fp)
+                    if do_hls:
+                        from components.database.video import ensure_hls
+                        ensure_hls(vid, fp, _prob_info)
 
             # 断点: 每文件处理完写入
             _save_vcp({"index": i + 1, "total": total,                         "updated": updated, "inserted": inserted,

@@ -91,7 +91,11 @@ HLS目录    F:\MediaLibrary\cache\3\v001_hls\
 修复相关：
 - `_repair_one(rid)` — 单条修复，QThread 后台跑 `repair_record()`
 - `_repair_all()` — 勾选批量修复，LongWorker 循环 `repair_record()`
-- `_repair()` — 全库修复，`repair_library()` + 断点续扫对话框
+- `_repair()` — 全库修复（快速），从 `prefs.json` 读取选项，动态确认弹窗后启动
+- `_repair_options()` — 打开 `RepairOptionsDialog`，勾选后保存到 `dbN/prefs.json`，不启动修复
+- `RepairOptionsDialog` — 细粒度勾选弹窗，从 prefs.json 加载上次配置，确定后写回
+- `_repair_confirm_msg(opts)` — 根据勾选动态拼确认提示
+- `_fix_container(vid)` — 容器修复，对比前后时长验证有效性，返回三种状态（已修复/无需修/失败）
 
 ## 自我维护
 

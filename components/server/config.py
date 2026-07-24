@@ -50,7 +50,7 @@ IMAGE_MIME = {
     ".tiff": "image/tiff", ".ico": "image/x-icon",
 }
 
-_BEHIND_NGINX = True
+_BEHIND_NGINX = False  # nginx alias 在 Windows 上路径解析异常（盘符重复），直接用 FileResponse
 
 # ── 模板 ──
 from fastapi.templating import Jinja2Templates
