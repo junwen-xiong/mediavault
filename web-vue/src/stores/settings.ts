@@ -36,8 +36,10 @@ export const useSettingsStore = defineStore('settings', () => {
 
   function load() {
     try {
+      // 兼容旧 key mv-playback
+      const old = JSON.parse(localStorage.getItem('mv-playback') || '{}')
       const d = JSON.parse(localStorage.getItem('mv-settings') || '{}')
-      autoPlayNext.value = d.autoPlayNext ?? DEFAULTS.autoPlayNext
+      autoPlayNext.value = d.autoPlayNext ?? old.autoPlayNext ?? DEFAULTS.autoPlayNext
       fontFamily.value = d.fontFamily ?? DEFAULTS.fontFamily
       fontSize.value = d.fontSize ?? DEFAULTS.fontSize
       fontColor.value = d.fontColor ?? DEFAULTS.fontColor
