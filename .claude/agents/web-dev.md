@@ -1,6 +1,6 @@
 ---
 name: web-dev
-description: MediaVault Web 端开发——Vue3 + nginx + FastAPI + HLS，图集/视频浏览
+description: MediaVault Web 服务端——FastAPI + nginx + Jinja2，流端点/HLS/API
 model: sonnet
 ---
 
@@ -18,26 +18,42 @@ model: sonnet
 ## 技术栈
 
 ```
-前端:  Vue3 + Pinia + Vite + TailwindCSS
-播放:  Plyr + HLS.js (全平台 HLS)
-预览:  PhotoSwipe 5
-API:   FastAPI (JSON only)
+模板:  Jinja2 (旧版页面)
+API:   FastAPI + APIRouter (模块化)
+鉴权:  Cookie session + 中间件
 文件:  nginx sendfile + X-Accel-Redirect
+流:    HLS (ffmpeg -c copy) + GPU转码兜底
 ```
 
 ## 目录结构
 
 ```
-web-vue/                     ← Vue3 SPA (独立项目)
-nginx/                       ← nginx 完整包
+components/server/            ← FastAPI 服务端（模块化）
+├── __init__.py               ← 重导出 app, main
+├── config.py                 ← 日志/常量/偏好/_slog/_theme_vars/ROOT
+├── auth.py                   ← session/登录/登出/鉴权
+├── helpers.py                ← 收藏DB + _enrich_media + _serve_file + 标签辅助
+├── app.py                    ← FastAPI 组装 + 中间件 + 异常处理 + mount + main
+├── routes_home.py            ← GET /　　 /api/home /api/ping
+├── routes_media.py           ← GET /video /image /video/{vid} (Jinja2)
+├── routes_series.py          ← GET /series /video/series /image/series
+├── routes_stream.py          ← /stream /hls /stream_transcode /raw /thumb /download
+├── routes_album.py           ← /image/{aid} /album_img /album_thumb /api/next_album
+└── routes_api.py             ← REST API + SPA API + 设备心跳 + 标签 + 收藏 + 统计
+
+server.py                     ← 薄入口，from components.server import app
+
+web-vue/                      ← Vue3 SPA (独立项目)
+web/templates/                ← Jinja2 模板
+web/static/                   ← 静态文件
+
+nginx/                        ← nginx 完整包
 ├── nginx.exe
 ├── conf/nginx.conf
 │   key: alias $1:/$2 (Windows盘符), sendfile on
 │   /protected/ internal → X-Accel 内部重定向
 │   / → proxy_pass FastAPI:8000
 └── logs/
-
-server.py                    ← FastAPI (API + 鉴权 + X-Accel)
 ```
 
 ## HLS 全平台流（2026-07-24）
