@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref, onMounted, onUnmounted, watch } from 'vue'
 import Plyr from 'plyr'
+import Hls from 'hls.js'
 import 'plyr/dist/plyr.css'
 
 const props = defineProps<{
@@ -13,9 +14,27 @@ const emit = defineEmits<{ ended: [] }>()
 
 const videoRef = ref<HTMLVideoElement>()
 let player: Plyr | null = null
+let hls: Hls | null = null
+
+function setupHls(video: HTMLVideoElement, src: string) {
+  if (hls) { hls.destroy(); hls = null }
+  if (src.endsWith('.m3u8') && Hls.isSupported()) {
+    hls = new Hls()
+    hls.loadSource(src)
+    hls.attachMedia(video)
+    hls.on(Hls.Events.ERROR, (_event, _data) => {
+      // HLS error fallback — Plyr will try native
+      if (hls) { hls.destroy(); hls = null }
+      video.src = src
+    })
+  } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
+    video.src = src  // Safari native HLS
+  }
+}
 
 onMounted(() => {
   if (!videoRef.value) return
+  setupHls(videoRef.value, props.src)
   player = new Plyr(videoRef.value, {
     controls: ['play-large', 'play', 'progress', 'current-time', 'duration', 'mute', 'volume', 'captions', 'settings', 'pip', 'airplay', 'fullscreen'],
     settings: ['speed', 'quality'],
@@ -28,6 +47,7 @@ onMounted(() => {
 
 watch(() => props.src, (newSrc) => {
   if (player && newSrc) {
+    if (videoRef.value) setupHls(videoRef.value, newSrc)
     player.source = { type: 'video', sources: [{ src: newSrc }] }
     if (props.autoplay) {
       setTimeout(() => player?.play(), 300)
@@ -36,6 +56,7 @@ watch(() => props.src, (newSrc) => {
 })
 
 onUnmounted(() => {
+  if (hls) { hls.destroy(); hls = null }
   if (player) {
     player.destroy()
     player = null

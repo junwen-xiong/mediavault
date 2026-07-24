@@ -10,6 +10,7 @@
   },
   "dependencies": {
     "axios": "^1.7.0",
+    "hls.js": "^1.6.16",
     "photoswipe": "^5.4.0",
     "pinia": "^2.2.0",
     "plyr": "^3.7.0",
