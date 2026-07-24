@@ -20,14 +20,9 @@ npx vite build    # 生产构建 → dist/
 
 ## 技术栈
 
-```
-Vue3 + TypeScript + Vite
-Pinia (状态管理)
-Vue Router (history mode, base=/app/)
-TailwindCSS 4 (@tailwindcss/vite)
-Axios (API)
-Plyr + HLS.js (视频播放，全平台 HLS)
-```
+Vue3 + TypeScript + Vite + Pinia + Vue Router + TailwindCSS 4 + Axios + Plyr + HLS.js
+
+---
 
 ## 目录结构
 
@@ -35,119 +30,264 @@ Plyr + HLS.js (视频播放，全平台 HLS)
 web-vue/src/
 ├── main.ts / App.vue / style.css
 ├── router/index.ts              ← base=/app/, localStorage 登录守卫
-├── api/                         ← API 层（按领域拆分）
-│   ├── client.ts                ← axios 实例 + 401 拦截器
-│   ├── home.ts                  ← 首页
-│   ├── video.ts                 ← 视频
-│   ├── album.ts                 ← 图集
-│   ├── tag.ts                   ← 标签 + 收藏
-│   ├── series.ts                ← 系列
-│   ├── auth.ts                  ← 登录 + 统计
-│   └── index.ts                 ← barrel 重导出（向后兼容）
-├── composables/                 ← 组合式函数
-│   └── useFormat.ts             ← 格式化（文件大小/时长/码率）
-├── stores/                      ← Pinia
-│   ├── theme.ts                 ← 皮肤切换
+├── api/                         ← 按领域拆分
+│   ├── client.ts                ← axios 实例 + 401
+│   ├── home.ts / video.ts / album.ts / tag.ts / series.ts / auth.ts
+│   └── index.ts                 ← barrel 重导出
+├── composables/
+│   └── useFormat.ts             ← formatFileSize/Duration/Bitrate/Meta
+├── stores/
+│   ├── theme.ts                 ← 强调色 + 背景纹理
+│   ├── settings.ts              ← 播放/字体设置
 │   ├── fav.ts                   ← 收藏
-│   ├── tags.ts                  ← 标签颜色表（hydrate/getColor）
-│   └── settings.ts              ← 自动播放下一集等
+│   └── tags.ts                  ← 标签颜色表 (hydrate + getColor)
 ├── components/
-│   ├── AppTopbar.vue            ← 顶栏 Logo + 设置 + 登出（无导航链接）
-│   ├── ParticleBg.vue           ← Canvas 粒子背景
-│   ├── TagChip.vue              ← 标签芯片（全局 .tag-chip CSS）
-│   ├── TagFilterButton.vue      ← 标签筛选按钮+弹窗（v-model 复用）
+│   ├── AppTopbar.vue            ← Logo + 设置 + 登出（无导航链接）
+│   ├── ParticleBg.vue           ← Canvas 粒子
+│   ├── TagChip.vue              ← 标签芯片（样式走全局 style.css）
+│   ├── TagFilterButton.vue      ← 标签筛选按钮+弹窗（v-model，筛选+编辑共用）
 │   ├── VideoPlayer.vue          ← Plyr + HLS.js
-│   ├── AlbumCard.vue            ← 图集卡片
-│   └── SettingsModal.vue        ← 设置弹窗
+│   ├── AlbumCard.vue            ← 图集卡片（毛玻璃+动画+标签颜色）
+│   └── SettingsModal.vue        ← 设置弹窗（3 tab + min-height 等高）
 └── views/
-    ├── LoginView.vue
-    ├── HomeView.vue
-    ├── VideoListView.vue        ← 筛选栏 + 毛玻璃卡片 + 标签着色
-    ├── VideoDetailView.vue      ← 播放器 + 标签编辑 + 上下文播放列表
-    ├── AlbumListView.vue        ← 同上图集版
-    ├── AlbumDetailView.vue      ← 大图浏览 + PhotoSwipe + 标签编辑
-    ├── AlbumGalleryView.vue     ← 画廊无限滚动
-    ├── SeriesListView.vue       ← 系列四宫格
-    └── NotFoundView.vue
+    ├── LoginView / HomeView
+    ├── VideoListView / VideoDetailView
+    ├── AlbumListView / AlbumDetailView / AlbumGalleryView
+    ├── SeriesListView / NotFoundView
 ```
 
 ## 导入约定
 
-- **新代码**: 从领域模块导入 → `import { fetchVideos } from '@/api/video'`
-- **格式化**: 统一用 `@/composables/useFormat`
-- **标签颜色**: 统一走 `useTagsStore().getColor(name)`，不硬编码
+- 从领域模块导入：`import { fetchVideos } from '@/api/video'`
+- 格式化统一走 `@/composables/useFormat`
+- 标签颜色统一走 `useTagsStore().getColor(name)`，不硬编码
+- 设置数据统一走对应 store，组件不自己管理持久化
 
 ---
 
-## 视觉设计规范
+## 核心设计规范
 
-### 设计语言
-
-暗色底 + Canvas 粒子 + 毛玻璃（backdrop-filter）+ 虹彩 Logo。
-
-### Logo
-
-- 字体：`Cinzel Decorative` 900 字重，52px
-- 渐变：8色对角（白→紫→蓝→青绿→金→粉→紫→蓝→白），`background-size: 250%`
-- 动画：`logoShimmer` 5s 流光，`background-position` 移动
-- 发光：`drop-shadow(0 0 32px rgba(255,255,255,0.25))`
-- dot：12px 白色圆点 + 双重 glow
-
-### 场景色系
+### 场景色系（全局不变）
 
 | 场景 | 主色 | 位置 |
 |------|------|------|
-| 视频 | `#60a5fa` 蓝 | 卡片标题/hover发光、搜索框 |
-| 图集 | `#e9a040` 琥珀金 | 卡片标题/hover发光、排序下拉 |
-| 标签/编辑 | `#a855f7` 紫 | 标签芯片选中、标签弹窗 |
-| 筛选 | `#ff4088` 玫红 | 筛选按钮渐变、收藏按钮 |
-| 系列 | 紫调 | 系列按钮/卡片 hover |
+| 视频 | `#60a5fa` 蓝 | 卡片标题、hover 发光、搜索框 |
+| 图集 | `#e9a040` 琥珀金 | 卡片标题、hover 发光、排序下拉 |
+| 标签/编辑 | `#a855f7` 紫 | 标签选中、标签弹窗 |
+| 筛选 | `#ff4088` 玫红 | 筛选按钮、收藏按钮 |
+| 时长 | `#60a5fa` 蓝 | 视频详情 meta |
+| 大小 | `#34d399` 绿 | 视频详情 meta |
+| 日期 | `#a78bfa` 紫 | 视频详情 meta |
+| 路径 | `#a78bfa` 紫 | 详情页路径文本 |
+| 喜欢 | `#e94560` 红 | 收藏心形 |
+| 推荐标题 | `#e9a040` 金 | 相关推荐 h4 |
+| 文件名字色 | `#93c5fd` 浅蓝 | 详情页文件名 |
+| 返回链接 | `#60a5fa` 蓝 | 详情页返回按钮 |
 
-### 筛选栏控件色彩规范
+### 筛选栏控件色彩
 
 ```
 搜索框:     蓝底 #0a1628 / 蓝边框 rgba(96,165,250,0.25) / 蓝字 #bfdbfe
 下拉框:     琥珀底 #1a1008 / 琥珀边框 rgba(233,160,64,0.25) / 金字 #f0c878
 标签按钮:   紫底 #1a1028 / 紫边框 rgba(168,85,247,0.25) / 紫字 #c0a8e0
-筛选按钮:   玫红渐变 #ff4088 → #c82864
-收藏按钮:   玫红底 #1a0810 / 玫红边框 rgba(233,69,96,0.2)
+筛选按钮:   玫红渐变
+收藏按钮:   玫红底 #1a0810 / 玫红边框
 系列按钮:   紫底 / 紫边框
 ```
 
 ### 毛玻璃层次
 
-```
-顶栏:       blur(16px) saturate(180%), background 85%透明
-筛选栏:     blur(16px) saturate(140%), background 78%透明
-卡片:       blur(6px), background 82%透明
-标签弹窗:   blur(24px), background rgba(10,15,26,.97)
-```
+| 层级 | blur | 背景透明度 |
+|------|------|-----------|
+| 顶栏 | 16px saturate(180%) | 85% |
+| 筛选栏 | 16px saturate(140%) | 78% |
+| 卡片 | 6px | 100% var(--card) |
+| 标签弹窗 | 24px | rgba(10,15,26,.97) |
 
 ### 卡片规范
 
-```
-网格:     grid auto-fill minmax(260px, 1fr), gap 16px
-缩略图:   156px 固定高
-背景:     半透明 + blur(6px) 毛玻璃
-hover:    translateY(-4px) + 场景色 glow + 封面 scale(1.05)
-动画:     cardFadeUp 逐个淡入，staggered delay
-badge:    左上"视频/图集"标签 + 右上时长/张数
-文件名:   13px bold，视频蓝 #93c5fd / 图集金 #f0b860
-meta:     时长(clock SVG) + 文件大小
-标签芯片: 每个用真实颜色(borderColor+color)，最多3个
-```
+- 网格: `grid auto-fill minmax(260px, 1fr)` gap 16px
+- 缩略图: 156px 固定高度
+- 背景: `var(--card)` 纯色 + blur(6px)
+- hover: translateY(-4px) + 场景色 box-shadow + 封面 scale(1.05)
+- 动画: `cardFadeUp` 逐个淡入，CSS `animation-delay` 错开
+- 徽章: 左上类型 + 右上时长/张数，毛玻璃底
+- 文件名: 13px bold，视频蓝 `#93c5fd` / 图集金 `#f0b860`
+- meta: clock SVG + 文件大小
+- 标签: 每个用真实颜色 `tagsStore.getColor(t)`，inline style 写 `borderColor` + `color`
 
-### 标签交互
+### Logo 规范
 
-**全局规则**：统一的标签交互语言，整个应用一致。
+- 字体: `Cinzel Decorative` 900 字重，52px
+- 渐变: 8 色对角 `linear-gradient(135deg, ...)` `background-size: 250%`
+- 动画: `logoShimmer` 5s background-position 流动
+- 发光: `drop-shadow(0 0 32px rgba(255,255,255,0.25))`
+- dot: 12px 白色 + 双重 box-shadow
 
-- **未选中**：灰暗 `color: #4a5568`，背景几乎不可见 `rgba(255,255,255,0.02)`
-- **选中**：亮色 `color: #e0c8ff`，紫色背景 `rgba(168,85,247,0.28)`，紫边框 `#c084fc`，发光 `box-shadow: 0 0 12px`
-- **选中+颜色**：使用标签自身 color 属性（后端分配），加半透明背景
+---
+
+## 标签交互（全局统一）
+
+**视觉规则**：未选中 = 灰暗，选中 = 亮色 + 标签自身颜色
+
+- 全局样式在 `style.css` `.tag-chip` / `.tag-chip.active`
+- 组件 `TagChip.vue` 不写重复 CSS，只保留 `.tag-x` 关闭按钮样式
+- 选中时 inline style 写入标签的 `color` + `borderColor` + 半透明 `background`
+- 未选中时不设 inline style，走全局灰暗 CSS
 
 **组件复用**：
-- `TagFilterButton` — 列表筛选 + 详情编辑用同一组件，v-model 绑定选中标签
-- `TagChip` — 全局 `.tag-chip` CSS 控制样式，不在组件内重复定义
+- `TagFilterButton` — 标签按钮+弹窗，`v-model` 绑定选中标签，`allTags` 传入可用标签
+- 列表筛选和详情编辑用同一个 `TagFilterButton`，不再用 `TagEditor`
+
+---
+
+## 视频播放（HLS）
+
+- hls.js **始终激活**（`Hls.isSupported()` 即用，不检查 URL 后缀 `.m3u8`）
+- 流 URL: `/stream/{vid}` → 后端返回 M3U8
+- autoplay: 监听 `Hls.Events.MANIFEST_LOADED` 再 `play()`，不用 `setTimeout`
+- 不调 `player.source = ...`（与 hls.js 的 MSE 管理冲突）
+- `<video playsinline preload="auto" controls crossorigin>`
+
+## 播放列表上下文传递
+
+视频详情页的播放列表必须反映进入时的筛选上下文：
+
+- 列表页卡片 `:to="{ path, query: route.query }"` 传递所有筛选参数
+- 详情页 `load()` 传递 `search/tags/sort/fav/dur/series` → 后端构建对应播放列表
+- prev/next 导航保持 `route.query`
+- 播放列表侧边栏链接保持 `route.query`
+- 推荐卡片跳转保持 `route.query`
+
+---
+
+## 各页面配色明细
+
+### 视频列表页 (`VideoListView.vue`)
+
+| 元素 | 颜色 | 说明 |
+|------|------|------|
+| 搜索框底 | `#0a1628` 70%透明 | 蓝黑底 |
+| 搜索框边框 | `rgba(96,165,250,0.25)` | 蓝调 |
+| 搜索框文字 | `#bfdbfe` | 浅蓝白 |
+| 搜索框 focus | `#60a5fa` + glow | 蓝光 |
+| 下拉框底 | `#1a1008` 70%透明 | 琥珀黑底 |
+| 下拉框边框 | `rgba(233,160,64,0.25)` | 琥珀调 |
+| 下拉框文字 | `#f0c878` | 浅金 |
+| 标签按钮底 | `#1a1028` 70%透明 | 紫黑底 |
+| 标签按钮边框 | `rgba(168,85,247,0.25)` | 紫调 |
+| 标签按钮文字 | `#c0a8e0` | 淡紫 |
+| 筛选按钮 | 玫红渐变 `#ff4088`→`#c82864` | |
+| 收藏按钮底 | `#1a0810` 60%透明 | 玫红黑底 |
+| 收藏按钮边框 | `rgba(233,69,96,0.2)` | |
+| 收藏激活 | `rgba(233,69,96,0.18)` + 红发光 | |
+| 系列按钮 | `#1a1028` 60% + 紫边框 | |
+| 卡片底 | `var(--card)` 纯色 | |
+| 卡片 hover | `--blue` 边框 + `rgba(96,165,250,0.12)` 蓝发光 | |
+| 卡片标题 | `#93c5fd` hover→`#bfdbfe` | |
+| 卡片时长 | `#93c5fd` | badge 蓝字 |
+| 卡片文件大小 | `#b0c8e0` | meta val |
+| 卡片标签 | 标签自身 color (inline) | 有颜色就用 |
+
+### 图集列表页 (`AlbumListView.vue`)
+
+同视频列表，差异：卡片 hover 琥珀 `--amber` + `rgba(233,160,64,0.12)`，排序下拉+卡片标题琥珀系。
+
+### 视频详情页 (`VideoDetailView.vue`)
+
+| 元素 | 颜色 |
+|------|------|
+| 返回按钮 | `#60a5fa` |
+| 文件名 | `#93c5fd` bold |
+| 位置指示 | `#60a5fa` |
+| nav 按钮 | `#93c5fd` hover→`#bfdbfe` |
+| 收藏心形 | `#e94560` 红 |
+| 标签芯片行 | 标签自身色 (active) |
+| 标签行底 | `var(--card)` |
+| 保存标签按钮 | 紫色渐变 `#a855f7`→`#7c3aed` |
+| meta 时长 | `#60a5fa` 蓝 |
+| meta 编码 | `#e9a040` 金 |
+| meta 分辨率 | `#a78bfa` 紫 |
+| meta 大小 | `#34d399` 绿 |
+| meta 码率 | `#34d399` 绿 |
+| meta 日期 | `#a78bfa` 紫 |
+| 文件路径 | `#a78bfa` 紫 |
+| 推荐标题 | `#e9a040` 金 bold |
+| 推荐卡片 hover | `--blue` 蓝边框 |
+
+### 图集详情页 (`AlbumDetailView.vue`)
+
+| 元素 | 颜色 |
+|------|------|
+| 返回按钮 | `#f0b860` 琥珀 |
+| 图集名 | `#f0c878` 金 |
+| 张数 | `#a08050` |
+| nav 按钮 | 琥珀边框+文字 |
+| 画廊按钮 | `rgba(233,160,64,0.2)` 琥珀底 |
+| 缩略图条 | 琥珀边框+发光（active） |
+| meta 文件大小 | `#34d399` 绿 |
+| meta 数量 | `#60a5fa` 蓝 |
+| meta 路径 | `#a78bfa` 紫 |
+| 推荐标题 | `#e9a040` 金 |
+
+### 系列列表页 (`SeriesListView.vue`)
+
+| 元素 | 颜色 |
+|------|------|
+| tab 按钮 | `var(--card)` → active `rgba(168,85,247,0.15)` |
+| 卡片 hover | 紫边框 `#a855f7` + 紫发光 |
+| 缩略图区 | `#0a0f1a` 深色底 |
+
+### 顶栏 (`AppTopbar.vue`)
+
+| 元素 | 颜色 |
+|------|------|
+| Logo | 8 色渐变 `background-clip: text`，52px，Cinzel Decorative 900 |
+| Logo 发光 | `drop-shadow(0 0 32px rgba(255,255,255,0.25))` |
+| dot | 白色 12px + `0 0 16px rgba(255,255,255,0.7)` |
+| 设置/登出按钮 | `var(--text-dim)` → hover white |
+
+### 设置弹窗 (`SettingsModal.vue`)
+
+| 元素 | 颜色 |
+|------|------|
+| 底 | `var(--surface)` |
+| tab active | `var(--accent-color)` 下划线+文字 |
+| chip active | `var(--accent)` 背景 + `#000` 文字 |
+| swatch active | 白边框 + `var(--accent-color)` box-shadow |
+| toggle on | `var(--accent)` 背景 |
+| 应用按钮 | inline `theme.accent` 背景 |
+| 滑块 | `accent-color: var(--accent)` |
+
+### 标签弹窗 (`TagFilterButton.vue`)
+
+| 元素 | 颜色 |
+|------|------|
+| 弹窗底 | `rgba(10,15,26,.97)` |
+| 弹窗边框 | `rgba(168,85,247,0.2)` |
+| 搜索框底 | `#1a1028` 60%透明 |
+| 搜索框 focus | `#a855f7` + 紫发光 |
+| TagChip 未选 | `#4a5568` 字 + 几乎不可见背景 |
+| TagChip 选中 | `#e0c8ff` 字 + `rgba(168,85,247,0.28)` 底 + `#c084fc` 边框 + 紫发光 |
+
+---
+
+## 强调色/皮肤系统
+
+### 架构
+
+- 不需要配色方案（暗底始终不变）
+- 用户只选一个强调色，影响全站 accent + bg/surface/card 色调
+- 背景三层染色：`bg = mixColor(#000, accent, 0.15)`, `surface = mixColor(#000, accent, 0.22)`, `card = mixColor(#000, accent, 0.32)`
+- 选色不立即生效，点「应用」才 commit（`save()` + `apply()`）
+- `apply()` 往 `document.documentElement` 写 `--accent` / `--accent-color` / `--bg` / `--surface` / `--card`
+- body 设 `transition: background-color 0.5s ease` 平滑过渡
+
+### 踩过的坑
+
+1. **强调色 vs 配色方案**：最初设计了 8 套配色方案 + 独立强调色选项，用户困惑。最终简化为：暗底不变 + 只选强调色。
+2. **渐变 accent**：CSS 渐变字符串设到 `--accent`，用 `var(--accent)` 在 `color`/`border-color` 上不生效（只认 background）。尝试过双变量（`--accent` + `--accent-color`）、注入 `<style>` 标签、DOM querySelector 写 style，均因 Vue scoped CSS 优先级和时机问题失败。最终删掉渐变方案。
+3. **背景染色 visibility**：JS `color-mix()` CSS 函数有浏览器兼容问题；JS 手动 `mixColor` 虽能用但混出来的颜色用户不满意。根源：强调色混黑色做底，本质上是"买家秀 vs 卖家秀"——选色器里小色块 vs 全屏大面积，视觉差异巨大。其他 App 用的是动画粒子/光晕而非改背景色。
 
 ---
 
@@ -161,91 +301,46 @@ meta:     时长(clock SVG) + 文件大小
 | `/app/video/{vid}` | 视频详情+播放 |
 | `/app/image` | 图集列表 |
 | `/app/image/{aid}` | 图集详情 |
-| `/app/image/{aid}/gallery` | 画廊无限滚动 |
+| `/app/image/{aid}/gallery` | 画廊 |
 | `/app/series` | 系列列表 |
-
----
-
-## 关键交互要求
-
-### 播放列表上下文传递
-
-视频详情页的播放列表必须反映进入时的筛选上下文：
-
-- 列表→详情：`RouterLink :to="{ path, query: route.query }"` 传递所有筛选参数
-- 详情 API：`load()` 传递 `search/tags/sort/fav/dur/series` → 后端构建对应播放列表
-- prev/next：`router.push({ path, query: route.query })` 保持上下文
-- 播放列表侧边栏：同上
-- 推荐卡片：同上
-
-**效果**：系列→系列内循环，搜索→搜索结果内循环，标签筛选→筛选结果内循环。
-
-### HLS 视频播放
-
-- hls.js 始终激活（`Hls.isSupported()` 即用，不检查 URL 后缀）
-- 流 URL: `/stream/{vid}` → 后端返回 M3U8
-- autoplay: 监听 `Hls.Events.MANIFEST_LOADED` 后再 `play()`
-- 不做 `player.source = ...`（与 MSE 冲突）
-- `<video playsinline preload="auto" controls crossorigin>`
-
-### 标签编辑
-
-详情页使用 `TagFilterButton`（与列表筛选同一组件）：
-- 显示已选标签 chip 行
-- 🏷 标签按钮（显示选中数） + 保存标签按钮，同一行 flex 对齐
-- 点击弹出下拉框，亮=已选、灰=未选，点即切换
-- 点保存标签调用 API
-
-### 系列封面
-
-每系列显示前4个视频/图集封面缩略图（2×2 四宫格）。
-后端 `/api/series` 必须附带 `thumbs` 数组。
 
 ---
 
 ## 构建优化
 
-`vite.config.ts` 配置 `manualChunks`：
-```
-hls.js      522KB  → 仅视频详情页加载
-plyr        113KB  → 仅视频详情页加载
-photoswipe   60KB  → 仅图集详情页加载
-vue-vendor   97KB  → 全站缓存（Vue+Pinia+Router）
-```
+`vite.config.ts` manualChunks:
+- `hls.js` 522KB → 仅视频详情加载
+- `plyr` 113KB → 仅视频详情加载
+- `photoswipe` 60KB → 仅图集详情加载
+- `vue-vendor` 97KB → 全站缓存
 
 ## 后端 API 依赖
 
 | 端点 | 说明 |
 |------|------|
-| `POST /api/login` | SPA 登录 (JSON) |
-| `GET /api/home` | 首页数据 |
-| `GET /api/videos` | 视频列表（支持 search/tags/sort/fav/dur） |
-| `GET /api/video/{vid}` | 视频详情（支持 series/search/tags 构建播放列表） |
+| `GET /api/videos` | 视频列表（search/tags/sort/fav/dur） |
+| `GET /api/video/{vid}` | 视频详情（series/search/tags 构建播放列表） |
 | `GET /api/albums` | 图集列表 |
 | `GET /api/album/{aid}` | 图集详情 |
 | `GET /api/tags` | 标签列表（含 color） |
-| `GET /api/series` | 系列列表（含 thumbs） |
-| `POST /api/favorite/{hash}` | 切换收藏 |
+| `GET /api/series` | 系列列表（需含 thumbs） |
+| `POST /api/login` | SPA 登录 |
+| `POST /api/favorite/{hash}` | 收藏切换 |
 
 ## nginx
 
-必须通过 nginx 代理（`localhost:80` → `127.0.0.1:8000`）。
-
-关键配置：
-- `proxy_buffering off` — HLS 分片流必须关闭缓冲
-- `proxy_http_version 1.1` + `Connection ""` — 保持长连接
-- `/hls` 路径也代理到 FastAPI
+必须通过 nginx 代理（:80 → :8000）。关键：`proxy_buffering off`、`proxy_http_version 1.1`、`/hls` 路径。
 
 ## 注意事项
 
-1. **标签颜色走 store**：`tagsStore.hydrate(tags)` 后 `tagsStore.getColor(name)`
-2. **路由 base 是 `/app/`**，`vite.config.ts` 和 `router/index.ts` 必须一致
-3. **详情页 watcher**：`watch(vid/aid)` 加 `if (!newVal) return` 防卸载时无效请求
-4. **共享模块**：标签/格式化/筛选条用组件复用，不在各 view 里重复
-5. **旧版 CSS 是验证过的**：卡片/筛选栏/标签样式直接从旧版 `web/templates/` 移植，不改配色
-6. **`playsinline` 必须加**
-7. **构建**: `npx vite build`，每次改完必须构建生效
+1. 标签颜色走 `tagsStore.hydrate(tags)` → `tagsStore.getColor(name)`
+2. 每次改完必须 `npx vite build`，构建到 `dist/`
+3. 改后端 `.py` 文件必须重启 FastAPI
+4. 详情页 `watch(vid/aid)` 必须加 `if (!newVal) return`
+5. 旧版 CSS（`web/templates/`）是验证过的配色，不要随意改色值
+6. 新组件优先复用，同功能不同页面用同一组件
+7. 构建跳过 `vue-tsc`（有预存 TS 错误）
 
 ## 自我维护
 
-**每次改 web-vue/ 后，检查本文件是否需要更新。**
+每次改 `web-vue/` 后检查本文件是否需要更新。
