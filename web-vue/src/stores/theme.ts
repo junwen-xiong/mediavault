@@ -31,6 +31,8 @@ function mixColor(c1: string, c2: string, ratio: number): string {
 
 export const useThemeStore = defineStore('theme', () => {
   const accent = ref('#00b894')
+  const cardColor = ref('#1a2035')  // 卡片色
+  const cardAlpha = ref(0.45)       // 卡片亮度 0.2~0.7
   const bg = ref<BgName>('none')
   const bgImage = ref('')
   const bgFit = ref('cover')
@@ -40,6 +42,8 @@ export const useThemeStore = defineStore('theme', () => {
     try {
       const d = JSON.parse(localStorage.getItem('mv-theme') || '{}')
       if (d.accent) accent.value = d.accent
+      if (d.cardColor) cardColor.value = d.cardColor
+      if (d.cardAlpha) cardAlpha.value = d.cardAlpha
       if (d.bg) bg.value = d.bg
       if (d.bgImage) bgImage.value = d.bgImage
       if (d.bgFit) bgFit.value = d.bgFit
@@ -49,7 +53,7 @@ export const useThemeStore = defineStore('theme', () => {
 
   function save() {
     localStorage.setItem('mv-theme', JSON.stringify({
-      accent: accent.value, bg: bg.value,
+      accent: accent.value, cardColor: cardColor.value, cardAlpha: cardAlpha.value, bg: bg.value,
       bgImage: bgImage.value, bgFit: bgFit.value, bgOpacity: bgOpacity.value,
     }))
   }
@@ -67,7 +71,7 @@ export const useThemeStore = defineStore('theme', () => {
     // 黑底叠强调色：bg 15% / surface 22% / card 32%
     root.style.setProperty('--bg', mixColor('#000000', accent.value, 0.15))
     root.style.setProperty('--surface', mixColor('#000000', accent.value, 0.22))
-    root.style.setProperty('--card', mixColor('#000000', accent.value, 0.32))
+    root.style.setProperty('--card', mixColor('#000000', cardColor.value, cardAlpha.value))
 
     root.setAttribute('data-theme', 'dark')
     root.setAttribute('data-bg', bg.value)
@@ -88,5 +92,5 @@ export const useThemeStore = defineStore('theme', () => {
   load()
   apply()
 
-  return { accent, bg, bgImage, bgFit, bgOpacity, setAccent, setBg, commit, apply, load, save }
+  return { accent, cardColor, cardAlpha, bg, bgImage, bgFit, bgOpacity, setAccent, setBg, commit, apply, load, save }
 })

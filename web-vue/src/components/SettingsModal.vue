@@ -43,13 +43,28 @@ function handleOverlay(e: MouseEvent) {
             <span v-for="b in bgs" :key="b.key" :class="['chip', { active: theme.bg === b.key }]" @click="theme.setBg(b.key)">{{ b.label }}</span>
           </div>
 
-          <h3>强调色</h3>
+          <h3>背景色</h3>
           <div class="palette">
             <button v-for="c in PALETTE" :key="c" :class="['swatch', { active: theme.accent === c }]" :style="{ background: c }" @click="theme.setAccent(c)"></button>
             <label class="swatch picker" :style="{ background: theme.accent }">
               <span>+</span>
               <input type="color" :value="theme.accent" @input="theme.setAccent(($event.target as HTMLInputElement).value)" />
             </label>
+          </div>
+
+          <h3>卡片颜色</h3>
+          <div class="palette">
+            <button v-for="c in PALETTE" :key="c" :class="['swatch', { active: theme.cardColor === c }]" :style="{ background: c }" @click="theme.cardColor = c"></button>
+            <label class="swatch picker" :style="{ background: theme.cardColor }">
+              <span>+</span>
+              <input type="color" :value="theme.cardColor" @input="theme.cardColor = ($event.target as HTMLInputElement).value" />
+            </label>
+          </div>
+          <div class="font-size-row" style="margin-top:8px">
+            <span class="fs-label">暗</span>
+            <input type="range" min="0.2" max="0.7" step="0.05" :value="theme.cardAlpha" @input="theme.cardAlpha = Number(($event.target as HTMLInputElement).value)" class="fs-slider" />
+            <span class="fs-label fs-big">亮</span>
+            <span class="fs-val">{{ Math.round(theme.cardAlpha * 100) }}%</span>
           </div>
 
           <button class="apply-btn" :style="{ background: theme.accent, color: '#000' }" @click="theme.commit()">应用</button>

@@ -300,12 +300,13 @@ web-vue/src/
 
 ### 架构
 
-- 不需要配色方案（暗底始终不变）
-- 用户只选一个强调色，影响全站 accent + bg/surface/card 色调
-- 背景三层染色：`bg = mixColor(#000, accent, 0.15)`, `surface = mixColor(#000, accent, 0.22)`, `card = mixColor(#000, accent, 0.32)`
+- **背景色**（24 色板 + 取色器）：控制页面底色 + UI 高亮（`--accent` / `--bg` / `--surface`）
+- **卡片颜色**（独立 24 色板 + 取色器 + 亮度滑块 20%~70%）：独立于背景色，控制 `--card`
+- **背景纹理**（纯色/渐变/网点/网格）
 - 选色不立即生效，点「应用」才 commit（`save()` + `apply()`）
-- `apply()` 往 `document.documentElement` 写 `--accent` / `--accent-color` / `--bg` / `--surface` / `--card`
+- `apply()` 往 `document.documentElement` 写 CSS 变量
 - body 设 `transition: background-color 0.5s ease` 平滑过渡
+- 卡片背景 = `mixColor(#000, cardColor, cardAlpha)`，默认 `#1a2035` + 45%
 
 ### 踩过的坑
 
