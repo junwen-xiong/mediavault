@@ -2,11 +2,13 @@
 import { ref, onMounted } from 'vue'
 import { RouterLink } from 'vue-router'
 import { fetchHome, type RecentVideo, type RecentAlbum } from '@/api/home'
+import { fetchTags, type TagInfo } from '@/api/tag'
 
 const videoCount = ref(0)
 const imageCount = ref(0)
 const recentVideos = ref<RecentVideo[]>([])
 const recentAlbums = ref<RecentAlbum[]>([])
+const hotTags = ref<TagInfo[]>([])
 
 onMounted(async () => {
   try {
@@ -15,6 +17,10 @@ onMounted(async () => {
     imageCount.value = data.image_count
     recentVideos.value = data.recent_videos
     recentAlbums.value = data.recent_albums
+  } catch { /* ignore */ }
+  try {
+    const tags = await fetchTags()
+    hotTags.value = tags.filter(t => t.count > 5).slice(0, 8)
   } catch { /* ignore */ }
 })
 </script>
@@ -50,6 +56,25 @@ onMounted(async () => {
         </div>
         <h2>音乐</h2>
         <span class="hint">即将推出</span>
+      </div>
+    </div>
+
+    <!-- 分类浏览 -->
+    <div v-if="hotTags.length" class="recent-section">
+      <h3>
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" class="section-icon"><circle cx="12" cy="12" r="3"/><path d="M12 2l2.5 6.5L21 9l-5 4 1.5 7L12 16.5 6.5 20 8 13l-5-4 6.5-.5z"/></svg>
+        分类浏览
+      </h3>
+      <div class="media-row">
+        <RouterLink
+          v-for="t in hotTags" :key="t.name"
+          :to="`/video?tags=${encodeURIComponent(t.name)}&sort=newest`"
+          class="tag-card"
+          :style="{ borderColor: t.color || '#596880' }"
+        >
+          <span class="tag-card-name" :style="{ color: t.color || '#a0a0c0' }">{{ t.name }}</span>
+          <span class="tag-card-count">{{ t.count }} 个</span>
+        </RouterLink>
       </div>
     </div>
 
@@ -266,6 +291,18 @@ onMounted(async () => {
 .album-card .mc-name { color: #f0b860; }
 .album-card .mc-meta { color: #a08050; }
 .album-ph { color: var(--amber); }
+
+/* 分类标签卡 */
+.tag-card {
+  flex: 0 0 120px; height: 72px;
+  background: var(--card); border: 1px solid;
+  border-radius: 12px; text-decoration: none;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
+  transition: all .25s;
+}
+.tag-card:hover { transform: translateY(-3px); box-shadow: 0 8px 20px rgba(0,0,0,.3); }
+.tag-card-name { font-size: 13px; font-weight: 700; }
+.tag-card-count { font-size: 10px; color: var(--text-muted); }
 
 /* 底部统计 */
 .footer { text-align: center; margin-top: 52px; animation: fadeUp .7s ease .4s both; }

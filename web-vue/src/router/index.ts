@@ -56,6 +56,12 @@ const router = createRouter({
       meta: { particleCount: 40 },
     },
     {
+      path: '/series/:name',
+      name: 'series-detail',
+      component: () => import('@/views/SeriesDetailView.vue'),
+      meta: { particleCount: 20 },
+    },
+    {
       path: '/:pathMatch(.*)*',
       name: 'not-found',
       component: () => import('@/views/NotFoundView.vue'),

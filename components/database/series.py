@@ -208,7 +208,7 @@ def list_all_series() -> list[dict]:
                 groups[name] = {"name": name, "video_count": 0,
                                 "image_count": cnt, "total": cnt}
 
-    return sorted(groups.values(), key=lambda g: g["name"])
+    return sorted(groups.values(), key=lambda g: (-g["total"], g["name"]))
 
 
 def get_item_series(item_id: str, item_type: str = "video") -> list[str]:

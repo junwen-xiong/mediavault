@@ -31,7 +31,7 @@ const filtered = () => {
     <div class="series-grid">
       <RouterLink
         v-for="s in filtered()" :key="s.name"
-        :to="`/video?search=${encodeURIComponent(s.name)}&sort=newest`"
+        :to="`/series/${encodeURIComponent(s.name)}`"
         class="series-card"
       >
         <div class="sc-thumbs">

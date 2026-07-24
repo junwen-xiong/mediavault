@@ -194,10 +194,9 @@ onMounted(() => {
 
 .filter-bar {
   padding: 16px 0 18px;
-  background: color-mix(in srgb, var(--surface) 78%, transparent);
-  backdrop-filter: blur(16px) saturate(140%);
-  -webkit-backdrop-filter: blur(16px) saturate(140%);
-  border-bottom: 1px solid color-mix(in srgb, #fff 5%, var(--border) 60%);
+  position: sticky; top: 64px; z-index: 40;
+  background: rgba(11, 17, 32, 0.92);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
 }
 .filter-bar form { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 .filter-bar input[type=text] {
