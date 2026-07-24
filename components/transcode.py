@@ -88,13 +88,9 @@ def cache_path(vid: str, suffix: str = "") -> str:
 
 
 def hls_dir(vid: str, video_path: str = "") -> str:
-    """HLS 切片目录 — {库}/cache/hls/{桶号}/{vid}/，桶号跟随视频存储桶。"""
-    bucket = "1"
-    if video_path:
-        b = os.path.basename(os.path.dirname(video_path))
-        if b.isdigit():
-            bucket = b
-    return os.path.join(_cache_dir(), "hls", bucket, vid)
+    """HLS 切片目录 — {库}/cache/{桶号}/{vid}_hls/，桶号直接取自视频路径。"""
+    bucket = os.path.basename(os.path.dirname(video_path)) if video_path else "1"
+    return os.path.join(_cache_dir(), bucket, f"{vid}_hls")
 
 
 def clear_cache() -> int:
@@ -102,26 +98,21 @@ def clear_cache() -> int:
     count = 0
     if not os.path.isdir(base):
         return 0
-    # 数字桶缓存（转码 .mp4）
+    import shutil
     for bucket in os.listdir(base):
         bd = os.path.join(base, bucket)
         if not os.path.isdir(bd) or not bucket.isdigit():
             continue
         for fn in os.listdir(bd):
+            fp = os.path.join(bd, fn)
             try:
-                os.remove(os.path.join(bd, fn))
+                if os.path.isdir(fp):
+                    shutil.rmtree(fp)
+                else:
+                    os.remove(fp)
                 count += 1
             except OSError:
                 pass
-    # HLS 缓存目录
-    hls_base = os.path.join(base, "hls")
-    if os.path.isdir(hls_base):
-        import shutil
-        try:
-            shutil.rmtree(hls_base)
-            count += 1
-        except OSError:
-            pass
     return count
 
 
