@@ -184,8 +184,8 @@ onMounted(async () => {
   transition: all .35s;
 }
 .entry:hover .icon { transform: scale(1.12); }
-.entry h2 { font-size: 20px; font-weight: 700; position: relative; z-index: 1; }
-.entry .count, .entry .hint { font-size: 13px; position: relative; z-index: 1; }
+.entry h2 { font-family: var(--mv-font, inherit); font-size: var(--mv-font-size, 20px); font-weight: 700; position: relative; z-index: 1; }
+.entry .count, .entry .hint { font-family: var(--mv-font, inherit); font-size: var(--mv-font-size, 13px); position: relative; z-index: 1; }
 
 /* 视频卡 */
 .entry-video {
@@ -256,8 +256,8 @@ onMounted(async () => {
 .media-card .mc-thumb img { width: 100%; height: 100%; object-fit: cover; }
 .media-card .mc-thumb .mc-placeholder { font-size: 28px; opacity: .3; }
 .media-card .mc-info { padding: 9px 10px 10px; }
-.media-card .mc-name { font-size: 11px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.media-card .mc-meta { font-size: 10px; margin-top: 3px; }
+.media-card .mc-name { font-family: var(--mv-font, inherit); font-size: var(--mv-font-size, 11px); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.media-card .mc-meta { font-family: var(--mv-font, inherit); font-size: var(--mv-font-size, 10px); margin-top: 3px; }
 .video-card:hover { border-color: var(--blue); box-shadow: 0 12px 32px rgba(0,0,0,.4), 0 0 24px rgba(96,165,250,0.12); }
 .video-card .mc-name { color: #93c5fd; }
 .video-card .mc-meta { color: #6b92b8; }
@@ -285,7 +285,7 @@ onMounted(async () => {
   -webkit-background-clip: text; background-clip: text;
   filter: drop-shadow(0 0 24px rgba(210,170,96,0.35));
 }
-.footer-stat .lbl { font-size: 13px; color: var(--text-dim); margin-top: 6px; letter-spacing: 2px; text-transform: uppercase; }
+.footer-stat .lbl { font-family: var(--mv-font, inherit); font-size: var(--mv-font-size, 13px); color: var(--text-dim); margin-top: 6px; letter-spacing: 2px; text-transform: uppercase; }
 
 @media (max-width: 640px) {
   .entries { flex-direction: column; align-items: center; gap: 14px; }
