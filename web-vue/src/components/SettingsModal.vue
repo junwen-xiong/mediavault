@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { ref, computed } from 'vue'
-import { useThemeStore, PALETTE, GRADIENTS, type BgName } from '@/stores/theme'
+import { ref } from 'vue'
+import { useThemeStore, PALETTE, type BgName } from '@/stores/theme'
 import { useSettingsStore, FONT_COLORS } from '@/stores/settings'
 
 const emit = defineEmits<{ close: [] }>()
@@ -8,8 +8,6 @@ const theme = useThemeStore()
 const settings = useSettingsStore()
 const fontColors = FONT_COLORS
 const tab = ref<'theme' | 'playback' | 'font'>('theme')
-
-const isGradient = computed(() => theme.accent.startsWith('linear-gradient'))
 
 const bgs: { key: BgName; label: string }[] = [
   { key: 'none', label: '纯色' },
@@ -48,23 +46,13 @@ function handleOverlay(e: MouseEvent) {
           <h3>强调色</h3>
           <div class="palette">
             <button v-for="c in PALETTE" :key="c" :class="['swatch', { active: theme.accent === c }]" :style="{ background: c }" @click="theme.setAccent(c)"></button>
-            <label class="swatch picker" :style="{ background: isGradient ? '#333' : theme.accent }">
+            <label class="swatch picker" :style="{ background: theme.accent }">
               <span>+</span>
-              <input type="color" :value="isGradient ? '#333333' : theme.accent" @input="theme.setAccent(($event.target as HTMLInputElement).value)" />
+              <input type="color" :value="theme.accent" @input="theme.setAccent(($event.target as HTMLInputElement).value)" />
             </label>
           </div>
 
-          <h3>渐变</h3>
-          <div class="gradient-row">
-            <span
-              v-for="g in GRADIENTS" :key="g.label"
-              :class="['gradient-chip', { active: theme.accent === g.css }]"
-              :style="{ background: g.css }"
-              @click="theme.setAccent(g.css)"
-            >{{ g.label }}</span>
-          </div>
-
-          <button class="apply-btn" @click="theme.commit()">应用</button>
+          <button class="apply-btn" :style="{ background: theme.accent, color: '#000' }" @click="theme.commit()">应用</button>
         </div>
 
         <!-- ── 播放 ── -->
@@ -175,20 +163,9 @@ function handleOverlay(e: MouseEvent) {
 .picker span { color: #fff; font-size: 18px; font-weight: 700; text-shadow: 0 1px 3px rgba(0,0,0,.5); pointer-events: none; }
 .picker input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
 
-.gradient-row { display: flex; gap: 6px; flex-wrap: wrap; }
-.gradient-chip {
-  display: inline-block; padding: 6px 14px; border-radius: 14px;
-  font-size: 12px; cursor: pointer; color: #fff;
-  border: 2px solid transparent; transition: all .15s;
-  text-shadow: 0 1px 2px rgba(0,0,0,.5);
-}
-.gradient-chip:hover { transform: scale(1.05); }
-.gradient-chip.active { border-color: #fff; box-shadow: 0 0 12px rgba(255,255,255,0.3); }
-
 .apply-btn {
   margin-top: 16px; width: 100%;
-  background: var(--accent); border: none; color: #000;
-  padding: 12px; border-radius: 10px; font-size: 14px;
+  border: none; padding: 12px; border-radius: 10px; font-size: 14px;
   font-weight: 700; cursor: pointer; transition: all .2s;
 }
 .apply-btn:hover { filter: brightness(1.2); }

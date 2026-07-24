@@ -61,6 +61,7 @@ body {
   background-color: var(--bg);
   min-height: 100vh;
   overflow-x: hidden;
+  transition: background-color 0.5s ease;
 }
 
 /* ── 粒子画布 ── */
