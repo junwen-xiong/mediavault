@@ -524,13 +524,6 @@ def repair_record(vid: str, on_step=None, wait_transcode: bool = False,
             _step("⑤ HLS切片")
             from components.transcode import generate_hls
             generate_hls(vid, fp)
-            # 不兼容编码 → 后台异步转码 (低优先级，HEVC→H.264)
-            from components.transcode import pre_transcode, is_browser_compatible
-            if not is_browser_compatible(video.vcodec or "", video.acodec or "",
-                                          os.path.splitext(fp)[1]):
-                _step("⑤ 后台转码")
-                pre_transcode(vid, fp, video.vcodec or "", video.acodec or "",
-                              video.width or 0, video.height or 0)
 
             session.add(video)
             session.commit()
