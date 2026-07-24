@@ -19,8 +19,10 @@ const MOUSE_RADIUS = 130
 const CONNECT_DIST = 130
 const mouse = { x: -999, y: -999 }
 
-// 从 CSS 变量读当前强调色
+// 粒子颜色：优先读 store 的独立色，auto 则用强调色
 function accentColor(): string {
+  const custom = theme.particleColor
+  if (custom && custom !== 'auto') return custom
   return getComputedStyle(document.documentElement).getPropertyValue('--accent-color').trim() || '#a855f7'
 }
 

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref } from 'vue'
-import { useThemeStore, type BgName } from '@/stores/theme'
+import { useThemeStore, PALETTE, type BgName } from '@/stores/theme'
 import ColorPalette from '@/components/ColorPalette.vue'
 
 const theme = useThemeStore()
@@ -46,15 +46,6 @@ const bgs: { key: BgName; label: string }[] = [
         <span v-for="b in bgs" :key="b.key" :class="['chip', { active: theme.bg === b.key }]" @click="theme.setBg(b.key)">{{ b.label }}</span>
       </div>
       <template v-if="theme.bg === 'image'">
-        <div class="sg-desc" style="margin-top:6px">推荐壁纸站</div>
-        <div class="wp-links">
-          <a href="https://wallhaven.cc" target="_blank" class="wp-link">Wallhaven</a>
-          <a href="https://unsplash.com/t/wallpapers" target="_blank" class="wp-link">Unsplash</a>
-          <a href="https://www.pexels.com/zh-cn/search/4k%20wallpaper/" target="_blank" class="wp-link">Pexels</a>
-          <a href="https://wall.alphacoders.com" target="_blank" class="wp-link">Wallpaper Abyss</a>
-          <a href="https://wallhere.com" target="_blank" class="wp-link">Wallhere</a>
-          <a href="http://www.netbian.com" target="_blank" class="wp-link">彼岸桌面</a>
-        </div>
         <div class="sg-desc">打开图片 → 右键「复制图片地址」→ 以 .jpg/.png/.mp4 结尾的直链才有效</div>
         <input v-model="theme.bgImage" type="text" placeholder="https://..." class="url-input" />
         <div class="chip-row" style="margin-top:4px">
@@ -66,6 +57,12 @@ const bgs: { key: BgName; label: string }[] = [
           <span class="slider-val">{{ Math.round(theme.bgOpacity * 100) }}%</span>
         </div>
       </template>
+    </div>
+
+    <div class="setting-group">
+      <div class="sg-label">粒子颜色</div>
+      <div class="sg-desc">独立于背景色</div>
+      <ColorPalette v-model="theme.particleColor" :colors="['auto', ...PALETTE]" />
     </div>
 
     <div class="setting-group">
@@ -98,14 +95,6 @@ const bgs: { key: BgName; label: string }[] = [
 .chip.active { background: var(--accent); color: #000; border-color: var(--accent); font-weight: 600; }
 .apply-btn { margin-top: 12px; padding: 10px; border: none; border-radius: 8px; font-size: 13px; font-weight: 600; cursor: pointer; width: 100%; }
 .apply-btn:hover { filter: brightness(1.15); }
-.wp-links { display: flex; gap: 8px; margin-top: 4px; }
-.wp-link {
-  display: inline-block; padding: 6px 14px; border-radius: 8px;
-  background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.08);
-  color: var(--accent-color, var(--accent)); font-size: 12px; text-decoration: none;
-  transition: all .15s;
-}
-.wp-link:hover { border-color: var(--accent-color, var(--accent)); background: rgba(255,255,255,0.06); }
 .url-input {
   width: 100%; background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.08);
   color: var(--text); padding: 6px 10px; border-radius: 6px; font-size: 12px; outline: none;

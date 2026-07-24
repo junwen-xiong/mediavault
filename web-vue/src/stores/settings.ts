@@ -16,6 +16,9 @@ export const FONT_COLORS = [
   { key: '#a78bfa', label: '淡紫', color: '#a78bfa' },
   { key: '#f0b860', label: '琥珀', color: '#f0b860' },
   { key: '#6ee7b7', label: '青绿', color: '#6ee7b7' },
+  { key: 'linear-gradient(135deg, #60a5fa, #a855f7, #e9a040)', label: '日落', color: '#f59e0b' },
+  { key: 'linear-gradient(135deg, #00b894, #38bdf8, #a855f7)', label: '极光', color: '#38bdf8' },
+  { key: 'linear-gradient(135deg, #ff4088, #f59e0b, #fbbf24)', label: '火焰', color: '#f59e0b' },
 ]
 
 export const useSettingsStore = defineStore('settings', () => {
@@ -61,8 +64,13 @@ export const useSettingsStore = defineStore('settings', () => {
     const f = families.find(x => x.key === fontFamily.value)
     root.setProperty('--mv-font', f?.css || families[0].css)
     root.setProperty('--mv-font-size', fontSize.value + 'px')
+    const isGrad = fontColor.value.startsWith('linear-gradient')
+    document.body.classList.toggle('has-font-gradient', isGrad)
     if (fontColor.value === 'auto') {
-      root.removeProperty('--mv-font-color')  // 删除让 CSS fallback 生效
+      root.removeProperty('--mv-font-color')
+    } else if (isGrad) {
+      root.setProperty('--mv-font-gradient', fontColor.value)
+      root.removeProperty('--mv-font-color')
     } else {
       root.setProperty('--mv-font-color', fontColor.value)
     }

@@ -64,6 +64,12 @@ body {
   overflow: visible;
   transition: background-color 0.5s ease;
 }
+/* 渐变字体 — 覆盖到所有文字（排除标签芯片） */
+body.has-font-gradient, body.has-font-gradient *:not(.tag-mini):not(.tag-chip) {
+  background: var(--mv-font-gradient);
+  -webkit-background-clip: text; background-clip: text;
+  color: transparent;
+}
 
 /* ── 粒子画布 ── */
 #particles {

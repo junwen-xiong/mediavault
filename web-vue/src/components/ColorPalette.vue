@@ -18,12 +18,13 @@ function select(c: string) { emit('update:modelValue', c) }
     <button
       v-for="c in colors" :key="c"
       :class="['swatch', { active: modelValue === c }]"
-      :style="{ background: c }"
+      :style="{ background: c === 'auto' ? 'transparent' : c, border: c === 'auto' ? '2px dashed rgba(255,255,255,0.3)' : undefined }"
+      :title="c === 'auto' ? '跟随强调色' : ''"
       @click="select(c)"
     />
-    <label class="swatch picker" :style="{ background: modelValue }">
+    <label class="swatch picker" :style="{ background: modelValue === 'auto' ? '#333' : modelValue }">
       <span>+</span>
-      <input type="color" :value="modelValue" @input="select(($event.target as HTMLInputElement).value)" />
+      <input type="color" :value="modelValue === 'auto' ? '#333333' : modelValue" @input="select(($event.target as HTMLInputElement).value)" />
     </label>
   </div>
 </template>
