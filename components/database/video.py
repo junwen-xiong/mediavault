@@ -367,49 +367,27 @@ def set_tags(md5_val: str, tag_names: list[str], tag_type: str = "content"):
 # REPAIR
 # ══════════════════════════════════════════════════════════════════
 
-def repair_record(vid: str, on_step=None, wait_transcode: bool = False,
-                  cancel_event=None) -> dict:
-    """逐项检测并修复一条视频记录。
+def ensure_metadata(vid: str, on_step=None) -> dict:
+    """检查并补全视频元数据——md5/时长/截图/编码等。只补缺失项。
 
-    wait_transcode=True: 等转码完成再返回（单条修复用）
-    wait_transcode=False: 后台转码立即返回（批量修复用）
-    cancel_event: threading.Event，set 后杀转码进程
+    Returns: {ok: bool, fixed: [...], probe: dict|None}
     """
     from components.video.scanner import (
-        check_video_valid, get_video_duration,
-        capture_thumb, thumb_path_for,
+        get_video_duration, capture_thumb, thumb_path_for,
     )
 
-    result = {"ok": False, "fixed": [], "errors": []}
+    result = {"ok": False, "fixed": [], "probe": None}
 
     def _step(s):
         if on_step:
             on_step(s)
 
-    _step("① 查询记录")
-    entry = get_one(vid)
-    if not entry:
-        result["errors"].append("记录不存在")
-        return result
-
-    _step("② 检查文件")
-    fp = entry["path"]
-    if not os.path.exists(fp):
-        result["errors"].append("文件缺失")
-        return result
-
-    _step("③ 检测有效性")
-    ok, err = check_video_valid(fp)
-    if not ok:
-        result["errors"].append(f"文件损坏: {err}")
-        return result
-
     with get_session("video") as session:
         video = session.get(Video, vid)
         if video is None:
-            result["errors"].append("记录不存在")
             return result
 
+        fp = video.path
         try:
             # md5
             if not video.md5:
@@ -484,6 +462,7 @@ def repair_record(vid: str, on_step=None, wait_transcode: bool = False,
                         video.audio_stream_count = info.get("audio_stream_count", 1)
                         video.subtitle_stream_count = info.get("subtitle_stream_count", 0)
                         result["fixed"].append("编码/分辨率")
+                        result["probe"] = info
 
                         # 编码 + 分辨率 + 无音频 → 追加为标签
                         existing_tags = [t["name"] for t in get_tags(video.md5)]
@@ -520,18 +499,57 @@ def repair_record(vid: str, on_step=None, wait_transcode: bool = False,
                         set_tags(video.md5, existing_names)
                         result["fixed"].append(orientation)
 
-            # ⑤ HLS 切片 ( -c copy 不重编码，6秒/段)
-            _step("⑤ HLS切片")
-            from components.transcode import generate_hls
-            generate_hls(vid, fp)
-
             session.add(video)
             session.commit()
             result["ok"] = True
         except Exception as e:
             session.rollback()
-            result["errors"].append(str(e))
+            result["errors"] = [str(e)]
 
+    return result
+
+
+def repair_record(vid: str, on_step=None) -> dict:
+    """逐项检测并修复一条视频记录。"""
+    from components.video.scanner import check_video_valid
+
+    result = {"ok": False, "fixed": [], "errors": []}
+
+    def _step(s):
+        if on_step:
+            on_step(s)
+
+    _step("① 查询记录")
+    entry = get_one(vid)
+    if not entry:
+        result["errors"].append("记录不存在")
+        return result
+
+    _step("② 检查文件")
+    fp = entry["path"]
+    if not os.path.exists(fp):
+        result["errors"].append("文件缺失")
+        return result
+
+    _step("③ 检测有效性")
+    ok, err = check_video_valid(fp)
+    if not ok:
+        result["errors"].append(f"文件损坏: {err}")
+        return result
+
+    # ④ 补元数据
+    meta = ensure_metadata(vid, on_step=on_step)
+    if not meta["ok"]:
+        result["errors"].extend(meta.get("errors", []))
+        return result
+    result["fixed"].extend(meta["fixed"])
+
+    # ⑤ HLS 切片 ( -c copy 不重编码，6秒/段)
+    _step("⑤ HLS切片")
+    from components.transcode import generate_hls
+    generate_hls(vid, fp)
+
+    result["ok"] = True
     return result
 
 

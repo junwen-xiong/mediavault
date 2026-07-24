@@ -1004,14 +1004,9 @@ class DbPage(QWidget):
 
     def _repair_one(self, rid: str):
         from PySide6.QtCore import QThread, Signal as QtSignal
-        import threading
 
-        cancel_evt = threading.Event()
-
-        self._st.setText("修复中... (点击此处可取消转码)")
-        self._st.setStyleSheet(f"color: {C['warn']}; font-size: 12px; text-decoration: underline;")
-        self._st.setCursor(Qt.PointingHandCursor)
-        self._st.mousePressEvent = lambda e: cancel_evt.set()
+        self._st.setText("修复中...")
+        self._st.setStyleSheet(f"color: {C['warn']}; font-size: 12px;")
 
         media_type = self._media_type
 
@@ -1024,11 +1019,8 @@ class DbPage(QWidget):
                     from components.database.video import repair_record
                 else:
                     from components.database.image import repair_record
-                r = repair_record(rid, on_step=on_step, wait_transcode=True,
-                                  cancel_event=cancel_evt)
-                if cancel_evt.is_set():
-                    self.done.emit("已取消")
-                elif r["ok"]:
+                r = repair_record(rid, on_step=on_step)
+                if r["ok"]:
                     self.done.emit(f"已修复: {', '.join(r['fixed'])}" if r["fixed"] else "无需修复")
                 else:
                     self.done.emit(f"失败: {r['errors'][0]}" if r["errors"] else "失败")
@@ -1040,8 +1032,6 @@ class DbPage(QWidget):
             QPixmapCache.clear()
             self._st.setText(msg)
             self._st.setStyleSheet(f"color: {C['accent']}; font-size: 12px;")
-            self._st.setCursor(Qt.ArrowCursor)
-            self._st.mousePressEvent = lambda e: None
             self._load()
         w.done.connect(_on_repair_done)
         w.finished.connect(w.deleteLater)
