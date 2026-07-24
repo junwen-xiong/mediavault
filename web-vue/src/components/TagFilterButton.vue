@@ -15,6 +15,18 @@ const emit = defineEmits<{
 const show = ref(false)
 const search = ref('')
 const root = ref<HTMLElement>()
+const btnRef = ref<HTMLElement>()
+
+const popStyle = computed(() => {
+  if (!btnRef.value) return {}
+  const r = btnRef.value.getBoundingClientRect()
+  return {
+    position: 'fixed' as const,
+    top: r.bottom + 8 + 'px',
+    left: r.left + 'px',
+    zIndex: 200,
+  }
+})
 
 const filtered = computed(() => {
   const q = search.value.toLowerCase()
@@ -43,25 +55,27 @@ onUnmounted(() => document.removeEventListener('click', onClick))
 </script>
 
 <template>
-  <span ref="root" style="position:relative;flex-shrink:0;">
-    <button type="button" class="tag-btn" @click="show = !show">
+  <span ref="root" style="position:relative;z-index:200;flex-shrink:0;">
+    <button type="button" class="tag-btn" ref="btnRef" @click="show = !show">
       🏷 标签<span v-if="modelValue.length" class="badge">{{ modelValue.length }}</span>
     </button>
-    <div v-if="show" class="tag-popup">
-      <input v-model="search" type="text" placeholder="搜索标签..." class="tag-popup-search" />
-      <div class="tag-popup-row">
-        <TagChip
-          v-for="t in filtered.slice(0, 60)" :key="t.name"
-          :name="`${t.name} (${t.count})`"
-          :color="t.color"
-          :active="modelValue.includes(t.name)"
-          @click="toggle(t.name)"
-        />
+    <Teleport to="body">
+      <div v-if="show" class="tag-popup" :style="popStyle">
+        <input v-model="search" type="text" placeholder="搜索标签..." class="tag-popup-search" />
+        <div class="tag-popup-row">
+          <TagChip
+            v-for="t in filtered.slice(0, 60)" :key="t.name"
+            :name="`${t.name} (${t.count})`"
+            :color="t.color"
+            :active="modelValue.includes(t.name)"
+            @click="toggle(t.name)"
+          />
+        </div>
+        <div class="tag-popup-actions">
+          <TagChip name="✕ 清除" color="#e94560" @click="clear()" />
+        </div>
       </div>
-      <div class="tag-popup-actions">
-        <TagChip name="✕ 清除" color="#e94560" @click="clear()" />
-      </div>
-    </div>
+    </Teleport>
   </span>
 </template>
 
@@ -85,7 +99,6 @@ onUnmounted(() => document.removeEventListener('click', onClick))
 }
 
 .tag-popup {
-  position: absolute; top: 100%; left: 0; z-index: 60; margin-top: 8px;
   min-width: 320px; max-width: 480px;
   background: rgba(10,15,26,.97); border: 1px solid rgba(168,85,247,0.2);
   border-radius: 12px; padding: 14px;

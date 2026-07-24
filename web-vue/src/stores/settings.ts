@@ -55,11 +55,15 @@ export const useSettingsStore = defineStore('settings', () => {
   }
 
   function applyFont() {
+    const root = document.documentElement.style
     const f = families.find(x => x.key === fontFamily.value)
-    document.documentElement.style.setProperty('--mv-font', f?.css || families[0].css)
-    document.documentElement.style.setProperty('--mv-font-size', fontSize.value + 'px')
-    const fc = fontColor.value === 'auto' ? '' : fontColor.value
-    document.documentElement.style.setProperty('--mv-font-color', fc)
+    root.setProperty('--mv-font', f?.css || families[0].css)
+    root.setProperty('--mv-font-size', fontSize.value + 'px')
+    if (fontColor.value === 'auto') {
+      root.removeProperty('--mv-font-color')  // 删除让 CSS fallback 生效
+    } else {
+      root.setProperty('--mv-font-color', fontColor.value)
+    }
   }
 
   function toggleAutoPlayNext() { autoPlayNext.value = !autoPlayNext.value; save() }
