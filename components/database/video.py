@@ -509,6 +509,77 @@ def ensure_metadata(vid: str, on_step=None) -> dict:
     return result
 
 
+def ensure_hls(vid: str, fp: str, probe_info: dict = None, on_step=None) -> dict:
+    """确保有可播放的 HLS 切片。
+
+    H.264 兼容 → 直接切片。
+    不兼容(HEVC等) → GPU转码 → 切片 → 删 mp4，只留 HLS。
+
+    Returns: {ok: bool, fixed: [...], errors: [...]}
+    """
+    from components.transcode import (
+        generate_hls, hls_dir, is_browser_compatible, pre_transcode, cache_path,
+    )
+
+    result = {"ok": False, "fixed": [], "errors": []}
+
+    def _step(s):
+        if on_step:
+            on_step(s)
+
+    # 已有则跳过
+    playlist = os.path.join(hls_dir(vid, fp), "playlist.m3u8")
+    if os.path.exists(playlist):
+        result["ok"] = True
+        return result
+
+    # 获取编码信息
+    if not probe_info or not probe_info.get("vcodec"):
+        from components.transcode import probe
+        probe_info = probe(fp) or {}
+
+    vc = probe_info.get("vcodec", "")
+    ac = probe_info.get("acodec", "")
+    ext = os.path.splitext(fp)[1]
+
+    if is_browser_compatible(vc, ac, ext):
+        _step("⑤ HLS切片")
+        pl = generate_hls(vid, fp)
+        if pl:
+            result["ok"] = True
+            result["fixed"].append("HLS切片")
+        else:
+            result["errors"].append("HLS切片失败")
+        return result
+
+    # 不兼容 → GPU转码 → 切片 → 删 mp4
+    _step("⑤ GPU转码")
+    dst = cache_path(vid, video_path=fp)
+    ok = pre_transcode(vid, fp, vc, ac,
+                       probe_info.get("width", 0),
+                       probe_info.get("height", 0),
+                       wait=True)
+    if not ok or not os.path.exists(dst):
+        result["errors"].append("GPU转码失败")
+        return result
+
+    _step("⑤ HLS切片")
+    pl = generate_hls(vid, dst)
+    if not pl:
+        result["errors"].append("HLS切片失败")
+        return result
+
+    # 删 mp4，空间只留 HLS
+    try:
+        os.remove(dst)
+    except OSError:
+        pass
+
+    result["ok"] = True
+    result["fixed"].append("GPU转码+HLS切片")
+    return result
+
+
 def repair_record(vid: str, on_step=None) -> dict:
     """逐项检测并修复一条视频记录。"""
     from components.video.scanner import check_video_valid
@@ -544,10 +615,12 @@ def repair_record(vid: str, on_step=None) -> dict:
         return result
     result["fixed"].extend(meta["fixed"])
 
-    # ⑤ HLS 切片 ( -c copy 不重编码，6秒/段)
-    _step("⑤ HLS切片")
-    from components.transcode import generate_hls
-    generate_hls(vid, fp)
+    # ⑤ HLS — 兼容直接切，不兼容先转码再切
+    hls = ensure_hls(vid, fp, meta.get("probe"), on_step=on_step)
+    if not hls["ok"]:
+        result["errors"].extend(hls.get("errors", []))
+        return result
+    result["fixed"].extend(hls["fixed"])
 
     result["ok"] = True
     return result
