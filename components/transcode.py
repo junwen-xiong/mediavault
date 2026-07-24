@@ -78,11 +78,10 @@ def _cache_dir() -> str:
     return d
 
 
-def cache_path(vid: str, suffix: str = "") -> str:
-    """缓存路径 — {库}/cache/{数字桶}/{vid}{suffix}.mp4，suffix 如 _ios。"""
-    from components.storage import assign_bucket
-    d = _cache_dir()
-    d = assign_bucket(d)
+def cache_path(vid: str, suffix: str = "", video_path: str = "") -> str:
+    """缓存路径 — {库}/cache/{桶号}/{vid}{suffix}.mp4，桶号跟随视频存储桶。"""
+    bucket = os.path.basename(os.path.dirname(video_path)) if video_path else "1"
+    d = os.path.join(_cache_dir(), bucket)
     os.makedirs(d, exist_ok=True)
     return os.path.join(d, f"{vid}{suffix}.mp4")
 
@@ -426,7 +425,7 @@ def pre_transcode(vid: str, filepath: str, vcodec: str, acodec: str,
         max_side = max(width, height) if width and height else 0
         if max_side <= 1920:
             return False
-    dst = cache_path(vid, suffix="_ios" if for_ios else "")
+    dst = cache_path(vid, suffix="_ios" if for_ios else "", video_path=filepath)
     if os.path.exists(dst) and os.path.getsize(dst) > 0:
         return True
     if os.path.exists(dst):

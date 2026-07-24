@@ -1041,7 +1041,7 @@ async def stream_transcode(vid: str, request: Request):
         raise HTTPException(status_code=404)
 
     from components.transcode import cache_path
-    dst = cache_path(vid)
+    dst = cache_path(vid, video_path=r["path"])
 
     # 缓存命中 → 直接返回
     if os.path.exists(dst):
@@ -1188,7 +1188,7 @@ async def stream_video_ios(vid: str, request: Request):
         return _serve_file(cached, "video/mp4")
 
     from components.transcode import cache_path
-    cached = cache_path(vid)
+    cached = cache_path(vid, video_path=r["path"])
     if os.path.exists(cached) and os.path.getsize(cached) > 0:
         _slog(f"[ios] cache hit (calc) vid={vid}")
         return _serve_file(cached, "video/mp4")
