@@ -1,20 +1,15 @@
 <script setup lang="ts">
-import { ref } from 'vue'
-import { useThemeStore, PALETTE, type ThemeName, type BgName } from '@/stores/theme'
-import { useSettingsStore } from '@/stores/settings'
+import { computed } from 'vue'
+import { useThemeStore, PALETTE, GRADIENTS, type BgName } from '@/stores/theme'
+import { useSettingsStore, FONT_COLORS } from '@/stores/settings'
 
 const emit = defineEmits<{ close: [] }>()
 const theme = useThemeStore()
 const settings = useSettingsStore()
-const tab = ref<'theme' | 'playback'>('theme')
+const fontColors = FONT_COLORS
 
-const themes: { key: ThemeName; label: string; color: string }[] = [
-  { key: 'dark', label: '暗夜黑', color: '#00b894' },
-  { key: 'ocean', label: '深海蓝', color: '#2dd4bf' },
-  { key: 'forest', label: '墨绿', color: '#4ade80' },
-  { key: 'amber', label: '暖棕', color: '#fbbf24' },
-  { key: 'light', label: '浅灰', color: '#0d9488' },
-]
+const isGradient = computed(() => theme.accent.startsWith('linear-gradient'))
+
 const bgs: { key: BgName; label: string }[] = [
   { key: 'none', label: '纯色' },
   { key: 'gradient', label: '渐变' },
@@ -35,37 +30,38 @@ function handleOverlay(e: MouseEvent) {
         <button class="close-btn" @click="emit('close')">✕</button>
       </div>
 
-      <div class="tabs">
-        <button :class="{ active: tab === 'theme' }" @click="tab = 'theme'">🎨 皮肤</button>
-        <button :class="{ active: tab === 'playback' }" @click="tab = 'playback'">▶ 播放</button>
-      </div>
-
-      <!-- 皮肤设置 -->
-      <div v-show="tab === 'theme'" class="tab-body">
-        <h3>配色方案</h3>
-        <div class="chip-row">
-          <span v-for="t in themes" :key="t.key" :class="['chip', { active: theme.theme === t.key }]" @click="theme.setTheme(t.key)">
-            <span class="dot" :style="{ background: t.color }"></span>{{ t.label }}
-          </span>
-        </div>
-
-        <h3>强调色</h3>
-        <div class="palette">
-          <button v-for="c in PALETTE.slice(0, 12)" :key="c" :class="['swatch', { active: theme.theme === 'custom' && theme.customAccent === c }]" :style="{ background: c }" @click="theme.setAccent(c)"></button>
-          <label class="swatch picker" :style="{ background: theme.customAccent }">
-            <span>+</span>
-            <input type="color" :value="theme.customAccent" @input="theme.setAccent(($event.target as HTMLInputElement).value)" />
-          </label>
-        </div>
-
-        <h3>背景纹理</h3>
+      <div class="modal-body">
+        <!-- ── 皮肤 ── -->
+        <h3>🎨 背景纹理</h3>
         <div class="chip-row">
           <span v-for="b in bgs" :key="b.key" :class="['chip', { active: theme.bg === b.key }]" @click="theme.setBg(b.key)">{{ b.label }}</span>
         </div>
-      </div>
 
-      <!-- 播放设置 -->
-      <div v-show="tab === 'playback'" class="tab-body">
+        <h3>🎨 强调色</h3>
+        <div class="palette">
+          <button v-for="c in PALETTE" :key="c" :class="['swatch', { active: theme.accent === c }]" :style="{ background: c }" @click="theme.setAccent(c)"></button>
+          <label class="swatch picker" :style="{ background: isGradient ? '#333' : theme.accent }">
+            <span>+</span>
+            <input type="color" :value="isGradient ? '#333333' : theme.accent" @input="theme.setAccent(($event.target as HTMLInputElement).value)" />
+          </label>
+        </div>
+
+        <h3>🎨 渐变</h3>
+        <div class="gradient-row">
+          <span
+            v-for="g in GRADIENTS" :key="g.label"
+            :class="['gradient-chip', { active: theme.accent === g.css }]"
+            :style="{ background: g.css }"
+            @click="theme.setAccent(g.css)"
+          >{{ g.label }}</span>
+        </div>
+
+        <button class="apply-btn" @click="theme.commit()">应用</button>
+
+        <hr class="sep" />
+
+        <!-- ── 播放 ── -->
+        <h3>▶ 播放</h3>
         <div class="setting-row">
           <div>
             <div class="setting-label">自动播放下一集</div>
@@ -74,6 +70,43 @@ function handleOverlay(e: MouseEvent) {
           <button :class="['toggle', { on: settings.autoPlayNext }]" @click="settings.toggleAutoPlayNext()">
             <span class="toggle-knob"></span>
           </button>
+        </div>
+
+        <hr class="sep" />
+
+        <!-- ── 字体 ── -->
+        <h3>🔤 字体</h3>
+        <div class="chip-row">
+          <span
+            v-for="f in settings.families" :key="f.key"
+            :class="['chip', { active: settings.fontFamily === f.key }]"
+            @click="settings.setFont(f.key)"
+          >{{ f.label }}</span>
+        </div>
+
+        <h3>🔤 字号</h3>
+        <div class="font-size-row">
+          <span class="fs-label">A</span>
+          <input
+            type="range" min="12" max="20" step="1"
+            :value="settings.fontSize"
+            @input="settings.fontSize = Number(($event.target as HTMLInputElement).value); settings.save()"
+            class="fs-slider"
+          />
+          <span class="fs-label fs-big">A</span>
+          <span class="fs-val">{{ settings.fontSize }}px</span>
+        </div>
+
+        <h3>🔤 字体颜色</h3>
+        <div class="chip-row">
+          <span
+            v-for="c in fontColors" :key="c.key"
+            :class="['chip', { active: settings.fontColor === c.key }]"
+            :style="{ borderColor: c.key === 'auto' ? 'transparent' : c.color, color: c.color }"
+            @click="settings.fontColor = c.key; settings.save()"
+          >
+            <span class="dot" :style="{ background: c.color }"></span>{{ c.label }}
+          </span>
         </div>
       </div>
     </div>
@@ -88,7 +121,7 @@ function handleOverlay(e: MouseEvent) {
 }
 .modal {
   background: var(--surface); border: 1px solid var(--border);
-  border-radius: 16px; width: 440px; max-width: 92vw; max-height: 80vh;
+  border-radius: 16px; width: 440px; max-width: 92vw; max-height: 85vh;
   overflow-y: auto; box-shadow: 0 16px 64px rgba(0,0,0,.6);
   animation: modalIn .2s ease;
 }
@@ -98,17 +131,11 @@ function handleOverlay(e: MouseEvent) {
 .close-btn { background: none; border: none; color: var(--text-dim); font-size: 20px; cursor: pointer; }
 .close-btn:hover { color: var(--text); }
 
-.tabs { display: flex; gap: 4px; padding: 16px 24px 0; border-bottom: 1px solid var(--border); }
-.tabs button {
-  background: none; border: none; border-bottom: 2px solid transparent;
-  color: var(--text-dim); padding: 10px 18px; font-size: 13px; cursor: pointer;
-  transition: all .2s; margin-bottom: -1px;
-}
-.tabs button.active { color: var(--accent); border-bottom-color: var(--accent); }
+.modal-body { padding: 20px 24px 24px; }
 
-.tab-body { padding: 24px; }
-.tab-body h3 { font-size: 12px; color: var(--text-muted); margin: 16px 0 8px; text-transform: uppercase; letter-spacing: 1px; }
-.tab-body h3:first-child { margin-top: 0; }
+/* 统一节标题 */
+.modal-body h3 { font-size: 12px; color: var(--text-muted); margin: 16px 0 8px; text-transform: uppercase; letter-spacing: 1px; }
+.modal-body h3:first-child { margin-top: 0; }
 
 .chip-row { display: flex; gap: 6px; flex-wrap: wrap; }
 .chip {
@@ -132,8 +159,28 @@ function handleOverlay(e: MouseEvent) {
 .picker span { color: #fff; font-size: 18px; font-weight: 700; text-shadow: 0 1px 3px rgba(0,0,0,.5); pointer-events: none; }
 .picker input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
 
-/* 播放设置 */
-.setting-row { display: flex; justify-content: space-between; align-items: center; padding: 12px 0; }
+.gradient-row { display: flex; gap: 6px; flex-wrap: wrap; }
+.gradient-chip {
+  display: inline-block; padding: 6px 14px; border-radius: 14px;
+  font-size: 12px; cursor: pointer; color: #fff;
+  border: 2px solid transparent; transition: all .15s;
+  text-shadow: 0 1px 2px rgba(0,0,0,.5);
+}
+.gradient-chip:hover { transform: scale(1.05); }
+.gradient-chip.active { border-color: #fff; box-shadow: 0 0 12px rgba(255,255,255,0.3); }
+
+.apply-btn {
+  margin-top: 16px; width: 100%;
+  background: var(--accent); border: none; color: #000;
+  padding: 12px; border-radius: 10px; font-size: 14px;
+  font-weight: 700; cursor: pointer; transition: all .2s;
+}
+.apply-btn:hover { filter: brightness(1.2); }
+
+.sep { border: none; border-top: 1px solid var(--border); margin: 20px 0 0; }
+
+/* 播放 */
+.setting-row { display: flex; justify-content: space-between; align-items: center; padding: 12px 0 0; }
 .setting-label { font-size: 14px; font-weight: 600; }
 .setting-desc { font-size: 12px; color: var(--text-muted); margin-top: 2px; }
 
@@ -150,4 +197,11 @@ function handleOverlay(e: MouseEvent) {
   box-shadow: 0 1px 3px rgba(0,0,0,.2);
 }
 .toggle.on .toggle-knob { left: 23px; }
+
+/* 字体 */
+.font-size-row { display: flex; align-items: center; gap: 12px; }
+.fs-label { font-size: 14px; color: var(--text-dim); }
+.fs-label.fs-big { font-size: 22px; }
+.fs-val { font-size: 13px; color: var(--accent); font-weight: 600; min-width: 40px; }
+.fs-slider { flex: 1; accent-color: var(--accent); cursor: pointer; height: 6px; }
 </style>
