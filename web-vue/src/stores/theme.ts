@@ -31,8 +31,8 @@ function mixColor(c1: string, c2: string, ratio: number): string {
 
 export const useThemeStore = defineStore('theme', () => {
   const accent = ref('#00b894')
-  const cardColor = ref('#1a2035')  // 卡片色
-  const cardAlpha = ref(0.45)       // 卡片亮度 0.2~0.7
+  const cardColor = ref('#253050')  // 卡片色，默认偏蓝让卡片更亮
+  const cardAlpha = ref(0.55)       // 卡片亮度 0.2~0.7
   const bg = ref<BgName>('none')
   const bgImage = ref('')
   const bgFit = ref('cover')

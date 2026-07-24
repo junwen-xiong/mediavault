@@ -323,17 +323,29 @@ onMounted(() => {
   white-space: nowrap; font-weight: 600;
 }
 .vc-name {
-  font-size: 13px; font-weight: 700; color: #93c5fd; letter-spacing: .2px;
+  font-family: var(--mv-font, inherit); font-size: var(--mv-font-size, 13px);
+  font-weight: 700; color: var(--mv-font-color, #93c5fd); letter-spacing: .2px;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-bottom: 6px;
   transition: color .25s;
 }
-.video-card:hover .vc-name { color: #bfdbfe; }
+.video-card:hover .vc-name { color: var(--mv-font-color, #bfdbfe); }
 .vc-meta { display: flex; justify-content: space-between; align-items: center; }
 .vc-meta-item {
-  font-size: 11px; color: var(--text-dim);
-  display: flex; align-items: center; gap: 3px;
+  font-family: var(--mv-font, inherit); font-size: var(--mv-font-size, 11px);
+  color: var(--mv-font-color, var(--text-dim)); display: flex; align-items: center; gap: 3px;
 }
-.vc-meta-item .val { font-weight: 700; font-size: 12px; color: #b0c8e0; }
+.vc-meta-item .val {
+  font-weight: 700; font-family: var(--mv-font, inherit);
+  font-size: var(--mv-font-size, 12px); color: var(--mv-font-color, #b0c8e0);
+}
+.vc-badge-type, .vc-badge-dur {
+  font-family: var(--mv-font, inherit); font-size: var(--mv-font-size, 10px);
+}
+.tag-mini {
+  font-family: var(--mv-font, inherit); font-size: var(--mv-font-size, 10px);
+  padding: 2px 7px; border-radius: 4px; border: 1px solid;
+  white-space: nowrap; font-weight: 600;
+}
 
 .pagination {
   display: flex; justify-content: center; align-items: center; gap: 10px;

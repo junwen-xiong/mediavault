@@ -229,7 +229,7 @@ watch(vid, (newVid) => {
 }
 .topbar-inner { display: flex; align-items: center; height: 48px; gap: 10px; }
 .back-btn { color: #60a5fa; font-size: 13px; cursor: pointer; font-weight: 600; }
-.fn { font-size: 14px; font-weight: 700; color: #93c5fd; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fn { font-family: var(--mv-font, inherit); font-size: var(--mv-font-size, 14px); font-weight: 700; color: var(--mv-font-color, #93c5fd); flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pos { font-size: 11px; color: #60a5fa; font-weight: 600; }
 .nav-btn, .pl-btn {
   background: var(--card); border: 1px solid var(--border);
@@ -297,7 +297,10 @@ watch(vid, (newVid) => {
 }
 
 .rec-group { margin-bottom: 18px; }
-.rec-group h4 { font-size: 13px; color: #e9a040; margin-bottom: 8px; font-weight: 700; }
+.rec-group h4 {
+  font-family: var(--mv-font, inherit); font-size: var(--mv-font-size, 13px);
+  color: var(--mv-font-color, #e9a040); margin-bottom: 8px; font-weight: 700;
+}
 .rec-row { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 4px; }
 .rec-card {
   flex: 0 0 130px; background: var(--card); border: 1px solid var(--border);
@@ -310,7 +313,11 @@ watch(vid, (newVid) => {
   display: flex; align-items: center; justify-content: center;
 }
 .rec-thumb img { width: 100%; height: 100%; object-fit: cover; }
-.rec-name { font-size: 10px; padding: 6px 8px; color: var(--text-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rec-name {
+  font-family: var(--mv-font, inherit); font-size: var(--mv-font-size, 10px);
+  color: var(--mv-font-color, var(--text-dim)); padding: 6px 8px;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
 
 @media (max-width: 768px) {
   .topbar { padding: 0 10px; }

@@ -87,15 +87,27 @@ const tagsStore = useTagsStore()
   white-space: nowrap; font-weight: 600;
 }
 .ac-name {
-  font-size: 13px; font-weight: 700; color: #f0b860; letter-spacing: .2px;
+  font-family: var(--mv-font, inherit); font-size: var(--mv-font-size, 13px);
+  font-weight: 700; color: var(--mv-font-color, #f0b860); letter-spacing: .2px;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-bottom: 6px;
   transition: color .25s;
 }
-.album-card:hover .ac-name { color: #f5cc80; }
+.album-card:hover .ac-name { color: var(--mv-font-color, #f5cc80); }
 .ac-meta { display: flex; justify-content: space-between; align-items: center; }
 .ac-meta-item {
-  font-size: 11px; color: var(--text-dim);
-  display: flex; align-items: center; gap: 3px;
+  font-family: var(--mv-font, inherit); font-size: var(--mv-font-size, 11px);
+  color: var(--mv-font-color, var(--text-dim)); display: flex; align-items: center; gap: 3px;
 }
-.ac-meta-item .val { font-weight: 700; font-size: 12px; color: #c0a870; }
+.ac-meta-item .val {
+  font-weight: 700; font-family: var(--mv-font, inherit);
+  font-size: var(--mv-font-size, 12px); color: var(--mv-font-color, #c0a870);
+}
+.ac-badge-type, .ac-badge-count {
+  font-family: var(--mv-font, inherit); font-size: var(--mv-font-size, 10px);
+}
+.ac-body .tag-mini {
+  font-family: var(--mv-font, inherit); font-size: var(--mv-font-size, 10px);
+  padding: 2px 7px; border-radius: 4px; border: 1px solid;
+  white-space: nowrap; font-weight: 600;
+}
 </style>

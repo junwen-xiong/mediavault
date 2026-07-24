@@ -1,7 +1,10 @@
 <script setup lang="ts">
 import { useSettingsStore, FONT_COLORS } from '@/stores/settings'
+import ColorPalette from '@/components/ColorPalette.vue'
+import { computed } from 'vue'
+
 const settings = useSettingsStore()
-const fontColors = FONT_COLORS
+const fontPalette = computed(() => FONT_COLORS.map(c => c.color))
 </script>
 
 <template>
@@ -16,19 +19,24 @@ const fontColors = FONT_COLORS
       <div class="sg-label">字号</div>
       <div class="slider-row">
         <span class="slider-label">A</span>
-        <input type="range" min="12" max="20" step="1" :value="settings.fontSize" @input="settings.fontSize = Number(($event.target as HTMLInputElement).value); settings.save()" class="slider" />
+        <input type="range" min="12" max="20" step="1" :value="settings.fontSize" @input="settings.fontSize = Number(($event.target as HTMLInputElement).value)" class="slider" />
         <span class="slider-label fs-big">A</span>
         <span class="slider-val">{{ settings.fontSize }}px</span>
       </div>
     </div>
     <div class="setting-group">
       <div class="sg-label">字体颜色</div>
+      <div class="sg-desc">推荐配色</div>
       <div class="chip-row">
-        <span v-for="c in fontColors" :key="c.key" :class="['chip', { active: settings.fontColor === c.key }]" :style="{ borderColor: c.key === 'auto' ? 'transparent' : c.color, color: c.color }" @click="settings.fontColor = c.key; settings.save()">
+        <span v-for="c in FONT_COLORS" :key="c.key" :class="['chip', { active: settings.fontColor === c.key }]" :style="{ borderColor: c.key === 'auto' ? 'transparent' : c.color, color: c.color }" @click="settings.fontColor = c.key">
           <span class="dot" :style="{ background: c.color }"></span>{{ c.label }}
         </span>
       </div>
+      <div class="sg-desc" style="margin-top:8px">或自选颜色</div>
+      <ColorPalette v-model="settings.fontColor" :colors="fontPalette" />
     </div>
+
+    <button class="apply-btn" :style="{ background: 'var(--accent-color, var(--accent))', color: '#000' }" @click="settings.commitFont()">应用</button>
   </div>
 </template>
 
@@ -46,4 +54,6 @@ const fontColors = FONT_COLORS
 .slider-label.fs-big { font-size: 18px; }
 .slider-val { font-size: 12px; color: var(--accent-color, var(--accent)); font-weight: 600; min-width: 32px; }
 .slider { flex: 1; accent-color: var(--accent-color, var(--accent)); height: 4px; }
+.apply-btn { margin-top: 12px; padding: 10px; border: none; border-radius: 8px; font-size: 13px; font-weight: 600; cursor: pointer; width: 100%; }
+.apply-btn:hover { filter: brightness(1.15); }
 </style>

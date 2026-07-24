@@ -63,10 +63,11 @@ export const useSettingsStore = defineStore('settings', () => {
   }
 
   function toggleAutoPlayNext() { autoPlayNext.value = !autoPlayNext.value; save() }
-  function setFont(key: string) { fontFamily.value = key; save() }
+  function setFont(key: string) { fontFamily.value = key }
+  function commitFont() { save(); applyFont() }
 
   load()
   applyFont()
 
-  return { autoPlayNext, fontFamily, fontSize, fontColor, families, fontColors, toggleAutoPlayNext, setFont, load, save, applyFont }
+  return { autoPlayNext, fontFamily, fontSize, fontColor, families, fontColors, toggleAutoPlayNext, setFont, commitFont, load, save, applyFont }
 })

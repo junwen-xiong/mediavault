@@ -53,7 +53,7 @@ function showMenu() {
             <span>设置</span>
             <button class="menu-close-btn" @click="emit('close')">关闭</button>
           </div>
-          <button v-for="item in registry" :key="item.key" class="menu-item" @click="select(item.key)">
+          <button v-for="item in registry" :key="item.key" :class="['menu-item', { active: active === item.key && showPanel }]" @click="select(item.key)">
             <span class="menu-icon">{{ item.icon }}</span>
             <span class="menu-label">{{ item.label }}</span>
           </button>
@@ -122,6 +122,12 @@ function showMenu() {
   border-color: rgba(255,255,255,0.1);
   color: var(--text);
   transform: translateX(2px);
+}
+.menu-item.active {
+  background: rgba(255,255,255,0.06);
+  border-color: rgba(255,255,255,0.12);
+  color: #e8e0f0; font-weight: 600;
+  box-shadow: inset 3px 0 0 var(--accent-color, var(--accent));
 }
 .menu-icon { font-size: 16px; width: 24px; text-align: center; flex-shrink: 0; }
 .menu-label { white-space: nowrap; }
