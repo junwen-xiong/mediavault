@@ -3,6 +3,7 @@ import { ref, markRaw, type Component } from 'vue'
 import ThemeSettings from './settings/ThemeSettings.vue'
 import PlaybackSettings from './settings/PlaybackSettings.vue'
 import FontSettings from './settings/FontSettings.vue'
+import TagColorSettings from './settings/TagColorSettings.vue'
 
 const emit = defineEmits<{ close: [] }>()
 
@@ -18,6 +19,7 @@ const registry: RegistryEntry[] = [
   { key: 'theme',    label: '皮肤', icon: '🎨', comp: markRaw(ThemeSettings) },
   { key: 'playback', label: '播放', icon: '▶', comp: markRaw(PlaybackSettings) },
   { key: 'font',     label: '字体', icon: '🔤', comp: markRaw(FontSettings) },
+  { key: 'tags',     label: '标签', icon: '🏷', comp: markRaw(TagColorSettings) },
 ]
 
 const active = ref('theme')

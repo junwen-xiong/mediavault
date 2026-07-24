@@ -29,10 +29,9 @@ export const useTagsStore = defineStore('tags', () => {
 
   // 从已拉取的标签数据同步颜色表（避免重复请求）
   function hydrate(tags: { name: string; color?: string; icon?: string }[]) {
-    const map = tagMap.value
-    tags.forEach(t => {
-      if (!map[t.name]) map[t.name] = { color: t.color, icon: t.icon }
-    })
+    const map = { ...tagMap.value }
+    tags.forEach(t => { map[t.name] = { color: t.color, icon: t.icon } })
+    tagMap.value = map  // 整体替换强制响应
     if (!loaded.value && tags.length > 0) {
       allTags.value = tags as Tag[]
     }

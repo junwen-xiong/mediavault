@@ -16,3 +16,7 @@ export async function toggleFavorite(hash: string): Promise<{ ok: boolean; favor
   const { data } = await api.post(`/favorite/${hash}`)
   return data
 }
+
+export async function updateTagColor(name: string, color: string): Promise<void> {
+  await api.post('/tags/color', { name, color })
+}

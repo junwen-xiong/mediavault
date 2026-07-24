@@ -214,6 +214,25 @@ async def api_tags():
         log.error("tags API: %s", e)
         return {"tags": [], "error": str(e)}
 
+@router.post("/api/tags/color")
+async def api_tag_color(request: Request):
+    if not _check_auth(request):
+        return JSONResponse({"ok": False, "error": "未登录"}, status_code=401)
+    try:
+        body = await request.json()
+        name = body.get("name", "")
+        color = body.get("color", "")
+        if not name:
+            return JSONResponse({"ok": False, "error": "缺少name"}, status_code=400)
+        from components.tagger import tag_get, tag_update
+        tag = tag_get(name)
+        if not tag:
+            return JSONResponse({"ok": False, "error": "标签不存在"}, status_code=404)
+        tag_update(tag["id"], color=color)
+        return {"ok": True}
+    except Exception as e:
+        return JSONResponse({"ok": False, "error": str(e)}, status_code=500)
+
 
 @router.get("/api/stats")
 async def api_stats():
