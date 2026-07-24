@@ -1,9 +1,12 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { ref, onMounted, onUnmounted } from 'vue'
 import { RouterLink } from 'vue-router'
 import SettingsModal from './SettingsModal.vue'
 
 const showSettings = ref(false)
+
+onMounted(() => { document.body.style.paddingTop = '64px' })
+onUnmounted(() => { document.body.style.paddingTop = '' })
 
 function handleLogout() {
   localStorage.removeItem('mv_authed')
@@ -30,10 +33,9 @@ function handleLogout() {
 
 <style scoped>
 .topbar {
-  position: sticky; top: 0; z-index: 100;
-  background: color-mix(in srgb, var(--surface) 88%, transparent);
-  backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
-  border-bottom: 1px solid color-mix(in srgb, var(--accent) 12%, var(--border));
+  position: fixed; top: 0; left: 0; right: 0; z-index: 100;
+  background: rgba(11, 17, 32, 0.92);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
   padding: 0 24px;
 }
 .topbar-inner { max-width: 1400px; margin: 0 auto; display: flex; align-items: center; justify-content: space-between; height: 64px; }

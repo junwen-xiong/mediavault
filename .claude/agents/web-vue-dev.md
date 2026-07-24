@@ -272,6 +272,30 @@ web-vue/src/
 
 ---
 
+## 关键 Bug 记录
+
+### `backdrop-filter` + `position: fixed` 导致固定定位失效
+
+**症状**：顶栏 `position: fixed` 不生效，跟随页面滚动。
+
+**排查过程**：
+1. 怀疑 `overflow-x: hidden` 破坏 sticky → 去掉无效
+2. 改成 `position: sticky` 无效
+3. 改成 `position: fixed !important` 无效
+4. 怀疑粒子 Canvas 干扰 → 关掉粒子无效
+5. 怀疑浏览器缓存 → 换 Edge 清缓存无效
+6. 去掉 `backdrop-filter` → **立刻修复**
+
+**根因**：`backdrop-filter: blur()` 在 `position: fixed` 元素上会创建新的渲染层，导致 fixed 定位相对于该层而非视口。
+
+**规则**：
+- `position: fixed` 元素：**禁止** `backdrop-filter`，用半透明纯色 `rgba(11, 17, 32, 0.92)` 替代
+- 正常文档流 / sticky 元素：可以安全使用 `backdrop-filter`
+
+**影响文件**：`AppTopbar.vue` — 去掉 backdrop-filter，改用 `rgba(...)` 底色
+
+---
+
 ## 强调色/皮肤系统
 
 ### 架构

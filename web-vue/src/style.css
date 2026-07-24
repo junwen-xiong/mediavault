@@ -54,13 +54,14 @@
 /* ── 全局重置 ── */
 * { margin: 0; padding: 0; box-sizing: border-box; }
 
+html { overflow-y: visible; }
 body {
   font-family: var(--mv-font, -apple-system, 'Microsoft YaHei', 'PingFang SC', sans-serif);
   font-size: var(--mv-font-size, 14px);
   color: var(--mv-font-color, var(--text));
   background-color: var(--bg);
   min-height: 100vh;
-  overflow-x: hidden;
+  overflow: visible;
   transition: background-color 0.5s ease;
 }
 

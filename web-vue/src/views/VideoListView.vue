@@ -194,7 +194,6 @@ onMounted(() => {
 
 .filter-bar {
   padding: 16px 0 18px;
-  position: sticky; top: 52px; z-index: 50;
   background: color-mix(in srgb, var(--surface) 78%, transparent);
   backdrop-filter: blur(16px) saturate(140%);
   -webkit-backdrop-filter: blur(16px) saturate(140%);
@@ -240,12 +239,14 @@ onMounted(() => {
 /* 时长 */
 .dur-row { display: flex; gap: 6px; align-items: center; margin-top: 8px; }
 .dur-row input {
-  width: 100px; background: var(--card); border: 1px solid var(--border);
-  color: var(--text); padding: 6px 10px; border-radius: 6px; font-size: 12px;
-  transition: all .25s;
+  width: 100px;
+  background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.08);
+  color: var(--mv-font-color, var(--text)); padding: 6px 10px; border-radius: 6px;
+  font-family: var(--mv-font, inherit); font-size: var(--mv-font-size, 12px);
+  transition: all .25s; outline: none;
 }
 .dur-row input:focus { border-color: #60a5fa; }
-.dur-row span { color: var(--text-muted); font-size: 12px; }
+.dur-row span { color: var(--mv-font-color, var(--text-muted)); font-family: var(--mv-font, inherit); font-size: var(--mv-font-size, 12px); }
 
 .fav-btn {
   background: color-mix(in srgb, #1a0810 60%, transparent);
@@ -342,22 +343,22 @@ onMounted(() => {
   -webkit-backdrop-filter: blur(16px) saturate(140%);
   border: 1px solid color-mix(in srgb, #fff 5%, var(--border) 60%);
   border-radius: 12px;
-  position: fixed; bottom: 12px; left: 50%; transform: translateX(-50%); z-index: 40; width: fit-content;
+  max-width: 600px; margin-left: auto; margin-right: auto;
 }
 .pagination button {
-  background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.08);
+  background: var(--card); border: 1px solid var(--border);
   color: var(--text-dim); padding: 8px 16px; border-radius: 8px;
   font-family: var(--mv-font, inherit); font-size: var(--mv-font-size, 13px);
   cursor: pointer; transition: all .2s;
 }
-.pagination button:hover:not(:disabled) { border-color: #ff4088; color: #ff4088; background: rgba(255,64,136,0.08); }
+.pagination button:hover:not(:disabled) { border-color: #ff4088; color: #ff4088; }
 .pagination button:disabled { opacity: .4; cursor: default; }
 .page-info {
   font-family: var(--mv-font, inherit); font-size: var(--mv-font-size, 13px);
   color: var(--mv-font-color, var(--text-dim));
 }
 .pagination input {
-  background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.08);
+  background: var(--card); border: 1px solid var(--border);
   color: var(--mv-font-color, var(--text)); padding: 8px 6px; border-radius: 6px;
   font-family: var(--mv-font, inherit); font-size: var(--mv-font-size, 13px);
   text-align: center; width: 50px; outline: none; transition: border .2s;

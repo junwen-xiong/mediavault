@@ -136,7 +136,7 @@ onMounted(() => {
 .main { position: relative; z-index: 1; max-width: 1360px; margin: 0 auto; padding: 20px; }
 
 .filter-bar {
-  padding: 16px 0 18px; position: sticky; top: 52px; z-index: 50;
+  padding: 16px 0 18px;
   background: color-mix(in srgb, var(--surface) 78%, transparent);
   backdrop-filter: blur(16px) saturate(140%);
   -webkit-backdrop-filter: blur(16px) saturate(140%);
@@ -197,27 +197,25 @@ onMounted(() => {
 .pagination {
   display: flex; justify-content: center; align-items: center; gap: 10px;
   margin-top: 32px; padding: 14px 20px;
-  background: color-mix(in srgb, var(--surface) 78%, transparent);
-  backdrop-filter: blur(16px) saturate(140%);
-  -webkit-backdrop-filter: blur(16px) saturate(140%);
-  border: 1px solid color-mix(in srgb, #fff 5%, var(--border) 60%);
+  background: rgba(11, 17, 32, 0.85);
+  border: 1px solid rgba(255, 255, 255, 0.06);
   border-radius: 12px;
-  position: fixed; bottom: 12px; left: 50%; transform: translateX(-50%); z-index: 40; width: fit-content;
+  max-width: 600px; margin-left: auto; margin-right: auto;
 }
 .pagination button {
-  background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.08);
+  background: var(--card); border: 1px solid var(--border);
   color: var(--text-dim); padding: 8px 16px; border-radius: 8px;
   font-family: var(--mv-font, inherit); font-size: var(--mv-font-size, 13px);
   cursor: pointer; transition: all .2s;
 }
-.pagination button:hover:not(:disabled) { border-color: #ff4088; color: #ff4088; background: rgba(255,64,136,0.08); }
+.pagination button:hover:not(:disabled) { border-color: #ff4088; color: #ff4088; }
 .pagination button:disabled { opacity: .4; cursor: default; }
 .page-info {
   font-family: var(--mv-font, inherit); font-size: var(--mv-font-size, 13px);
   color: var(--mv-font-color, var(--text-dim));
 }
 .pagination input {
-  background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.08);
+  background: var(--card); border: 1px solid var(--border);
   color: var(--mv-font-color, var(--text)); padding: 8px 6px; border-radius: 6px;
   font-family: var(--mv-font, inherit); font-size: var(--mv-font-size, 13px);
   text-align: center; width: 50px; outline: none; transition: border .2s;

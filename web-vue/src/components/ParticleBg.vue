@@ -124,6 +124,9 @@ function onTouchMove(e: TouchEvent) {
 function onTouchEnd() { mouse.x = -999; mouse.y = -999 }
 
 onMounted(() => {
+  // 使用 body 下的 #particles canvas，不创建自己的
+  canvas.value = document.getElementById('particles') as HTMLCanvasElement
+  if (!canvas.value) return
   resize()
   initParticles()
   animId = requestAnimationFrame(draw)
