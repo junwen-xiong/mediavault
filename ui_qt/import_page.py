@@ -1819,6 +1819,8 @@ class ImportPage(QWidget):
         self._import_worker.signals.finished.connect(on_done, Qt.QueuedConnection)
         self._import_worker.signals.error.connect(on_error, Qt.QueuedConnection)
         self._import_worker.finished.connect(self._import_worker.deleteLater)
+        # 延迟启动，让弹窗先渲染
+        QTimer.singleShot(100, self._import_worker.start)
 
 
 def _show_dup_dialog(parent, dup_details: list[dict]):
