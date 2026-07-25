@@ -54,6 +54,7 @@ def add_one(path: str, name: str, fingerprint: str, **kw) -> Optional[str]:
         image_count=kw.get("image_count", 0),
         file_size=kw.get("file_size", 0),
         cover=kw.get("cover", ""),
+        cover_image_id=kw.get("cover_image_id"),
         added_at=kw.get("added_at", now),
         notes=kw.get("notes", ""),
         favorite=kw.get("favorite", 0),
@@ -85,6 +86,7 @@ def add_batch(items: list[dict]) -> int:
                 image_count=a.get("image_count", 0),
                 file_size=a.get("file_size", 0),
                 cover=a.get("cover", ""),
+                cover_image_id=a.get("cover_image_id"),
                 added_at=a.get("added_at", now),
                 notes=a.get("notes", ""),
                 favorite=a.get("favorite", 0),
@@ -157,68 +159,105 @@ def find_albums(page: int = 1, limit: int = 100, search: str = "",
 # DELETE
 # ══════════════════════════════════════════════════════════════════
 
-def delete_one(aid: str):
-    """删除一个图集（含 image_file + SSD 缩略图目录）。"""
+def _cleanup_album_files(album) -> bool:
+    """清理图集附属文件（SSD 缩略图目录 + 旧封面），移原始文件夹到回收站。
+
+    Returns: True 如果原始文件夹被成功移到回收站。
+    """
     import shutil
     from components.image.scanner import album_thumb_dir
+    from components.library import recycling_dir
+    from components.fileops import safe_move_folder
+
+    recycled = False
+
+    # 0. 移原始文件夹到回收站（整个图集目录）
+    if album.path and os.path.isdir(album.path):
+        recycle_base = recycling_dir()
+        if recycle_base:
+            album_recycle = os.path.join(recycle_base, "image")
+            os.makedirs(album_recycle, exist_ok=True)
+            result = safe_move_folder(album.path, album_recycle)
+            if result:
+                recycled = True
+                _log.info("图集已移入回收站: %s", result)
+
+    # 1. 删 SSD 缩略图整目录
+    thumb_dir = album_thumb_dir(album.id)
+    if thumb_dir and os.path.isdir(thumb_dir):
+        try:
+            shutil.rmtree(thumb_dir)
+        except OSError:
+            pass
+
+    # 2. 删旧封面文件
+    if album.cover and os.path.isfile(album.cover):
+        try:
+            os.remove(album.cover)
+        except OSError:
+            pass
+
+    return recycled
+
+
+def delete_one(aid: str):
+    """删除一个图集（清理系列关联 + 移原文件夹到回收站 + 清 SSD 缩略图）。"""
+    from components.models import ImageSeriesItem
 
     with get_session("image") as session:
         album = session.get(Album, aid)
         if album:
+            # 0. 清理系列关联（FK 约束，必须先删）
+            series_items = session.exec(
+                select(ImageSeriesItem).where(ImageSeriesItem.album_id == aid)
+            ).all()
+            for si in series_items:
+                session.delete(si)
+
             # 1. 删 image_file 记录
             imgs = session.exec(
                 select(ImageFile).where(ImageFile.album_id == aid)
             ).all()
             for img in imgs:
                 session.delete(img)
-            # 2. 删 SSD 缩略图整目录
-            thumb_dir = album_thumb_dir(aid)
-            if thumb_dir and os.path.isdir(thumb_dir):
-                try:
-                    shutil.rmtree(thumb_dir)
-                except OSError:
-                    pass
-            # 3. 删旧封面文件
-            if album.cover and os.path.isfile(album.cover):
-                try:
-                    os.remove(album.cover)
-                except OSError:
-                    pass
-            # 4. 删图集
+
+            # 2. 清理附属文件 + 移原文件夹到回收站
+            _cleanup_album_files(album)
+
+            # 3. 删图集（album_tag 自动级联）
             session.delete(album)
             session.commit()
 
 
 def delete_albums_batch(aids: list[str]) -> int:
-    """批量删除图集（含 image_file + SSD 缩略图目录）。"""
-    import shutil
-    from components.image.scanner import album_thumb_dir
+    """批量删除图集（清理系列关联 + 移原文件夹到回收站 + 清 SSD 缩略图）。"""
+    from components.models import ImageSeriesItem
 
     if not aids:
         return 0
+    aids = list(dict.fromkeys(aids))  # 去重保序
     with get_session("image") as session:
-        # 删 image_file 记录
+        # 0. 清理系列关联
+        series_items = session.exec(
+            select(ImageSeriesItem).where(ImageSeriesItem.album_id.in_(aids))
+        ).all()
+        for si in series_items:
+            session.delete(si)
+
+        # 1. 删 image_file 记录
         imgs = session.exec(
             select(ImageFile).where(ImageFile.album_id.in_(aids))
         ).all()
         for img in imgs:
             session.delete(img)
-        # 删 SSD 缩略图目录
-        for aid in aids:
-            thumb_dir = album_thumb_dir(aid)
-            if thumb_dir and os.path.isdir(thumb_dir):
-                try:
-                    shutil.rmtree(thumb_dir)
-                except OSError:
-                    pass
-        # 删图集
+
+        # 2. 逐图集清理附属文件
         albums = session.exec(select(Album).where(Album.id.in_(aids))).all()
         for a in albums:
-            if a.cover and os.path.isfile(a.cover):
-                try:
-                    os.remove(a.cover)
-                except OSError:
-                    pass
+            _cleanup_album_files(a)
+
+        # 3. 删图集
+        for a in albums:
             session.delete(a)
         session.commit()
     return len(aids)

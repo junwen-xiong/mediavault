@@ -115,6 +115,186 @@ total = session.exec(select(func.count()).select_from(stmt.subquery())).one()
 
 **`_migrate_new_columns()`** 在每次 `_ensure_db_files()` 时自动运行，PRAGMA table_info 检查后按需 ALTER TABLE ADD COLUMN。
 
+## 入库流程
+
+### 视频入库 (`app/video_ingest.py` → `database/video.py`)
+
+```
+用户选文件 → 校验扩展名 → 计算 MD5 → 查重(hashes_exist)
+  → 截图 → 探测时长 → 分桶(assign_bucket) → shutil.move 到桶目录
+  → add_one() 写入 videos 表
+  → set_tags() 写入自动标签(编码/分辨率/特征)
+```
+- 入库不涉及任何删除
+- 重复 MD5 直接跳过，不覆盖
+
+### 图集入库 (`app/image_ingest.py` → `database/image.py`)
+
+```
+用户选文件夹 → 计算 fingerprint → 查重(get_by_fingerprint)
+  → 扫描每张图(hash/宽高/方向/格式) → 分桶(assign_bucket) → shutil.move 到桶目录
+  → add_one() 写入 albums 表
+  → add_images_batch() 逐张写入 image_file 表
+  → 生成 WebP 缩略图 → update_thumb()
+  → set_tags() 写入自动标签
+```
+- 入库不涉及任何删除
+- 重复 fingerprint 直接跳过
+
+---
+
+## 删除流程（2026-07-25 回收站方案）
+
+### 核心原则
+1. **删库不删文件** — 原始媒体文件不移除硬盘，改为移入回收站
+2. **附属文件直接删** — 缩略图/HLS/缓存/封面不回收，直接删除
+3. **系列关联先清** — FK 约束 + `PRAGMA foreign_keys=ON`，必须先删子表行
+4. **回收站结构**: `{库目录}/recycling_station/{video|image}/`
+
+### 回收站
+
+```
+{库目录}\recycling_station\          ← 新建库时自动创建
+├── video\                           ← 被删视频文件
+└── image\                           ← 被删图集文件夹
+```
+
+- `library.recycling_dir()` 获取回收站根目录
+- 文件名冲突自动加 `_副本` 后缀（复用 `fileops.safe_move/safe_move_folder`）
+- 现有库也兼容：首次删除时 `os.makedirs(exist_ok=True)` 自动创建
+
+### 视频删除 (`database/video.py`)
+
+```
+delete_one(vid) / delete_batch(vids)
+  │
+  ├─ 0. 删 video_series 关联
+  │     DELETE FROM video_series WHERE video_id = ?
+  │
+  ├─ 1. _cleanup_video_files(video) ─── 公共文件清理函数
+  │     ├─ 移原文件: safe_move(video.path → recycling_station/video/)
+  │     ├─ 删缩略图: os.remove(video.thumb)
+  │     ├─ 删HLS目录: shutil.rmtree(os.path.dirname(video.hls_path))
+  │     └─ 删转码缓存: os.remove(video.cache_path)
+  │
+  └─ 2. session.delete(video) → video_tag 自动级联删除
+```
+
+**调用方**:
+- `ui_qt/db_page.py` `_do_del()` → `video.delete_one()`
+- `ui_qt/manage_page.py` — 无删除按钮（只能改标签）
+- Web 端 — 无删除 API
+
+### 图集删除 (`database/image.py`)
+
+```
+delete_one(aid) / delete_albums_batch(aids)
+  │
+  ├─ 0. 删 image_series 关联
+  │     DELETE FROM image_series WHERE album_id = ?
+  │
+  ├─ 1. 删 image_file 记录（逐条，需先于 album）
+  │     DELETE FROM image_file WHERE album_id = ?
+  │
+  ├─ 2. _cleanup_album_files(album) ─── 公共文件清理函数
+  │     ├─ 移原文件夹: safe_move_folder(album.path → recycling_station/image/)
+  │     ├─ 删SSD缩略图目录: shutil.rmtree(album_thumb_dir(album.id))
+  │     └─ 删旧封面文件: os.remove(album.cover)
+  │
+  └─ 3. session.delete(album) → album_tag 自动级联删除
+```
+
+**调用方**:
+- `ui_qt/album_manage_page.py` `_do_delete()` → `image.delete_albums_batch()`
+- `ui_qt/db_page.py` `_do_del()` → `image.delete_one()`
+- Web 端 — 无删除 API
+
+### 单张图片删除 (`database/image.py`)
+
+```
+delete_image(file_id)
+  ├─ 1. 删缩略图: os.remove(img.thumb_path)
+  ├─ 2. session.delete(img)
+  ├─ 3. 更新 albums.image_count（重新计数）
+  └─ 4. 若删的是封面(cover_image_id==file_id) → 换下一张有缩略图的
+```
+- 不涉及回收站（原图跟随图集文件夹）
+- 删除后自动修正封面，是唯一完整的单图删除逻辑
+
+### 标签删除 (`tagger.py`)
+
+```
+tag_delete(tag_id)
+  ├─ video.db: DELETE FROM video_tag WHERE tag_id = ?
+  ├─ image.db: DELETE FROM album_tag WHERE tag_id = ?
+  ├─ video.db: DELETE FROM tag WHERE id = ?
+  └─ image.db: DELETE FROM tag WHERE id = ?
+```
+- 跨两库完整清理，无遗漏
+
+```
+merge_tags(old_name, new_name)
+  ├─ video_tag: UPDATE tag_id 旧→新, DELETE 重复
+  ├─ album_tag: UPDATE tag_id 旧→新, DELETE 重复
+  ├─ DELETE VideoTag WHERE name = old_name
+  └─ DELETE ImageTag WHERE name = old_name
+```
+
+### 系列删除 (`database/series.py`)
+
+```
+delete_series(series_name)
+  ├─ video.db: DELETE FROM video_series WHERE series_name = ?
+  └─ image.db: DELETE FROM image_series WHERE series_name = ?
+
+remove_from_series(item_id, series_name, item_type)
+  └─ 删单条 VideoSeriesItem 或 ImageSeriesItem（仅解绑，不删媒体）
+```
+
+### 修复中的隐式删除 (`app/video_repair.py` / `app/image_repair.py`)
+
+修复阶段1 自动清理失效/重复记录，**不走 delete_one()**，改为直接调用 `_cleanup_video_files()` / `_cleanup_album_files()`：
+
+```
+video_repair 阶段1:
+  删除文件不存在的记录:
+    ├─ 删 video_series 关联
+    ├─ _cleanup_video_files(v)   ← 清附属文件（文件不存在故不回收）
+    └─ session.delete(v)
+  去重（删重复 MD5 记录）:
+    ├─ 删 video_series 关联
+    ├─ _cleanup_video_files(v)   ← 清附属文件 + 移原文件到回收站
+    └─ session.delete(v)
+
+image_repair 阶段1:
+  删除文件夹不存在的图集:
+    ├─ 删 image_series 关联
+    ├─ 删 image_file 记录
+    ├─ _cleanup_album_files(a)   ← 清附属文件（文件夹不存在故不回收）
+    └─ session.delete(a)
+  去重（删重复 fingerprint 图集）:
+    ├─ 删 image_series 关联
+    ├─ 删 image_file 记录
+    ├─ _cleanup_album_files(a)   ← 清附属文件 + 移原文件夹到回收站
+    └─ session.delete(a)
+```
+
+### 备份恢复中的清表 (`backup.py`)
+
+```
+restore_video(lid):
+  DELETE FROM video_tag → DELETE FROM videos → DELETE FROM tag
+  → INSERT INTO tag / videos / video_tag (从 JSON 恢复)
+
+restore_image(lid):
+  DELETE FROM album_tag → DELETE FROM image_file → DELETE FROM albums → DELETE FROM tag
+  → INSERT INTO tag / albums / image_file / album_tag (从 JSON 恢复)
+```
+- 恢复前全表清空，不涉及文件操作
+- 删除顺序：先子表后父表（满足 FK 约束）
+
+---
+
 ## 备份
 
 ```python

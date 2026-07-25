@@ -102,22 +102,34 @@ def repair_library(on_progress=None, resume: bool = True, options: dict = None) 
 
     if cp["index"] == 0:
         _progress(3, "清理失效记录...")
+        from components.models import ImageSeriesItem
+        from components.database.image import _cleanup_album_files
 
         with get_session("image") as session:
-            # 1. 删除文件夹不存在的图集（级联 image_file）
             all_albums = session.exec(select(Album)).all()
-            album_list = []
-            for a in all_albums:
-                if not os.path.isdir(a.path):
-                    imgs = session.exec(
-                        select(ImageFile).where(ImageFile.album_id == a.id)
-                    ).all()
-                    for img in imgs:
-                        session.delete(img)
+
+            # 1. 删除文件夹不存在的图集（批量清理系列/image_file/缩略图）
+            missing = [a for a in all_albums if not os.path.isdir(a.path)]
+            alive = [a for a in all_albums if os.path.isdir(a.path)]
+            if missing:
+                missing_ids = [a.id for a in missing]
+                # 批量清理系列关联（一次查询）
+                sis = session.exec(
+                    select(ImageSeriesItem).where(ImageSeriesItem.album_id.in_(missing_ids))
+                ).all()
+                for si in sis:
+                    session.delete(si)
+                # 批量删 image_file 记录（一次查询）
+                imgs = session.exec(
+                    select(ImageFile).where(ImageFile.album_id.in_(missing_ids))
+                ).all()
+                for img in imgs:
+                    session.delete(img)
+                # 逐图集清理文件 + 删记录
+                for a in missing:
+                    _cleanup_album_files(a)
                     session.delete(a)
-                    deleted += 1
-                else:
-                    album_list.append(a)
+                deleted += len(missing)
             session.commit()
             _progress(6, f"删除 {deleted} 条失效记录")
 
@@ -128,6 +140,8 @@ def repair_library(on_progress=None, resume: bool = True, options: dict = None) 
                 .having(func.count() > 1)
             )
             dup_fps = [r[0] for r in session.exec(dup_stmt).all()]
+
+            dup_to_delete = []
             for fp_val in dup_fps:
                 dup_albums = session.exec(
                     select(Album).where(Album.fingerprint == fp_val).order_by(Album.added_at)
@@ -135,20 +149,31 @@ def repair_library(on_progress=None, resume: bool = True, options: dict = None) 
                 dup_albums.sort(key=lambda a: (not os.path.isdir(a.path), a.added_at or ""))
                 keep = dup_albums[0]
                 for a in dup_albums[1:]:
-                    imgs = session.exec(
-                        select(ImageFile).where(ImageFile.album_id == a.id)
-                    ).all()
-                    for img in imgs:
-                        session.delete(img)
+                    dup_to_delete.append(a)
+            if dup_to_delete:
+                dup_ids = [a.id for a in dup_to_delete]
+                # 批量清理系列关联（一次查询）
+                sis = session.exec(
+                    select(ImageSeriesItem).where(ImageSeriesItem.album_id.in_(dup_ids))
+                ).all()
+                for si in sis:
+                    session.delete(si)
+                # 批量删 image_file 记录（一次查询）
+                imgs = session.exec(
+                    select(ImageFile).where(ImageFile.album_id.in_(dup_ids))
+                ).all()
+                for img in imgs:
+                    session.delete(img)
+                # 逐图集清理文件 + 删记录
+                for a in dup_to_delete:
+                    _cleanup_album_files(a)
                     session.delete(a)
-                    dup_deleted += 1
+                dup_deleted += len(dup_to_delete)
             session.commit()
             _progress(9, f"删除 {dup_deleted} 条库内重复")
 
             # 3. 以 DB 为准：收集需要处理的图集列表 → 转 dict 便于 checkpoint
-            album_list = session.exec(select(Album).order_by(Album.id)).all()
-            album_list = [{"id": a.id, "path": a.path}
-                          for a in album_list if os.path.isdir(a.path)]
+            album_list = [{"id": a.id, "path": a.path} for a in alive]
 
         cp["all_dirs"] = album_list
         cp["total"] = len(album_list)

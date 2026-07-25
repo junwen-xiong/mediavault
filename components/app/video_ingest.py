@@ -26,7 +26,7 @@
 import os, shutil, logging
 
 from components.video.scanner import capture_thumb, thumb_path_for, get_video_duration, check_video_valid
-from components.hashing import file_hash
+from components.hashing import file_hash, quick_hash
 from components.database.video import add_one, hashes_exist, update_one
 from components.database.session import get_session
 from components.tagger import set_tags_for_video
@@ -89,7 +89,7 @@ def ingest_files(
 
         # ── ② 哈希（优先用扫描时预计算的）──
         fh = f.get("md5", "") or file_hash(fp)
-        qh = f.get("qh", "")
+        qh = f.get("qh", "") or quick_hash(fp)
         if not fh:
             _log.error("[%d/%d] 哈希失败: %s", done, total, fn)
             error += 1
@@ -168,8 +168,9 @@ def ingest_files(
             sz = 0
 
         vid = add_one(
-            path=new_path, md5_val=fh, quick_hash=f.get("qh", qh),
+            path=new_path, md5_val=fh, quick_hash=qh,
             file_size=sz, duration_min=dur, thumb=thumb_val,
+            width=w, height=h,
         )
         if vid is None:
             _log.warning("[%d/%d] 入库失败(重复): %s", done, total, fn)

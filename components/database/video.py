@@ -197,65 +197,100 @@ def find(page: int = 1, limit: int = 100, search: str = "",
 # DELETE
 # ══════════════════════════════════════════════════════════════════
 
+def _cleanup_video_files(video) -> bool:
+    """清理视频附属文件（缩略图+HLS+缓存），移原始文件到回收站。
+
+    Returns: True 如果原始文件被成功移到回收站。
+    """
+    import shutil
+    from components.library import recycling_dir
+    from components.fileops import safe_move
+
+    recycled = False
+
+    # 0. 移原始文件到回收站
+    if video.path and os.path.isfile(video.path):
+        recycle_base = recycling_dir()
+        if recycle_base:
+            video_recycle = os.path.join(recycle_base, "video")
+            os.makedirs(video_recycle, exist_ok=True)
+            result = safe_move(video.path, video_recycle)
+            if result:
+                recycled = True
+                _log.info("视频已移入回收站: %s", result)
+
+    # 1. 清理缩略图
+    if video.thumb and os.path.isfile(video.thumb):
+        try:
+            os.remove(video.thumb)
+        except OSError:
+            pass
+
+    # 2. 清理 HLS 目录
+    if video.hls_path:
+        hls_d = os.path.dirname(video.hls_path)
+        if os.path.isdir(hls_d):
+            try:
+                shutil.rmtree(hls_d)
+            except OSError:
+                pass
+
+    # 3. 清理转码缓存
+    if video.cache_path and os.path.isfile(video.cache_path):
+        try:
+            os.remove(video.cache_path)
+        except OSError:
+            pass
+
+    return recycled
+
+
 def delete_one(vid: str):
-    """删除一条视频（级联删除 video_tag，清理缩略图+HLS+缓存文件）。"""
+    """删除一条视频（清理系列关联 + 移原文件到回收站 + 清理附属文件）。"""
+    from components.models import VideoSeriesItem
+
     with get_session("video") as session:
         video = session.get(Video, vid)
         if video:
-            # 清理缩略图
-            if video.thumb and os.path.isfile(video.thumb):
-                try:
-                    os.remove(video.thumb)
-                except OSError:
-                    pass
-            # 清理 HLS 目录
-            if video.hls_path:
-                hls_d = os.path.dirname(video.hls_path)
-                if os.path.isdir(hls_d):
-                    import shutil
-                    try:
-                        shutil.rmtree(hls_d)
-                    except OSError:
-                        pass
-            # 清理转码缓存
-            if video.cache_path and os.path.isfile(video.cache_path):
-                try:
-                    os.remove(video.cache_path)
-                except OSError:
-                    pass
+            # 0. 清理系列关联（FK 约束，必须先删）
+            series_items = session.exec(
+                select(VideoSeriesItem).where(VideoSeriesItem.video_id == vid)
+            ).all()
+            for si in series_items:
+                session.delete(si)
+
+            # 1. 清理附属文件 + 移原文件到回收站
+            _cleanup_video_files(video)
+
+            # 2. 删数据库记录（video_tag 自动级联）
             session.delete(video)
             session.commit()
 
 
 def delete_batch(vids: list[str]) -> int:
-    """批量删除视频。返回传入的数量。"""
+    """批量删除视频（清理系列关联 + 移原文件到回收站 + 清理附属文件）。"""
     if not vids:
         return 0
-    import shutil
+    vids = list(dict.fromkeys(vids))  # 去重保序
+    from components.models import VideoSeriesItem
+
     with get_session("video") as session:
         stmt = select(Video).where(Video.id.in_(vids))
         videos = session.exec(stmt).all()
+
+        # 0. 清理系列关联
+        series_items = session.exec(
+            select(VideoSeriesItem).where(VideoSeriesItem.video_id.in_(vids))
+        ).all()
+        for si in series_items:
+            session.delete(si)
+
+        # 1. 逐视频清理文件
         for v in videos:
-            # 清理缩略图
-            if v.thumb and os.path.isfile(v.thumb):
-                try:
-                    os.remove(v.thumb)
-                except OSError:
-                    pass
-            # 清理 HLS 目录
-            if v.hls_path:
-                hls_d = os.path.dirname(v.hls_path)
-                if os.path.isdir(hls_d):
-                    try:
-                        shutil.rmtree(hls_d)
-                    except OSError:
-                        pass
-            # 清理转码缓存
-            if v.cache_path and os.path.isfile(v.cache_path):
-                try:
-                    os.remove(v.cache_path)
-                except OSError:
-                    pass
+            _cleanup_video_files(v)
+
+        # 2. 删数据库记录
+        for v in videos:
             session.delete(v)
         session.commit()
     return len(vids)

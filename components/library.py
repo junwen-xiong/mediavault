@@ -430,10 +430,19 @@ def _create_dirs(lib_path: str, lid: str):
     if lib_path:
         os.makedirs(os.path.join(lib_path, "video"), exist_ok=True)
         os.makedirs(os.path.join(lib_path, "image"), exist_ok=True)
+        # 回收站目录 — 删库不删文件，原文件移到此保留
+        os.makedirs(os.path.join(lib_path, "recycling_station", "video"), exist_ok=True)
+        os.makedirs(os.path.join(lib_path, "recycling_station", "image"), exist_ok=True)
 
     if lid:
         os.makedirs(os.path.join(DATA_DIR, lid, "thumbs", "video"), exist_ok=True)
         os.makedirs(os.path.join(DATA_DIR, lid, "thumbs", "image"), exist_ok=True)
+
+
+def recycling_dir(lib_path: str = "") -> str:
+    """获取回收站根目录路径。不传参则用当前库路径。"""
+    p = lib_path or current_path()
+    return os.path.join(p, "recycling_station") if p else ""
 
 
 # ═══════════════════════════════════════ 自动加载 ═══

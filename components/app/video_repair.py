@@ -84,16 +84,28 @@ def repair_library(on_progress=None, resume: bool = True, options: dict = None) 
     # ── 阶段1: 清理 + 扫描（仅首次）──
     if cp["index"] == 0:
         _progress(3, "清理失效记录...")
+        from components.models import VideoSeriesItem
+        from components.database.video import _cleanup_video_files
+
         with get_session("video") as session:
-            # 1. 删除失效记录
             all_videos = session.exec(select(Video)).all()
-            db_by_md5 = {}
-            for v in all_videos:
-                if not os.path.exists(v.path):
+
+            # 1. 删除失效记录（文件已不存在 → 只清理 DB 残留和附属文件）
+            missing = [v for v in all_videos if not os.path.exists(v.path)]
+            if missing:
+                missing_ids = [v.id for v in missing]
+                # 批量清理系列关联（一次查询，避免 N+1）
+                sis = session.exec(
+                    select(VideoSeriesItem).where(VideoSeriesItem.video_id.in_(missing_ids))
+                ).all()
+                for si in sis:
+                    session.delete(si)
+                # 逐视频清理文件 + 删记录
+                for v in missing:
+                    _cleanup_video_files(v)
                     session.delete(v)
-                    deleted += 1
-                else:
-                    db_by_md5[v.md5] = v
+                deleted += len(missing)
+            db_by_md5 = {v.md5: v for v in all_videos if os.path.exists(v.path)}
             session.commit()
             _progress(6, f"删除 {deleted} 条失效记录")
 
@@ -105,6 +117,7 @@ def repair_library(on_progress=None, resume: bool = True, options: dict = None) 
             )
             dup_md5s = [r[0] for r in session.exec(dup_stmt).all()]
 
+            dup_to_delete = []
             for md5_val in dup_md5s:
                 dup_videos = session.exec(
                     select(Video).where(Video.md5 == md5_val).order_by(Video.added_at)
@@ -112,10 +125,22 @@ def repair_library(on_progress=None, resume: bool = True, options: dict = None) 
                 dup_videos.sort(key=lambda v: (not os.path.exists(v.path), v.added_at or ""))
                 keep = dup_videos[0]
                 for v in dup_videos[1:]:
-                    session.delete(v)
-                    dup_deleted += 1
+                    dup_to_delete.append(v)
                     _log.info("删除库内重复: md5=%s path=%s (保留: %s)",
                               md5_val, v.path, keep.path)
+            if dup_to_delete:
+                dup_ids = [v.id for v in dup_to_delete]
+                # 批量清理系列关联（一次查询）
+                sis = session.exec(
+                    select(VideoSeriesItem).where(VideoSeriesItem.video_id.in_(dup_ids))
+                ).all()
+                for si in sis:
+                    session.delete(si)
+                # 逐视频清理文件 + 删记录
+                for v in dup_to_delete:
+                    _cleanup_video_files(v)
+                    session.delete(v)
+                dup_deleted += len(dup_to_delete)
             session.commit()
             _progress(9, f"删除 {dup_deleted} 条库内重复记录")
 
