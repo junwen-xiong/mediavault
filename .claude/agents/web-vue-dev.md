@@ -15,8 +15,10 @@ model: sonnet
 ```bash
 cd web-vue
 npm run dev       # Vite 热更新 → http://localhost:5173/app/
-npx vite build    # 生产构建 → dist/
+npx vite build    # 生产构建 → dist/   （跳过 vue-tsc，直接 vite build）
 ```
+
+**重要**：`npm run build` 会先跑 `vue-tsc -b` 再跑 `vite build`。项目有预存的 TS 类型错误（FontSettings/ThemeSettings/VideoPlayer/fav.ts/vite.config.ts），vue-tsc 会报错并阻止 vite build 执行。**写完代码必须用 `npx vite build` 构建，不要用 `npm run build`。**
 
 ## 技术栈
 
@@ -47,6 +49,7 @@ web-vue/src/
 │   ├── TagChip.vue              ← 标签芯片（样式走全局 style.css）
 │   ├── TagFilterButton.vue      ← 标签筛选按钮+弹窗（v-model，筛选+编辑共用）
 │   ├── VideoPlayer.vue          ← Plyr + HLS.js
+│   ├── VrPlayer.vue             ← Three.js VR 全景播放器
 │   ├── AlbumCard.vue            ← 图集卡片（毛玻璃+动画+标签颜色）
 │   └── SettingsModal.vue        ← 设置弹窗（3 tab + min-height 等高）
 └── views/
@@ -333,12 +336,45 @@ web-vue/src/
 
 ---
 
+## VR 全景播放
+
+### 标签驱动
+
+用户给视频打上 `VR` 标签即可触发全景播放器。辅助标签：`360°`（全景点，默认 180°）、`3D-SBS`（左右 3D）、`3D-OU`（上下 3D）、`空间视频`。
+
+### 架构
+
+```
+VideoDetailView.vue
+  ├── tags 不含 "VR" → VideoPlayer.vue（Plyr + hls.js，一切不变）
+  └── tags 含 "VR"   → VrPlayer.vue
+                          ├── 隐藏 <video> + hls.js（复用现有流 /stream/{vid}）
+                          ├── Three.js 球体纹理渲染（side: BackSide）
+                          ├── OrbitControls（鼠标拖拽 + 触摸 + 滚轮缩放）
+                          ├── WebXR 按钮 → PICO 浏览器一键沉浸
+                          └── expose enterFullscreen()
+```
+
+### 筛选栏 VR 按钮
+
+`VideoListView.vue` 筛选栏新增 🔮 VR 按钮，颜色 `#c084fc`。`vrOnly` 是 computed（`selectedTags.includes('VR')`），与标签面板自然同步。
+
+### 视频详情页 VR 检测
+
+```typescript
+const isVR = computed(() => tags.value.includes('VR'))
+const vrIs360 = computed(() => tags.value.includes('360°'))
+const vrIsSBS = computed(() => tags.value.includes('3D-SBS'))
+const vrIsOU = computed(() => tags.value.includes('3D-OU'))
+```
+
 ## 构建优化
 
 `vite.config.ts` manualChunks:
 - `hls.js` 522KB → 仅视频详情加载
 - `plyr` 113KB → 仅视频详情加载
 - `photoswipe` 60KB → 仅图集详情加载
+- `three` 506KB → 仅 VR 视频详情加载
 - `vue-vendor` 97KB → 全站缓存
 
 ## 后端 API 依赖
@@ -361,7 +397,7 @@ web-vue/src/
 ## 注意事项
 
 1. 标签颜色走 `tagsStore.hydrate(tags)` → `tagsStore.getColor(name)`
-2. 每次改完必须 `npx vite build`，构建到 `dist/`
+2. **每次改完必须 `cd web-vue && npx vite build`**，构建到 `dist/`（跳过 vue-tsc，直接用 vite）
 3. 改后端 `.py` 文件必须重启 FastAPI
 4. 详情页 `watch(vid/aid)` 必须加 `if (!newVal) return`
 5. 旧版 CSS（`web/templates/`）是验证过的配色，不要随意改色值

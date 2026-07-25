@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, onMounted } from 'vue'
+import { ref, computed, onMounted } from 'vue'
 import { RouterLink, useRoute, useRouter, onBeforeRouteLeave } from 'vue-router'
 import { fetchVideos, type VideoItem } from '@/api/video'
 import { fetchTags, type TagInfo } from '@/api/tag'
@@ -56,6 +56,15 @@ async function loadTags() {
 function applyFilters() { page.value = 1; load() }
 function goPage(p: number) { page.value = p; load(); window.scrollTo({ top: 0, behavior: 'smooth' }) }
 function toggleFavFilter() { favOnly.value = !favOnly.value; applyFilters() }
+const vrOnly = computed(() => selectedTags.value.includes('VR'))
+function toggleVrFilter() {
+  if (vrOnly.value) {
+    selectedTags.value = selectedTags.value.filter(t => t !== 'VR')
+  } else {
+    selectedTags.value = [...selectedTags.value, 'VR']
+  }
+  applyFilters()
+}
 
 function syncQuery() {
   const query: Record<string, string> = {}
@@ -133,6 +142,7 @@ onMounted(() => {
           <option value="size">📦 大小</option>
         </select>
         <button type="submit" class="filter-btn">筛选</button>
+        <button type="button" :class="['vr-btn', { on: vrOnly }]" @click="toggleVrFilter">🔮 VR</button>
         <button type="button" :class="['fav-btn', { on: favOnly }]" @click="toggleFavFilter">❤️ 收藏</button>
         <RouterLink to="/series" class="series-btn">📺 系列</RouterLink>
       </form>
@@ -246,6 +256,18 @@ onMounted(() => {
 }
 .dur-row input:focus { border-color: #60a5fa; }
 .dur-row span { color: var(--mv-font-color, var(--text-muted)); font-family: var(--mv-font, inherit); font-size: var(--mv-font-size, 12px); }
+
+.vr-btn {
+  background: color-mix(in srgb, #1a1028 60%, transparent);
+  border: 1px solid rgba(192,132,252,0.2); color: #c0a0e0;
+  padding: 10px 16px; border-radius: 8px; font-size: 13px;
+  cursor: pointer; transition: all .25s; white-space: nowrap;
+}
+.vr-btn:hover { border-color: rgba(192,132,252,0.5); color: #d0b8f8; }
+.vr-btn.on {
+  background: rgba(192,132,252,0.18); border-color: #c084fc; color: #d4b8ff;
+  box-shadow: 0 0 16px rgba(192,132,252,0.25);
+}
 
 .fav-btn {
   background: color-mix(in srgb, #1a0810 60%, transparent);

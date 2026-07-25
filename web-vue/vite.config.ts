@@ -35,6 +35,7 @@ export default defineConfig({
           'hls': ['hls.js'],
           'plyr': ['plyr'],
           'photoswipe': ['photoswipe'],
+          'three': ['three'],
           'vue-vendor': ['vue', 'vue-router', 'pinia'],
         },
       },

@@ -5,6 +5,7 @@ import { fetchVideoDetail, retagVideo, type VideoDetail } from '@/api/video'
 import { useFavStore } from '@/stores/fav'
 import { useSettingsStore } from '@/stores/settings'
 import VideoPlayer from '@/components/VideoPlayer.vue'
+import VrPlayer from '@/components/VrPlayer.vue'
 import TagFilterButton from '@/components/TagFilterButton.vue'
 import TagChip from '@/components/TagChip.vue'
 import { fetchTags, type TagInfo } from '@/api/tag'
@@ -20,7 +21,11 @@ const video = ref<VideoDetail | null>(null)
 const showPlaylist = ref(false)
 const tags = ref<string[]>([])
 const tagSaving = ref(false)
-const playerRef = ref<InstanceType<typeof VideoPlayer>>()
+const playerRef = ref<{ enterFullscreen: () => void }>()
+const isVR = computed(() => tags.value.includes('VR'))
+const vrIs360 = computed(() => tags.value.includes('360°'))
+const vrIsSBS = computed(() => tags.value.includes('3D-SBS'))
+const vrIsOU = computed(() => tags.value.includes('3D-OU'))
 const settings = useSettingsStore()
 const tagsStore = useTagsStore()
 const allTags = ref<TagInfo[]>([])
@@ -141,9 +146,27 @@ watch(vid, (newVid) => {
       </div>
     </div>
 
-    <!-- 播放器 — Plyr 自带原生全屏 -->
+    <!-- 播放器 — VR 标签检测 → 自动切换 -->
     <div class="player-area" @touchstart="onTouchStart" @touchend="onTouchEnd">
-      <VideoPlayer ref="playerRef" :src="`/stream/${vid}`" :poster="video.thumb_url" :autoplay="autoplay" @ended="onVideoEnded" />
+      <VrPlayer
+        v-if="isVR"
+        ref="playerRef"
+        :src="`/stream/${vid}`"
+        :poster="video.thumb_url"
+        :autoplay="autoplay"
+        :is360="vrIs360"
+        :isSBS="vrIsSBS"
+        :isOU="vrIsOU"
+        @ended="onVideoEnded"
+      />
+      <VideoPlayer
+        v-else
+        ref="playerRef"
+        :src="`/stream/${vid}`"
+        :poster="video.thumb_url"
+        :autoplay="autoplay"
+        @ended="onVideoEnded"
+      />
     </div>
 
     <!-- 播放列表侧边栏 -->

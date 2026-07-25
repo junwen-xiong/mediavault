@@ -377,6 +377,11 @@ def _seed_tags(lid: str):
         ("漫画", "manga", "#e9a040", ""),
         ("写真", "photo", "#ff7675", ""),
         ("cosplay", "cosplay", "#a29bfe", ""),
+        ("VR", "vr", "#c084fc", ""),
+        ("360°", "360", "#818cf8", ""),
+        ("3D-SBS", "3d-sbs", "#22d3ee", ""),
+        ("3D-OU", "3d-ou", "#2dd4bf", ""),
+        ("空间视频", "spatial", "#f472b6", ""),
     ]
 
     for db_type, TagCls in [("video", VideoTag), ("image", ImageTag)]:

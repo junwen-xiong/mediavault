@@ -40,6 +40,8 @@ def _auto_color(name: str) -> str:
         "AI制作": "#e17055", "传统CG": "#00b894", "实拍": "#0984e3",
         "后期特效": "#6c5ce7", "VAM": "#fd79a8",
         "漫画": "#e9a040", "写真": "#ff7675", "cosplay": "#a29bfe",
+        "VR": "#c084fc", "360°": "#818cf8", "3D-SBS": "#22d3ee",
+        "3D-OU": "#2dd4bf", "空间视频": "#f472b6",
     }
     if name in _color_map:
         return _color_map[name]
@@ -54,6 +56,8 @@ def _auto_slug(name: str) -> str:
         "AI制作": "ai", "传统CG": "cg", "实拍": "live", "后期特效": "vfx",
         "VAM": "vam", "漫画": "manga", "写真": "photo", "cosplay": "cosplay",
         "横屏": "landscape", "竖屏": "portrait",
+        "VR": "vr", "360°": "360", "3D-SBS": "3d-sbs",
+        "3D-OU": "3d-ou", "空间视频": "spatial",
     }
     slug = _builtin.get(name, "")
     if slug:
