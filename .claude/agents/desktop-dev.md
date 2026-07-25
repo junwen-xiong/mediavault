@@ -13,12 +13,20 @@ model: sonnet
 ```
 ui_qt/
 ├── main_window.py         ← MainWindow (侧边栏 + QStackedWidget + 窗口样式)
+│                           NAV_ITEMS: 入库/媒体管理/数据库/预处理/服务 (5项)
 ├── title_bar.py           ← 自定义标题栏 (Logo/标题/─/□/✕)
 ├── styles.py              ← 色板 + QSS 全局样式表
 ├── worker.py              ← BatchRunner(QThreadPool) + LongWorker(QThread)
 ├── import_page.py         ← 入库 (扫描→预览→标签→入库)
-├── manage_page.py         ← 视频管理 (搜索/筛选/改标签/批量编辑)
-├── album_manage_page.py   ← 图集管理
+├── media_page.py          ← ★ 媒体管理（合并版）
+│   ├── 顶部 ComboBox 切换视频/图集
+│   ├── 搜索/标签/系列 筛选
+│   ├── 批量改标签 / 合并标签
+│   ├── 加入系列 / 从系列移除
+│   └── SeriesDialog 系列管理弹窗
+├── manage_page.py         ← [旧] 视频管理 — 已被 media_page 替代
+├── album_manage_page.py   ← [旧] 图集管理 — 已被 media_page 替代
+├── series_page.py         ← [旧] 系列管理 — 已被 media_page 替代
 ├── db_page.py             ← 数据库 (查看/删除/修复，详情弹窗含HLS缓存信息)
 ├── server_page.py         ← Web 服务 (启停 FastAPI + nginx)
 ├── settings_dialog.py     ← 设置弹窗 (库管理 + 时长阈值 + 服务密码)
@@ -27,6 +35,7 @@ ui_qt/
 │   ├── confirm_dialog.py  ← 确认弹窗
 │   ├── tag_picker.py      ← 三级级联标签选择器
 │   ├── progress_dialog.py ← 进度弹窗
+│   ├── controls.py        ← StyledComboBox 等通用控件
 │   └── log_viewer.py      ← 日志查看器
 └── preprocess/
     ├── password.py        ← 密码管理
@@ -34,6 +43,68 @@ ui_qt/
     ├── junk.py            ← 垃圾清理
     └── renamer.py         ← 批量重命名
 ```
+
+## media_page.py — 媒体管理（合并版）
+
+三个旧页面（manage / album_manage / series）的功能合并为一个，顶部 ComboBox 切换视频/图集数据库。
+
+### 页面布局
+
+```
+┌──────────────────────────────────────────────┐
+│ 媒体管理                    [视频管理 ▾│图集管理]│
+├──────────────────────────────────────────────┤
+│ [文件名 ▾] [搜索...] [全部系列 ▾] [清除]      │
+├──────────────────────────────────────────────┤
+│ [全选] [取消] [批量改标签] [合并标签]         │
+│ [加入系列] [从系列移除] [管理系列]            │
+├──────────────────────────────────────────────┤
+│ ☐ file.mp4    标签  1.2min/123MB  播放  改   │
+│ ...                      分页 100 条/页       │
+└──────────────────────────────────────────────┘
+```
+
+### 功能清单
+
+| 区域 | 功能 | 说明 |
+|------|------|------|
+| 类型切换 | `_on_type_switch` | ComboBox 切视频/图集，重载数据 |
+| 搜索 | 文件名/名称 模糊搜索 | 视频搜文件名，图集搜名称 |
+| 标签筛选 | 三级级联 ComboBox | "标签"模式可见，AND 匹配 |
+| 系列筛选 | `_series_filter` | 下拉选系列，按系列筛选项 |
+| 清除 | `_clear_filter` | 一键清空所有筛选 |
+| 全选/取消 | `_toggle_all` | 勾选/取消当前列表 |
+| 批量改标签 | TagPicker 弹窗 | 选中标签 → 改所有勾选项 |
+| 合并标签 | 弹窗选旧→新 | `merge_tags()` 全局替换 |
+| 加入系列 | `_add_to_series` | 输入框选/建系列 → 绑定勾选项 |
+| 从系列移除 | `_remove_from_series` | 从当前筛选系列解绑勾选项 |
+| 管理系列 | `SeriesDialog` | 系列 CRUD 弹窗（见下） |
+| 单行标签编辑 | `_edit_tags` | TagPicker 弹窗改单条标签 |
+| 播放/浏览 | `os.startfile` | 打开文件/文件夹 |
+
+### SeriesDialog（系列管理弹窗）
+
+双面板 — 左 QListWidget 系列列表 + 右 QTableWidget 系列内容：
+
+| 功能 | 方法 | 说明 |
+|------|------|------|
+| 搜索系列 | `_on_search` | 模糊搜系列名 |
+| 新建系列 | `_on_new_series` | QInputDialog → `create_series()` |
+| 重命名 | `_on_rename` | `rename_series(sid, name)` |
+| 删除 | `_on_delete` | 确认后 `delete_series(sid)` |
+| 排序↑↓ | `_move` | 交换位置 → `reorder_series()` |
+| 解绑 | `_unbind` | `remove_from_series()` |
+
+### 已砍功能（归 db_page）
+
+- ❌ 修复库 → `db_page.py._repair()`
+- ❌ 删除勾选 → `db_page.py._del_checked()`
+- ❌ 单条修复 → `db_page.py._repair_one()`
+- ❌ 检查无效 → `db_page.py._check_all()`
+
+### 旧文件
+
+`manage_page.py` / `album_manage_page.py` / `series_page.py` 保留不动，作为 fallback。后续清理。
 
 ## 窗口设计
 
