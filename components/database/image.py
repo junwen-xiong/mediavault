@@ -264,6 +264,142 @@ def delete_albums_batch(aids: list[str]) -> int:
 
 
 # ══════════════════════════════════════════════════════════════════
+# SERIES
+# ══════════════════════════════════════════════════════════════════
+
+def create_series(name: str) -> int:
+    """新建系列。返回 series_id。"""
+    from components.models import ImageSeries
+    with get_session("image") as session:
+        s = ImageSeries(name=name)
+        session.add(s)
+        session.commit()
+        session.refresh(s)
+        return s.id
+
+
+def add_to_series(series_id: int, album_id: str, sort_order: float = None) -> bool:
+    """绑定图集到系列。"""
+    from components.models import ImageSeriesItem
+    with get_session("image") as session:
+        if sort_order is None:
+            r = session.exec(
+                select(func.max(ImageSeriesItem.sort_order)).where(
+                    ImageSeriesItem.series_id == series_id)
+            ).first()
+            sort_order = (r or 0) + 1.0
+        try:
+            session.add(ImageSeriesItem(
+                series_id=series_id, album_id=album_id, sort_order=sort_order))
+            session.commit()
+            return True
+        except Exception:
+            session.rollback()
+            return False
+
+
+def get_series_items(series_id: int) -> list[dict]:
+    """获取系列内全部图集，按 sort_order 排。"""
+    from components.models import ImageSeriesItem
+    with get_session("image") as session:
+        stmt = (
+            select(ImageSeriesItem, Album)
+            .join(Album, ImageSeriesItem.album_id == Album.id)
+            .where(ImageSeriesItem.series_id == series_id)
+            .order_by(ImageSeriesItem.sort_order, Album.id)
+        )
+        result = []
+        for si, a in session.exec(stmt).all():
+            result.append({
+                "sort_order": si.sort_order,
+                "id": a.id, "name": a.name,
+                "image_count": a.image_count,
+                "file_size": a.file_size,
+                "cover": a.cover,
+                "item_type": "image",
+                "item_id": a.id,
+            })
+        return result
+
+
+def list_series() -> list[dict]:
+    """列出所有系列（含图集计数）。"""
+    from components.models import ImageSeries, ImageSeriesItem
+    with get_session("image") as session:
+        stmt = (
+            select(ImageSeries.id, ImageSeries.name,
+                   func.count(ImageSeriesItem.id).label("cnt"))
+            .join(ImageSeriesItem, ImageSeries.id == ImageSeriesItem.series_id, isouter=True)
+            .group_by(ImageSeries.id, ImageSeries.name)
+            .order_by(ImageSeries.name)
+        )
+        return [
+            {"id": sid, "name": name, "image_count": cnt, "total": cnt}
+            for sid, name, cnt in session.exec(stmt).all()
+        ]
+
+
+def rename_series(series_id: int, new_name: str) -> bool:
+    """重命名系列。"""
+    from components.models import ImageSeries
+    with get_session("image") as session:
+        s = session.get(ImageSeries, series_id)
+        if not s:
+            return False
+        s.name = new_name
+        session.add(s)
+        session.commit()
+        return True
+
+
+def delete_series(series_id: int) -> int:
+    """删除系列（先删 item 再删主表，FK 约束）。"""
+    from components.models import ImageSeries, ImageSeriesItem
+    with get_session("image") as session:
+        items = session.exec(
+            select(ImageSeriesItem).where(ImageSeriesItem.series_id == series_id)
+        ).all()
+        count = len(items)
+        for si in items:
+            session.delete(si)
+        s = session.get(ImageSeries, series_id)
+        if s:
+            session.delete(s)
+        session.commit()
+    return count
+
+
+def remove_from_series(series_id: int, album_id: str) -> None:
+    """解绑一个图集。"""
+    from components.models import ImageSeriesItem
+    with get_session("image") as session:
+        si = session.exec(
+            select(ImageSeriesItem).where(
+                ImageSeriesItem.series_id == series_id,
+                ImageSeriesItem.album_id == album_id)
+        ).first()
+        if si:
+            session.delete(si)
+            session.commit()
+
+
+def reorder_series(series_id: int, ordered_ids: list[str]) -> None:
+    """批量重排。ordered_ids 为 album_id 列表，按顺序分配 sort_order。"""
+    from components.models import ImageSeriesItem
+    with get_session("image") as session:
+        for i, aid in enumerate(ordered_ids):
+            si = session.exec(
+                select(ImageSeriesItem).where(
+                    ImageSeriesItem.series_id == series_id,
+                    ImageSeriesItem.album_id == aid)
+            ).first()
+            if si:
+                si.sort_order = i + 1
+                session.add(si)
+        session.commit()
+
+
+# ══════════════════════════════════════════════════════════════════
 # UPDATE
 # ══════════════════════════════════════════════════════════════════
 

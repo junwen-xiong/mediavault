@@ -32,9 +32,7 @@ def _save_pref(key: str, value: str):
 
 NAV_ITEMS = [
     ("import",    "入库",   "import",   C["accent"],     "扫描并导入媒体库"),
-    ("manage",    "视频管理","video",    C["scene_video"],"浏览搜索编辑标签"),
-    ("album_manage","图集管理","image",  C["scene_image"],"浏览搜索编辑图集"),
-    ("series",    "系列",   "layers",  C["scene_tag"],  "管理和浏览系列"),
+    ("media",     "媒体管理","video",   C["scene_video"],"浏览搜索编辑标签/系列"),
     ("database",  "数据库", "database", C["danger"],     "查看记录修复库"),
     ("preprocess","预处理", "preprocess",C["warn"],      "标签管理/解压去重"),
     ("server",    "服务",   "server",   C["scene_video"],"启动 Web 服务"),
@@ -397,15 +395,9 @@ class MainWindow(QMainWindow):
                 if key == "import":
                     from ui_qt.import_page import ImportPage
                     self._pages[key] = ImportPage()
-                elif key == "manage":
-                    from ui_qt.manage_page import ManagePage
-                    self._pages[key] = ManagePage()
-                elif key == "album_manage":
-                    from ui_qt.album_manage_page import AlbumManagePage
-                    self._pages[key] = AlbumManagePage()
-                elif key == "series":
-                    from ui_qt.series_page import SeriesPage
-                    self._pages[key] = SeriesPage()
+                elif key == "media":
+                    from ui_qt.media_page import MediaPage
+                    self._pages[key] = MediaPage()
                 elif key == "database":
                     from ui_qt.db_page import DbPage
                     self._pages[key] = DbPage()

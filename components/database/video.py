@@ -297,6 +297,143 @@ def delete_batch(vids: list[str]) -> int:
 
 
 # ══════════════════════════════════════════════════════════════════
+# SERIES
+# ══════════════════════════════════════════════════════════════════
+
+def create_series(name: str) -> int:
+    """新建系列。返回 series_id。"""
+    from components.models import VideoSeries
+    with get_session("video") as session:
+        s = VideoSeries(name=name)
+        session.add(s)
+        session.commit()
+        session.refresh(s)
+        return s.id
+
+
+def add_to_series(series_id: int, video_id: str, sort_order: float = None) -> bool:
+    """绑定视频到系列。"""
+    from components.models import VideoSeriesItem
+    with get_session("video") as session:
+        if sort_order is None:
+            r = session.exec(
+                select(func.max(VideoSeriesItem.sort_order)).where(
+                    VideoSeriesItem.series_id == series_id)
+            ).first()
+            sort_order = (r or 0) + 1.0
+        try:
+            session.add(VideoSeriesItem(
+                series_id=series_id, video_id=video_id, sort_order=sort_order))
+            session.commit()
+            return True
+        except Exception:
+            session.rollback()
+            return False
+
+
+def get_series_items(series_id: int) -> list[dict]:
+    """获取系列内全部视频，按 sort_order 排。"""
+    from components.models import VideoSeriesItem
+    with get_session("video") as session:
+        stmt = (
+            select(VideoSeriesItem, Video)
+            .join(Video, VideoSeriesItem.video_id == Video.id)
+            .where(VideoSeriesItem.series_id == series_id)
+            .order_by(VideoSeriesItem.sort_order, Video.id)
+        )
+        result = []
+        for si, v in session.exec(stmt).all():
+            result.append({
+                "sort_order": si.sort_order,
+                "id": v.id, "path": v.path,
+                "file_size": v.file_size,
+                "duration_min": v.duration_min,
+                "thumb": v.thumb,
+                "item_type": "video",
+                "item_id": v.id,
+                "filename": v.path.replace("\\", "/").split("/")[-1] if v.path else "",
+            })
+        return result
+
+
+def list_series() -> list[dict]:
+    """列出所有系列（含视频计数）。"""
+    from components.models import VideoSeries, VideoSeriesItem
+    with get_session("video") as session:
+        stmt = (
+            select(VideoSeries.id, VideoSeries.name,
+                   func.count(VideoSeriesItem.id).label("cnt"))
+            .join(VideoSeriesItem, VideoSeries.id == VideoSeriesItem.series_id, isouter=True)
+            .group_by(VideoSeries.id, VideoSeries.name)
+            .order_by(VideoSeries.name)
+        )
+        return [
+            {"id": sid, "name": name, "video_count": cnt, "total": cnt}
+            for sid, name, cnt in session.exec(stmt).all()
+        ]
+
+
+def rename_series(series_id: int, new_name: str) -> bool:
+    """重命名系列。"""
+    from components.models import VideoSeries
+    with get_session("video") as session:
+        s = session.get(VideoSeries, series_id)
+        if not s:
+            return False
+        s.name = new_name
+        session.add(s)
+        session.commit()
+        return True
+
+
+def delete_series(series_id: int) -> int:
+    """删除系列（先删 item 再删主表，FK 约束）。"""
+    from components.models import VideoSeries, VideoSeriesItem
+    with get_session("video") as session:
+        items = session.exec(
+            select(VideoSeriesItem).where(VideoSeriesItem.series_id == series_id)
+        ).all()
+        count = len(items)
+        for si in items:
+            session.delete(si)
+        s = session.get(VideoSeries, series_id)
+        if s:
+            session.delete(s)
+        session.commit()
+    return count
+
+
+def remove_from_series(series_id: int, video_id: str) -> None:
+    """解绑一个视频。"""
+    from components.models import VideoSeriesItem
+    with get_session("video") as session:
+        si = session.exec(
+            select(VideoSeriesItem).where(
+                VideoSeriesItem.series_id == series_id,
+                VideoSeriesItem.video_id == video_id)
+        ).first()
+        if si:
+            session.delete(si)
+            session.commit()
+
+
+def reorder_series(series_id: int, ordered_ids: list[str]) -> None:
+    """批量重排。ordered_ids 为 video_id 列表，按顺序分配 sort_order。"""
+    from components.models import VideoSeriesItem
+    with get_session("video") as session:
+        for i, vid in enumerate(ordered_ids):
+            si = session.exec(
+                select(VideoSeriesItem).where(
+                    VideoSeriesItem.series_id == series_id,
+                    VideoSeriesItem.video_id == vid)
+            ).first()
+            if si:
+                si.sort_order = i + 1
+                session.add(si)
+        session.commit()
+
+
+# ══════════════════════════════════════════════════════════════════
 # UPDATE
 # ══════════════════════════════════════════════════════════════════
 

@@ -145,6 +145,9 @@ def _ensure_db_files(lid: str):
     # 用已注册的 engine 建表
     ensure_tables()
 
+    # 迁移旧 series 到新表（video_series/image_series → series/series_item）
+    _migrate_series(d)
+
     # 清理旧 series.db（已迁移到 video.db + image.db 内）
     old_series = os.path.join(d, "series.db")
     if os.path.exists(old_series):
@@ -267,6 +270,82 @@ def _ensure_image_migration(lib_dir: str):
 
     conn.commit()
     conn.close()
+
+
+def _migrate_series(lib_dir: str):
+    """迁移旧 video_series/image_series → 新 series/series_item 表。
+
+    旧表: video_series(series_name, video_id, sort_order)
+          image_series(series_name, album_id, sort_order)
+    新表: series(id, name UNIQUE) + series_item(series_id FK, video_id/album_id, sort_order)
+    """
+    import sqlite3
+
+    for db_name, old_table, id_col in [
+        ("video.db", "video_series", "video_id"),
+        ("image.db", "image_series", "album_id"),
+    ]:
+        fp = os.path.join(lib_dir, db_name)
+        if not os.path.exists(fp):
+            continue
+        conn = sqlite3.connect(fp)
+        tables = {r[0] for r in conn.execute(
+            "SELECT name FROM sqlite_master WHERE type='table'").fetchall()}
+
+        # 只有旧表存在且新表也存在时才迁移
+        if old_table not in tables:
+            conn.close()
+            continue
+        if "series" not in tables or "series_item" not in tables:
+            conn.close()
+            continue
+
+        try:
+            # 1. 从旧表提取唯一 series_name → 写入新 series 表
+            names = conn.execute(
+                f"SELECT DISTINCT series_name FROM {old_table} ORDER BY series_name"
+            ).fetchall()
+            for (name,) in names:
+                try:
+                    conn.execute(
+                        "INSERT INTO series (name, created_at) VALUES (?, '')",
+                        (name,)
+                    )
+                except sqlite3.IntegrityError:
+                    pass  # 同名已存在
+
+            # 2. 构建 name→id 映射
+            name_to_id = {}
+            for (sid, name) in conn.execute("SELECT id, name FROM series").fetchall():
+                name_to_id[name] = sid
+
+            # 3. 逐条迁移 series_item
+            rows = conn.execute(
+                f"SELECT series_name, {id_col}, sort_order FROM {old_table}"
+            ).fetchall()
+            migrated = 0
+            for series_name, item_id, sort_order in rows:
+                sid = name_to_id.get(series_name)
+                if sid is None:
+                    continue
+                try:
+                    conn.execute(
+                        f"INSERT INTO series_item (series_id, {id_col}, sort_order) "
+                        "VALUES (?, ?, ?)",
+                        (sid, item_id, sort_order or 0.0)
+                    )
+                    migrated += 1
+                except sqlite3.IntegrityError:
+                    pass  # 重复绑定跳过
+
+            # 4. 删旧表
+            conn.execute(f"DROP TABLE IF EXISTS {old_table}")
+            conn.commit()
+            _log.info("series 迁移完成: %s → %d 条", db_name, migrated)
+        except Exception as e:
+            _log.warning("series 迁移失败 (%s): %s", db_name, e)
+        finally:
+            conn.close()
 
 
 def _seed_tags(lid: str):

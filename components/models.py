@@ -108,11 +108,19 @@ class Video(VideoModel, table=True):
         return d
 
 
+class VideoSeries(VideoModel, table=True):
+    """视频系列主表。"""
+    __tablename__ = "series"
+    id: Optional[int] = Field(default=None, primary_key=True)
+    name: str = Field(unique=True, index=True)
+    created_at: str = Field(default="")
+
+
 class VideoSeriesItem(VideoModel, table=True):
     """视频系列绑定。"""
-    __tablename__ = "video_series"
+    __tablename__ = "series_item"
     id: Optional[int] = Field(default=None, primary_key=True)
-    series_name: str = Field(index=True)
+    series_id: int = Field(foreign_key="series.id", index=True)
     video_id: str = Field(foreign_key="videos.id")
     sort_order: float = Field(default=0.0)
 
@@ -205,10 +213,18 @@ class ImageFile(ImageModel, table=True):
     )
 
 
+class ImageSeries(ImageModel, table=True):
+    """图集系列主表。"""
+    __tablename__ = "series"
+    id: Optional[int] = Field(default=None, primary_key=True)
+    name: str = Field(unique=True, index=True)
+    created_at: str = Field(default="")
+
+
 class ImageSeriesItem(ImageModel, table=True):
     """图集系列绑定。"""
-    __tablename__ = "image_series"
+    __tablename__ = "series_item"
     id: Optional[int] = Field(default=None, primary_key=True)
-    series_name: str = Field(index=True)
+    series_id: int = Field(foreign_key="series.id", index=True)
     album_id: str = Field(foreign_key="albums.id")
     sort_order: float = Field(default=0.0)
