@@ -163,6 +163,12 @@ class SeriesDialog(QDialog):
         sort_btn.clicked.connect(self._on_sort)
         hdr.addWidget(sort_btn)
 
+        batch_rename_btn = QPushButton("一键改名")
+        batch_rename_btn.setStyleSheet(self._btn_style(C["scene_tag"]))
+        batch_rename_btn.setToolTip("按当前顺序批量重命名为「系列名 - 第N集」")
+        batch_rename_btn.clicked.connect(self._on_batch_rename)
+        hdr.addWidget(batch_rename_btn)
+
         add_btn = QPushButton("追加")
         add_btn.setStyleSheet(self._btn_style(C["scene_image"]))
         add_btn.setToolTip("搜索并添加新剧集到系列")
@@ -184,7 +190,7 @@ class SeriesDialog(QDialog):
         self._table.horizontalHeader().setSectionResizeMode(1, QHeaderView.Stretch)
         self._table.horizontalHeader().setSectionResizeMode(2, QHeaderView.Fixed)
         self._table.setColumnWidth(0, 40)
-        self._table.setColumnWidth(2, 110)
+        self._table.setColumnWidth(2, 90)
         self._table.setSelectionBehavior(QAbstractItemView.SelectRows)
         self._table.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self._table.verticalHeader().setVisible(False)
@@ -253,36 +259,82 @@ class SeriesDialog(QDialog):
         for row, item in enumerate(self._items):
             self._table.setItem(row, 0, QTableWidgetItem(str(row + 1)))
             raw = item.get("filename") or item.get("name") or item["item_id"]
-            ep, clean = extract_episode(raw)
-            display = f"第{ep}集  {clean}" if ep > 0 else clean
-            self._table.setItem(row, 1, QTableWidgetItem(display))
+            self._table.setItem(row, 1, QTableWidgetItem(raw))
 
             ops = QWidget()
             ol = QHBoxLayout(ops)
             ol.setContentsMargins(0, 0, 0, 0)
             ol.setSpacing(2)
-            up_btn = QPushButton("↑")
-            up_btn.setFixedSize(22, 22)
-            up_btn.setStyleSheet(self._small_btn_style())
-            up_btn.clicked.connect(lambda checked, r=row: self._move(r, -1))
-            ol.addWidget(up_btn)
-            down_btn = QPushButton("↓")
-            down_btn.setFixedSize(22, 22)
-            down_btn.setStyleSheet(self._small_btn_style())
-            down_btn.clicked.connect(lambda checked, r=row: self._move(r, 1))
-            ol.addWidget(down_btn)
+            # 位置输入框 — 直接改数字调整排序
+            pos_inp = QLineEdit(str(row + 1))
+            pos_inp.setFixedWidth(32)
+            pos_inp.setAlignment(Qt.AlignCenter)
+            pos_inp.setStyleSheet(
+                f"QLineEdit {{ background:{C['card']}; border:1px solid {C['border']}; "
+                f"border-radius:3px; padding:1px 2px; color:{C['text']}; font-size:11px; }}")
+            pos_inp.editingFinished.connect(self._make_reorder_handler(row, pos_inp))
+            ol.addWidget(pos_inp)
             rename_btn = QPushButton("✎")
             rename_btn.setFixedSize(22, 22)
             rename_btn.setStyleSheet(self._small_btn_style(C["scene_video"]))
-            rename_btn.clicked.connect(lambda checked, r=row: self._on_rename_item(r))
+            rename_btn.pressed.connect(self._make_rename_handler(row))
             ol.addWidget(rename_btn)
             unbind_btn = QPushButton("✕")
             unbind_btn.setFixedSize(22, 22)
             unbind_btn.setStyleSheet(self._small_btn_style(C["danger"]))
-            unbind_btn.clicked.connect(lambda checked, r=row: self._unbind(r))
+            unbind_btn.pressed.connect(self._make_unbind_handler(row))
             ol.addWidget(unbind_btn)
             self._table.setCellWidget(row, 2, ops)
             self._table.setRowHeight(row, 28)
+
+    def _make_rename_handler(self, row: int):
+        def handler():
+            self._on_rename_item(row)
+        return handler
+
+    def _make_unbind_handler(self, row: int):
+        def handler():
+            self._unbind(row)
+        return handler
+
+    def _make_reorder_handler(self, row: int, inp):
+        def handler():
+            self._on_reorder(row, inp)
+        return handler
+
+    def _on_reorder(self, row: int, inp: QLineEdit):
+        """手动改序号 → 确认 → 移动项到目标位置。"""
+        try:
+            target = int(inp.text().strip())
+        except ValueError:
+            inp.setText(str(row + 1))
+            return
+        target = max(1, min(target, len(self._items)))
+
+        if target - 1 == row:
+            return
+
+        item = self._items[row]
+        raw = item.get("filename") or item.get("name") or item["item_id"]
+        r = QMessageBox.question(
+            self, "调整排序",
+            f"将「{raw}」\n从第 {row + 1} 位移到第 {target} 位？",
+            QMessageBox.Yes | QMessageBox.No)
+        if r != QMessageBox.Yes:
+            inp.setText(str(row + 1))
+            return
+
+        self._items.pop(row)
+        self._items.insert(target - 1, item)
+
+        ordered = [it["item_id"] for it in self._items]
+        if self._media_type == "video":
+            from components.database.video import reorder_series
+            reorder_series(self._current_sid, ordered)
+        else:
+            from components.database.image import reorder_series
+            reorder_series(self._current_sid, ordered)
+        self._render_table()
 
     # ── actions ──
 
@@ -379,19 +431,6 @@ class SeriesDialog(QDialog):
         self._stats.setText("")
         self._load_series()
 
-    def _move(self, row, direction):
-        new_row = row + direction
-        if new_row < 0 or new_row >= len(self._items):
-            return
-        self._items[row], self._items[new_row] = self._items[new_row], self._items[row]
-        ordered = [it["item_id"] for it in self._items]
-        if self._media_type == "video":
-            from components.database.video import reorder_series
-            reorder_series(self._current_sid, ordered)
-        else:
-            from components.database.image import reorder_series
-            reorder_series(self._current_sid, ordered)
-        self._render_table()
 
     def _unbind(self, row):
         item = self._items[row]
@@ -421,26 +460,92 @@ class SeriesDialog(QDialog):
         self._render_table()
         self._stats.setText(f"共 {len(self._items)} 项 — 已排序")
 
+    def _on_batch_rename(self):
+        """按当前顺序一键重命名全部项: {系列名} - 第N集"""
+        if not self._current_sid or not self._items:
+            return
+
+        # 获取系列名
+        series_name = ""
+        for i in range(self._series_list.count()):
+            if self._series_list.item(i).data(Qt.UserRole) == self._current_sid:
+                series_name = self._series_list.item(i).text().split("  (")[0]
+                break
+        if not series_name:
+            return
+
+        # 确认 + 模板输入
+        template, ok = QInputDialog.getText(
+            self, "一键重命名",
+            f"将按当前顺序重命名全部 {len(self._items)} 项：\n\n"
+            f"格式: 系列名 - 第N集\n\n可修改命名模板（N 为序号）：",
+            text=f"{series_name} - 第N集")
+        if not ok or not template.strip() or "N" not in template:
+            return
+
+        tpl = template.strip()
+        ok_cnt = fail_cnt = 0
+        for i, item in enumerate(self._items):
+            ep = i + 1
+            itype = item.get("item_type", self._media_type)
+            new_base = tpl.replace("N", str(ep))
+
+            if itype == "video":
+                raw = item.get("filename", "")
+                dot = raw.rfind(".")
+                ext = raw[dot:] if dot > 0 else ".mp4"
+                new_full = new_base + ext
+            else:
+                new_full = new_base
+
+            try:
+                from components.fileops.rename import rename_media
+                ok, msg = rename_media(item["item_id"], itype, new_full)
+                if ok:
+                    ok_cnt += 1
+                else:
+                    fail_cnt += 1
+            except Exception:
+                fail_cnt += 1
+
+        self._load_items(self._current_sid)
+        self._stats.setText(f"已重命名 {ok_cnt} 项" + (f"，失败 {fail_cnt} 项" if fail_cnt else ""))
+
     def _on_append(self):
-        """搜索并追加新项到系列。"""
+        """搜索 → 选择 → 确认位置 → 追加。"""
         if not self._current_sid:
             return
-        dlg = _AppendDialog(self._media_type, self)
-        if dlg.exec() != QDialog.DialogCode.Accepted:
+
+        # 第1步: 搜索并选择
+        picker = _AppendDialog(self._media_type, self._items, self)
+        if picker.exec() != QDialog.DialogCode.Accepted:
             return
+
+        selected = picker.selected_items()
+        if not selected:
+            return
+
+        # 第2步: 确认位置
+        confirm = _AppendConfirmDialog(self._media_type, selected,
+                                        self._items, self)
+        if confirm.exec() != QDialog.DialogCode.Accepted:
+            return
+
+        # 按指定位置加入
         added = 0
-        for item_id in dlg.selected_ids():
+        for item_id, sort_order in confirm.positions():
             if self._media_type == "video":
                 from components.database.video import add_to_series
-                ok = add_to_series(self._current_sid, item_id)
+                ok = add_to_series(self._current_sid, item_id, sort_order)
             else:
                 from components.database.image import add_to_series
-                ok = add_to_series(self._current_sid, item_id)
+                ok = add_to_series(self._current_sid, item_id, sort_order)
             if ok:
                 added += 1
+
         if added:
             self._load_items(self._current_sid)
-            self._stats.setText(f"共 {len(self._items)} 项 — 新增 {added}")
+        self._stats.setText(f"共 {len(self._items)} 项" + (f" — 新增 {added}" if added else ""))
 
     # ── styles ──
 
@@ -482,18 +587,21 @@ class SeriesDialog(QDialog):
 # ═══════════════════════════════════════════════════════════
 
 class _AppendDialog(QDialog):
-    """搜索并选择要追加到系列的项目。"""
+    """搜索 → 选文件 → 确认位置 → 追加。
 
-    def __init__(self, media_type: str, parent=None):
+    两步: ①搜索多选 ②确认弹窗指定每项的集数/位置（默认末尾）。
+    """
+
+    def __init__(self, media_type: str, current_items: list[dict], parent=None):
         super().__init__(parent)
         self._media_type = media_type
         self._results: list[dict] = []
-        self._checked: set[str] = set()
+        self._current_items = current_items  # 系列现有项，用于算默认位置
         self._setup_ui()
         self._do_search()
 
     def _setup_ui(self):
-        self.setWindowTitle("追加到系列")
+        self.setWindowTitle("追加到系列 — 第1步：搜索选择")
         self.setMinimumSize(500, 400)
         self.setStyleSheet(f"QDialog {{ background-color: {C['bg']}; }}")
 
@@ -501,7 +609,6 @@ class _AppendDialog(QDialog):
         layout.setContentsMargins(12, 12, 12, 12)
         layout.setSpacing(8)
 
-        # search bar
         sr = QHBoxLayout()
         self._search_edit = QLineEdit()
         self._search_edit.setPlaceholderText(
@@ -513,7 +620,6 @@ class _AppendDialog(QDialog):
         sr.addWidget(self._search_edit, 1)
         layout.addLayout(sr)
 
-        # results table
         self._table = QTableWidget()
         self._table.setColumnCount(2)
         self._table.setHorizontalHeaderLabels(["名称", "信息"])
@@ -532,21 +638,19 @@ class _AppendDialog(QDialog):
         self._table.setShowGrid(False)
         layout.addWidget(self._table, 1)
 
-        # buttons
         bl = QHBoxLayout()
         bl.addStretch()
         cancel_btn = QPushButton("取消")
         cancel_btn.clicked.connect(self.reject)
         bl.addWidget(cancel_btn)
-
-        add_btn = QPushButton("追加")
+        next_btn = QPushButton("下一步 →")
         a = _parse_color(C["scene_image"])
-        add_btn.setStyleSheet(
+        next_btn.setStyleSheet(
             f"QPushButton {{ background:{a.format(0.2)}; color:{C['scene_image']}; "
             f"border:1px solid {a.format(0.4)}; border-radius:6px; padding:6px 20px; "
             f"font-weight:bold; }}")
-        add_btn.clicked.connect(self.accept)
-        bl.addWidget(add_btn)
+        next_btn.clicked.connect(self._on_next)
+        bl.addWidget(next_btn)
         layout.addLayout(bl)
 
     def _do_search(self, text=""):
@@ -564,22 +668,141 @@ class _AppendDialog(QDialog):
         for row, item in enumerate(self._results):
             if self._media_type == "video":
                 name = os.path.basename(item["path"])
-                ep, _ = extract_episode(name)
-                display = f"第{ep}集  {name}" if ep > 0 else name
                 info = f"{item.get('duration_min',0) or 0:.1f}分钟"
             else:
                 name = item.get("name", "")
-                ep, _ = extract_episode(name)
-                display = f"第{ep}卷  {name}" if ep > 0 else name
                 info = f"{item.get('image_count',0)}张"
-            self._table.setItem(row, 0, QTableWidgetItem(display))
+            self._table.setItem(row, 0, QTableWidgetItem(name))
             self._table.setItem(row, 1, QTableWidgetItem(info))
             self._table.setRowHeight(row, 26)
 
+    def _on_next(self):
+        """选中项后关闭搜索对话框，由 _on_append 统一打开确认弹窗。"""
+        selected = []
+        for idx in self._table.selectionModel().selectedRows():
+            row = idx.row()
+            if 0 <= row < len(self._results):
+                selected.append(self._results[row])
+        if not selected:
+            return
+        self.accept()
+
     def selected_ids(self) -> list[str]:
+        """返回选中的 item ID 列表。"""
         ids = []
         for idx in self._table.selectionModel().selectedRows():
             row = idx.row()
             if 0 <= row < len(self._results):
                 ids.append(self._results[row]["id"])
         return ids
+
+    def selected_items(self) -> list[dict]:
+        """返回选中的完整 item 列表。"""
+        items = []
+        for idx in self._table.selectionModel().selectedRows():
+            row = idx.row()
+            if 0 <= row < len(self._results):
+                items.append(self._results[row])
+        return items
+
+
+class _AppendConfirmDialog(QDialog):
+    """确认追加位置弹窗 — 每项可指定集数，默认追加到末尾。"""
+
+    def __init__(self, media_type: str, items: list[dict],
+                 current_items: list[dict], parent=None):
+        super().__init__(parent)
+        self._media_type = media_type
+        self._items = items
+        self._current_items = current_items
+        self._position_inputs: list[QLineEdit] = []
+        self._setup_ui()
+
+    def _setup_ui(self):
+        self.setWindowTitle(f"追加到系列 — 第2步：确认位置 ({len(self._items)}项)")
+        self.setMinimumSize(550, 350)
+        self.setStyleSheet(f"QDialog {{ background-color: {C['bg']}; }}")
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(16, 16, 16, 16)
+        layout.setSpacing(8)
+
+        hint = QLabel(
+            "集数相同会按表格顺序插入，后面的自动后移。\n"
+            "默认追加到末尾（自动递增）。")
+        hint.setStyleSheet(f"color:{C['text_dim']}; font-size:11px;")
+        layout.addWidget(hint)
+
+        # 算默认起始位置：当前系列最大 sort_order + 1
+        max_n = len(self._current_items)
+        default_start = max_n + 1
+
+        table = QTableWidget()
+        table.setColumnCount(3)
+        table.setHorizontalHeaderLabels(["名称", "信息", "集数/位置"])
+        table.setStyleSheet(
+            f"QTableWidget {{ background:{C['card']}; border:1px solid {C['border']}; "
+            f"border-radius:8px; color:{C['text']}; font-size:12px; gridline-color:transparent; }}"
+            f"QTableWidget::item {{ padding:4px 8px; }}"
+            f"QHeaderView::section {{ background:{C['card']}; color:{C['text_dim']}; "
+            f"border:none; padding:6px 8px; font-weight:bold; }}")
+        table.horizontalHeader().setSectionResizeMode(0, QHeaderView.Stretch)
+        table.horizontalHeader().setSectionResizeMode(1, QHeaderView.Fixed)
+        table.horizontalHeader().setSectionResizeMode(2, QHeaderView.Fixed)
+        table.setColumnWidth(1, 100)
+        table.setColumnWidth(2, 80)
+        table.setSelectionBehavior(QAbstractItemView.SelectRows)
+        table.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        table.verticalHeader().setVisible(False)
+        table.setShowGrid(False)
+        layout.addWidget(table, 1)
+
+        table.setRowCount(len(self._items))
+        for row, item in enumerate(self._items):
+            if self._media_type == "video":
+                name = os.path.basename(item["path"])
+                ep, _ = extract_episode(name)
+                info = f"{item.get('duration_min',0) or 0:.1f}分钟"
+            else:
+                name = item.get("name", "")
+                ep, _ = extract_episode(name)
+                info = f"{item.get('image_count',0)}张"
+            table.setItem(row, 0, QTableWidgetItem(name))
+            table.setItem(row, 1, QTableWidgetItem(info))
+
+            # 集数输入框：用提取的序号，没有则默认末尾递增值
+            pos_default = ep if ep > 0 else (default_start + row)
+            inp = QLineEdit(str(pos_default))
+            inp.setFixedWidth(60)
+            inp.setStyleSheet(
+                f"QLineEdit {{ background:{C['card']}; border:1px solid {C['border']}; "
+                f"border-radius:4px; padding:2px 6px; color:{C['text']}; font-size:12px; }}")
+            table.setCellWidget(row, 2, inp)
+            self._position_inputs.append(inp)
+            table.setRowHeight(row, 28)
+
+        bl = QHBoxLayout()
+        bl.addStretch()
+        cancel_btn = QPushButton("取消")
+        cancel_btn.clicked.connect(self.reject)
+        bl.addWidget(cancel_btn)
+        confirm_btn = QPushButton("确认追加")
+        a = _parse_color(C["scene_image"])
+        confirm_btn.setStyleSheet(
+            f"QPushButton {{ background:{a.format(0.2)}; color:{C['scene_image']}; "
+            f"border:1px solid {a.format(0.4)}; border-radius:6px; padding:6px 20px; "
+            f"font-weight:bold; }}")
+        confirm_btn.clicked.connect(self.accept)
+        bl.addWidget(confirm_btn)
+        layout.addLayout(bl)
+
+    def positions(self) -> list[tuple[str, float]]:
+        """返回 [(item_id, sort_order), ...]。"""
+        result = []
+        for row, item in enumerate(self._items):
+            try:
+                pos = float(self._position_inputs[row].text().strip())
+            except ValueError:
+                pos = float(len(self._current_items) + row + 1)
+            result.append((item["id"], pos))
+        return result

@@ -24,7 +24,7 @@ from ui_qt.widgets.page_nav import PageNav
 from ui_qt.widgets.tag_picker import TagPicker
 from ui_qt.widgets.controls import StyledComboBox
 from ui_qt.widgets.selection_bar import CheckManager, SelectionBar, CheckCell
-from ui_qt.widgets.series_dialog import SeriesDialog, extract_episode
+from ui_qt.widgets.series_dialog import SeriesDialog, extract_episode, _AppendConfirmDialog
 
 PAGE_SIZE = 100
 
@@ -132,10 +132,6 @@ class MediaPage(QWidget):
         series_add_btn = QPushButton("加入系列")
         series_add_btn.clicked.connect(self._add_to_series)
         action_row.addWidget(series_add_btn)
-
-        self._series_remove_btn = QPushButton("从系列移除")
-        self._series_remove_btn.clicked.connect(self._remove_from_series)
-        action_row.addWidget(self._series_remove_btn)
 
         mgmt_btn = QPushButton("管理系列")
         mgmt_btn.clicked.connect(self._manage_series)
@@ -577,66 +573,51 @@ class MediaPage(QWidget):
             return
         name = name.strip()
 
-        # 按文件名抽取的序号排序，确保系列内顺序正确
-        checked.sort(key=lambda e: extract_episode(
-            os.path.basename(e["path"]) if e.get("path") else (e.get("name") or e["id"]))[0])
-
+        # 创建或查找系列
         if self._media_type == "video":
-            from components.database.video import create_series, add_to_series, list_series
+            from components.database.video import create_series, add_to_series, list_series, get_series_items
             sid = None
             for s in list_series():
-                if s["name"] == name:
-                    sid = s["id"]; break
-            if sid is None:
-                sid = create_series(name)
+                if s["name"] == name: sid = s["id"]; break
+            if sid is None: sid = create_series(name)
+            current_items = get_series_items(sid)
+        else:
+            from components.database.image import create_series as img_create, add_to_series as img_add, list_series as img_list, get_series_items as img_get
+            sid = None
+            for s in img_list():
+                if s["name"] == name: sid = s["id"]; break
+            if sid is None: sid = img_create(name)
+            current_items = img_get(sid)
+
+        # 新系列（无现有项）直接加入，不弹确认窗
+        if not current_items:
+            # 按文件名序号排好，直接加
+            checked.sort(key=lambda e: extract_episode(
+                os.path.basename(e["path"]) if e.get("path") else (e.get("name") or e["id"]))[0])
             ok_cnt = 0
-            for e in checked:
-                if add_to_series(sid, e["id"]):
+            for i, e in enumerate(checked):
+                if self._media_type == "video":
+                    ok = add_to_series(sid, e["id"], i + 1)
+                else:
+                    ok = img_add(sid, e["id"], i + 1)
+                if ok:
                     ok_cnt += 1
         else:
-            from components.database.image import create_series, add_to_series, list_series
-            sid = None
-            for s in list_series():
-                if s["name"] == name:
-                    sid = s["id"]; break
-            if sid is None:
-                sid = create_series(name)
+            # 已有项 → 位置确认弹窗
+            dlg = _AppendConfirmDialog(self._media_type, checked, current_items, self)
+            if dlg.exec() != QDialog.DialogCode.Accepted:
+                return
             ok_cnt = 0
-            for e in checked:
-                if add_to_series(sid, e["id"]):
+            for item_id, sort_order in dlg.positions():
+                if self._media_type == "video":
+                    ok = add_to_series(sid, item_id, sort_order)
+                else:
+                    ok = img_add(sid, item_id, sort_order)
+                if ok:
                     ok_cnt += 1
 
         self._refresh_series_filter()
         self.st.setText(f"已加入 {ok_cnt} 项到「{name}」"); self.st.setStyleSheet(f"color:{C['accent']}; font-size:12px;")
-
-    def _remove_from_series(self):
-        checked = self._checked_entries()
-        if not checked:
-            self.st.setText("请先勾选项目!"); self.st.setStyleSheet(f"color:{C['danger']}; font-size:12px;"); return
-        sf = self._series_filter.currentText()
-        if not sf or sf == "全部系列":
-            self.st.setText("请先在系列筛选里选择一个系列"); self.st.setStyleSheet(f"color:{C['danger']}; font-size:12px;"); return
-
-        sid = None
-        for s in self._series_list:
-            if s["name"] == sf:
-                sid = s["id"]; break
-        if sid is None:
-            return
-
-        ok_cnt = 0
-        if self._media_type == "video":
-            from components.database.video import remove_from_series
-            for e in checked:
-                remove_from_series(sid, e["id"]); ok_cnt += 1
-        else:
-            from components.database.image import remove_from_series
-            for e in checked:
-                remove_from_series(sid, e["id"]); ok_cnt += 1
-
-        self._refresh_series_filter()
-        self.st.setText(f"已从「{sf}」移除 {ok_cnt} 项"); self.st.setStyleSheet(f"color:{C['accent']}; font-size:12px;")
-        self._reload()
 
     def _manage_series(self):
         dlg = SeriesDialog(self._media_type, self)
