@@ -24,13 +24,16 @@
 """
 
 from PySide6.QtWidgets import QWidget, QHBoxLayout, QPushButton, QCheckBox
-from PySide6.QtCore import Signal
+from PySide6.QtCore import Signal, QObject
 
 
-class CheckManager:
-    """勾选状态管理器。"""
+class CheckManager(QObject):
+    """勾选状态管理器。变更时发出 changed 信号。"""
 
-    def __init__(self):
+    changed = Signal()
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
         self._checks: dict[str, bool] = {}
 
     def is_checked(self, item_id: str) -> bool:
@@ -38,10 +41,12 @@ class CheckManager:
 
     def toggle(self, item_id: str, checked: bool):
         self._checks[item_id] = checked
+        self.changed.emit()
 
     def toggle_all(self, ids: list[str], checked: bool):
         for iid in ids:
             self._checks[iid] = checked
+        self.changed.emit()
 
     def checked_ids(self) -> list[str]:
         return [iid for iid, v in self._checks.items() if v]
@@ -56,8 +61,8 @@ class CheckManager:
 class CheckCell(QCheckBox):
     """单行勾选框 — 绑定 CheckManager，自动同步状态。"""
 
-    def __init__(self, manager: CheckManager, item_id: str, parent=None):
-        super().__init__(parent)
+    def __init__(self, manager: CheckManager, item_id: str, text: str = "", parent=None):
+        super().__init__(text, parent)
         self._mgr = manager
         self._item_id = item_id
         self.setChecked(manager.is_checked(item_id))

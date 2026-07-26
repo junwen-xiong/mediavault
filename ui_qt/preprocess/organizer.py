@@ -18,6 +18,7 @@ from PySide6.QtCore import Qt, QDir, QModelIndex, QTimer, QSize, QAbstractItemMo
 from PySide6.QtGui import QAction, QFont, QPixmap, QIcon, QStandardItemModel, QStandardItem
 from ui_qt.styles import C
 from ui_qt.widgets.confirm_dialog import show_confirm
+from ui_qt.widgets.selection_bar import CheckManager, SelectionBar, CheckCell
 from ui_qt.worker import LongWorker
 from components.hashing import file_hash, dir_fingerprint, album_fingerprint
 from components.video.scanner import extract_pattern
@@ -617,7 +618,7 @@ class _JunkScanDialog(QDialog):
         self._scan_fn = scan_fn
         self._result: dict[str, list[str]] = {}
         self._sample: dict[str, str] = {}
-        self._checks: dict[str, bool] = {}
+        self._mgr = CheckManager()
         self._lib: dict[str, str] = {}
         self._lib_mode = lib_mode
         self._worker: LongWorker | None = None
@@ -656,12 +657,9 @@ class _JunkScanDialog(QDialog):
 
         toolbar = QHBoxLayout()
         toolbar.setSpacing(8)
-        sel_all = QPushButton("全选")
-        sel_all.clicked.connect(lambda: self._toggle_all(True))
-        toolbar.addWidget(sel_all)
-        desel_all = QPushButton("取消全选")
-        desel_all.clicked.connect(lambda: self._toggle_all(False))
-        toolbar.addWidget(desel_all)
+        self._sel_bar = SelectionBar(self._mgr)
+        self._sel_bar.selection_changed.connect(self._update_count)
+        toolbar.addWidget(self._sel_bar)
         toolbar.addStretch()
         self._count_label = QLabel("")
         self._count_label.setStyleSheet(f"color: {C['text_dim']}; font-size: 12px;")
@@ -700,10 +698,10 @@ class _JunkScanDialog(QDialog):
                 self._result = {}
                 self._sample = {}
                 self._lib = {}
-            self._checks = {}
+            self._mgr.clear()
             for paths in self._result.values():
                 for fp in paths:
-                    self._checks[fp] = True
+                    self._mgr.toggle(fp, True)
             self._show_results()
             n = sum(len(v) for v in self._result.values())
             if self._lib_mode:
@@ -736,26 +734,24 @@ class _JunkScanDialog(QDialog):
             self._scroll_layout.addWidget(QLabel("未发现垃圾"))
             self._scroll_layout.addStretch()
             return
+        all_fps = []
         for key, paths in sorted(self._result.items(), key=lambda x: -len(x[1])):
             group = _ResultGroup(key, paths, self._sample.get(key, ""),
-                                 self._checks, self._update_count,
+                                 self._mgr, self._update_count,
                                  lib_map=self._lib)
             self._scroll_layout.addWidget(group)
+            all_fps.extend(paths)
         self._scroll_layout.addStretch()
+        self._sel_bar.set_filtered_ids(all_fps)
         self._update_count()
 
-    def _toggle_all(self, state: bool):
-        for fp in self._checks:
-            self._checks[fp] = state
-        self._show_results()
-
     def _update_count(self):
-        checked = sum(1 for v in self._checks.values() if v)
+        cnt = self._mgr.checked_count()
         total = sum(len(v) for v in self._result.values())
-        self._count_label.setText(f"已选 {checked}/{total}")
+        self._count_label.setText(f"已选 {cnt}/{total}")
 
     def _delete_checked(self):
-        to_del = [fp for fp, v in self._checks.items() if v]
+        to_del = self._mgr.checked_ids()
         if not to_del:
             return
 
@@ -776,7 +772,7 @@ class _JunkScanDialog(QDialog):
                     del self._result[key]
                     self._lib.pop(key, None)
             for fp in to_del:
-                self._checks.pop(fp, None)
+                self._mgr.toggle(fp, False)
                 self._lib.pop(fp, None)
             self._show_results()
             self._status.setText(f"已删除 {ok}/{len(to_del)}")
@@ -787,14 +783,16 @@ class _JunkScanDialog(QDialog):
 
 
 class _ResultGroup(QWidget):
-    def __init__(self, key, paths, display, checks, on_change, lib_map=None):
+    def __init__(self, key, paths, display, mgr, on_change, lib_map=None):
         super().__init__()
         self._key = key
         self._paths = paths
-        self._checks = checks
+        self._mgr = mgr
         self._on_change = on_change
         self._expanded = False
         self._lib_map = lib_map or {}
+        self._check_cells: list[CheckCell] = []
+        mgr.changed.connect(on_change)
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -830,25 +828,22 @@ class _ResultGroup(QWidget):
         cl.setSpacing(2)
         for fp in paths:
             local_name = os.path.basename(fp)
-            # 查找该路径对应的库内匹配
             lib_match = self._lib_map.get(key, "") or self._lib_map.get(fp, "")
+            cb = CheckCell(self._mgr, fp, local_name)
+            self._check_cells.append(cb)
             if lib_match:
-                cb = QCheckBox(f"{local_name}  🔴库内重复")
+                cb.setText(f"{local_name}  🔴库内重复")
                 cb.setToolTip(f"本地: {fp}\n库内: {lib_match}")
                 cb.setStyleSheet(
                     f"color: {C['danger']}; font-size: 11px; spacing: 6px;")
-                # 库内路径标签
                 lib_label = QLabel(f"     📂 库内: {lib_match}")
                 lib_label.setStyleSheet(
                     f"color: {C['muted']}; font-size: 10px; border: none;")
                 lib_label.setWordWrap(True)
             else:
-                cb = QCheckBox(local_name)
                 cb.setToolTip(fp)
                 cb.setStyleSheet(f"color: {C['text']}; font-size: 11px; spacing: 6px;")
                 lib_label = None
-            cb.setChecked(checks.get(fp, True))
-            cb.stateChanged.connect(lambda state, p=fp: self._on_check(p, state))
             cl.addWidget(cb)
             if lib_label:
                 cl.addWidget(lib_label)
@@ -860,9 +855,6 @@ class _ResultGroup(QWidget):
         t = self._header.text()
         self._header.setText(t.replace("▶", "▼") if self._expanded else t.replace("▼", "▶"))
 
-    def _on_check(self, fp, state):
-        self._checks[fp] = (state == Qt.Checked)
-        self._on_change()
 
 
 # ═══════════════════════════════════════════════════════════════

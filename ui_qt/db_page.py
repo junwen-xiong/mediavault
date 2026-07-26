@@ -9,6 +9,7 @@ from ui_qt.styles import C, RGBA
 from ui_qt.widgets.page_nav import PageNav, paginate
 from ui_qt.widgets.confirm_dialog import show_confirm
 from ui_qt.widgets.progress_dialog import ProgressDialog
+from ui_qt.widgets.selection_bar import CheckManager, SelectionBar, CheckCell
 from ui_qt.worker import LongWorker
 
 _log = logging.getLogger("db_mgr")
@@ -139,8 +140,8 @@ class DbPage(QWidget):
         from components import library
         self._root = library.current()["path"]
         self._entries: list[dict] = []
-        self._checks: dict[str, bool] = {}
         self._page = 0
+        self._mgr = CheckManager()
         self._media_type = "video"  # "video" | "image"
 
         self._build()
@@ -181,11 +182,9 @@ class DbPage(QWidget):
         self._search.textChanged.connect(self._on_search)
         toolbar.addWidget(self._search)
 
-        for text, slot in [("全选", lambda: self._tg(True)),
-                           ("取消", lambda: self._tg(False))]:
-            btn = QPushButton(text)
-            btn.clicked.connect(slot)
-            toolbar.addWidget(btn)
+        self._sel_bar = SelectionBar(self._mgr)
+        self._sel_bar.selection_changed.connect(self._show)
+        toolbar.addWidget(self._sel_bar)
 
         batch_fix_btn = QPushButton("批量修复")
         batch_fix_btn.setStyleSheet(
@@ -255,7 +254,7 @@ class DbPage(QWidget):
     def _on_type_switch(self, index: int):
         self._media_type = "video" if index == 0 else "image"
         self._entries = []
-        self._checks = {}
+        self._mgr.clear()
         self._page = 0
         self._update_placeholder()
         self._start_async_load()
@@ -305,9 +304,6 @@ class DbPage(QWidget):
             self._st.setText(f"加载失败: {rows}")
             return
         self._entries = rows
-        for e in self._entries:
-            if e["id"] not in self._checks:
-                self._checks[e["id"]] = False
         total = len(self._entries)
         broken = sum(1 for e in self._entries if not os.path.exists(e["path"]))
         self._st.setText(f"共 {total} 条, 失效 {broken} 条")
@@ -333,13 +329,8 @@ class DbPage(QWidget):
         return entries
 
     def _on_search(self):
-        self._checks = {}
+        self._mgr.clear()
         self._page = 0
-        self._show()
-
-    def _tg(self, st: bool):
-        for e in self._filtered():
-            self._checks[e["id"]] = st
         self._show()
 
     # ══════════════════════════════════════════════════════════════
@@ -353,6 +344,7 @@ class DbPage(QWidget):
             if item.widget(): item.widget().deleteLater()
 
         entries = self._filtered()
+        self._sel_bar.set_filtered_ids([e["id"] for e in entries])
         total = len(entries)
         total_pages = max(1, (total + PAGE_SIZE - 1) // PAGE_SIZE)
         if self._page >= total_pages:
@@ -404,10 +396,8 @@ class DbPage(QWidget):
         row_layout.addWidget(thumb)
 
         # 勾选
-        cb = QCheckBox()
-        cb.setChecked(self._checks.get(e["id"], False))
+        cb = CheckCell(self._mgr, e["id"])
         cb.setStyleSheet(f"QCheckBox::indicator {{ width: 14px; height: 14px; border: 1px solid {C['border']}; border-radius: 3px; background: {C['card']}; }} QCheckBox::indicator:checked {{ background: {C['accent']}; border-color: {C['accent']}; }}")
-        cb.toggled.connect(lambda v, eid=e["id"]: self._checks.__setitem__(eid, v))
         row_layout.addWidget(cb)
 
         # 信息
@@ -499,10 +489,8 @@ class DbPage(QWidget):
         row_layout.addWidget(thumb_label)
 
         # 勾选
-        cb = QCheckBox()
-        cb.setChecked(self._checks.get(e["id"], False))
+        cb = CheckCell(self._mgr, e["id"])
         cb.setStyleSheet(f"QCheckBox::indicator {{ width: 14px; height: 14px; border: 1px solid {C['border']}; border-radius: 3px; background: {C['card']}; }} QCheckBox::indicator:checked {{ background: {C['accent']}; border-color: {C['accent']}; }}")
-        cb.toggled.connect(lambda v, eid=e["id"]: self._checks.__setitem__(eid, v))
         row_layout.addWidget(cb)
 
         # 信息
@@ -555,7 +543,7 @@ class DbPage(QWidget):
     # ══════════════════════════════════════════════════════════════
 
     def _del_checked(self):
-        to_del = [e for e in self._entries if self._checks.get(e["id"])]
+        to_del = [e for e in self._entries if self._mgr.is_checked(e["id"])]
         if not to_del:
             self._st.setText("请勾选要删除的记录!")
             return
@@ -1027,7 +1015,7 @@ class DbPage(QWidget):
     # ══════════════════════════════════════════════════════════════
 
     def _repair_all(self):
-        vids = [vid for vid, checked in self._checks.items() if checked]
+        vids = self._mgr.checked_ids()
         if not vids:
             self._st.setText("请先勾选要修复的视频")
             self._st.setStyleSheet(f"color: {C['danger']}; font-size: 12px;")
