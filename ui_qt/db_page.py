@@ -270,67 +270,37 @@ class DbPage(QWidget):
     # ══════════════════════════════════════════════════════════════
 
     def _start_async_load(self):
-        self._st.setText("加载中...")
-        media_type = self._media_type
-
-        class _Loader(QThread):
-            loaded = Signal(object)
-            def run(self):
-                try:
-                    from components.database.session import get_session
-                    from components.models import Video, Album
-                    from sqlmodel import select
-                    if media_type == "video":
-                        with get_session("video") as session:
-                            rows = session.exec(select(Video).order_by(Video.id)).all()
-                            for v in rows:
-                                _ = v.tags if v.tags is not None else []
-                            self.loaded.emit([v.to_dict() for v in rows])
-                    else:
-                        with get_session("image") as session:
-                            rows = session.exec(select(Album).order_by(Album.id)).all()
-                            for a in rows:
-                                _ = a.tags if a.tags is not None else []
-                            self.loaded.emit([a.to_dict() for a in rows])
-                except Exception as e:
-                    self.loaded.emit(e)
-
-        self._loader = _Loader(self)
-        self._loader.loaded.connect(self._on_data_loaded)
-        self._loader.start()
-
-    def _on_data_loaded(self, rows):
-        if isinstance(rows, Exception):
-            self._st.setText(f"加载失败: {rows}")
-            return
-        self._entries = rows
-        total = len(self._entries)
-        broken = sum(1 for e in self._entries if not os.path.exists(e["path"]))
-        self._st.setText(f"共 {total} 条, 失效 {broken} 条")
+        self._load_stats()
         self._show()
 
+    def _load_stats(self):
+        """后台查总数+失效数（轻量查询）。"""
+        media_type = self._media_type
+
+        class _L(QThread):
+            loaded = Signal(int, int)
+            def run(self):
+                from components.database.session import get_session
+                from sqlmodel import select, func
+                if media_type == "video":
+                    from components.models import Video
+                    with get_session("video") as session:
+                        total = session.exec(select(func.count()).select_from(Video)).one()
+                        paths = session.exec(select(Video.path)).all()
+                        broken = sum(1 for p in paths if not os.path.exists(p))
+                else:
+                    from components.models import Album
+                    with get_session("image") as session:
+                        total = session.exec(select(func.count()).select_from(Album)).one()
+                        paths = session.exec(select(Album.path)).all()
+                        broken = sum(1 for p in paths if not os.path.isdir(p))
+                self.loaded.emit(total, broken)
+
+        self._loader = _L(self)
+        self._loader.loaded.connect(lambda t, b: self._st.setText(f"共 {t} 条, 失效 {b} 条"))
+        self._loader.start()
+
     def _load(self):
-        self._start_async_load()
-
-    # ══════════════════════════════════════════════════════════════
-    # 筛选
-    # ══════════════════════════════════════════════════════════════
-
-    def _filtered(self) -> list:
-        entries = self._entries
-        kw = self._search.text().strip().lower()
-        if kw:
-            if self._media_type == "video":
-                entries = [e for e in entries if kw in os.path.basename(e["path"]).lower()]
-            else:
-                entries = [e for e in entries if kw in (e.get("name") or "").lower()]
-        if getattr(self, '_check_filter_ids', None):
-            entries = [e for e in entries if e["id"] in self._check_filter_ids]
-        return entries
-
-    def _on_search(self):
-        self._mgr.clear()
-        self._page = 0
         self._show()
 
     # ══════════════════════════════════════════════════════════════
@@ -343,27 +313,57 @@ class DbPage(QWidget):
             item = self._list_layout.takeAt(0)
             if item.widget(): item.widget().deleteLater()
 
-        entries = self._filtered()
-        self._sel_bar.set_filtered_ids([e["id"] for e in entries])
-        total = len(entries)
-        total_pages = max(1, (total + PAGE_SIZE - 1) // PAGE_SIZE)
-        if self._page >= total_pages:
-            self._page = total_pages - 1
-        page_entries, _ = paginate(entries, self._page)
+        # 检查筛选模式
+        check_ids = getattr(self, '_check_filter_ids', None)
 
-        label_text = f"共 {len(self._entries)} 条 | 搜索 {total} 条 | 第{self._page+1}/{total_pages}页"
+        if check_ids is not None and not check_ids:
+            # 没有问题记录
+            header = QLabel("未发现问题记录")
+            header.setStyleSheet(f"color: {C['text_dim']}; font-size: 12px;")
+            self._list_layout.insertWidget(self._list_layout.count() - 1, header)
+            self._page_nav.update_state(0, 1)
+            self._scroll.setVisible(True)
+            return
+
+        page = self._page + 1
+        kw = self._search.text().strip()
+
+        if self._media_type == "video":
+            from components.database.video import find
+            if check_ids:
+                entries, total = find(page=page, limit=PAGE_SIZE, sort="newest")
+                entries = [e for e in entries if e["id"] in check_ids]
+            else:
+                entries, total = find(page=page, limit=PAGE_SIZE, search=kw, sort="newest")
+        else:
+            from components.database.image import find_albums
+            if check_ids:
+                entries, total = find_albums(page=page, limit=PAGE_SIZE, sort="newest")
+                entries = [e for e in entries if e["id"] in check_ids]
+            else:
+                entries, total = find_albums(page=page, limit=PAGE_SIZE, search=kw, sort="newest")
+
+        self._sel_bar.set_filtered_ids([e["id"] for e in entries])
+        tp = max(1, (total + PAGE_SIZE - 1) // PAGE_SIZE)
+
+        label_text = f"共 {total} 条 | 第{self._page+1}/{tp}页"
         header = QLabel(label_text)
         header.setStyleSheet(f"color: {C['text_dim']}; font-size: 12px;")
         self._list_layout.insertWidget(self._list_layout.count() - 1, header)
 
-        for e in page_entries:
+        for e in entries:
             if self._media_type == "video":
                 self._list_layout.insertWidget(self._list_layout.count() - 1, self._build_video_row(e))
             else:
                 self._list_layout.insertWidget(self._list_layout.count() - 1, self._build_image_row(e))
 
-        self._page_nav.update_state(self._page, total_pages)
+        self._page_nav.update_state(self._page, tp)
         self._scroll.setVisible(True)
+
+    def _on_search(self):
+        self._mgr.clear()
+        self._page = 0
+        self._show()
 
     def _build_video_row(self, e: dict) -> QFrame:
         fn = os.path.basename(e["path"])
@@ -543,7 +543,21 @@ class DbPage(QWidget):
     # ══════════════════════════════════════════════════════════════
 
     def _del_checked(self):
-        to_del = [e for e in self._entries if self._mgr.is_checked(e["id"])]
+        checked_ids = self._mgr.checked_ids()
+        if not checked_ids:
+            self._st.setText("请勾选要删除的记录!")
+            return
+        to_del = []
+        if self._media_type == "video":
+            from components.database.video import get_one
+            for vid in checked_ids:
+                e = get_one(vid)
+                if e: to_del.append(e)
+        else:
+            from components.database.image import get_album
+            for aid in checked_ids:
+                e = get_album(aid)
+                if e: to_del.append(e)
         if not to_del:
             self._st.setText("请勾选要删除的记录!")
             return
@@ -966,7 +980,12 @@ class DbPage(QWidget):
     # ══════════════════════════════════════════════════════════════
 
     def _rename_file(self, rid: str):
-        entry = next((e for e in self._entries if e["id"] == rid), None)
+        if self._media_type == "video":
+            from components.database.video import get_one
+            entry = get_one(rid)
+        else:
+            from components.database.image import get_album
+            entry = get_album(rid)
         if not entry or not os.path.exists(entry["path"]):
             return
 

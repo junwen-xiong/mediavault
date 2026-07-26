@@ -184,13 +184,8 @@ class MediaPage(QWidget):
         self.ft_lv3.blockSignals(True); self.ft_lv3.clear(); self.ft_lv3.addItem("全部")
         self.ft_lv3.setCurrentText("全部"); self.ft_lv3.blockSignals(False)
 
-    def _refresh_series_filter(self):
-        if self._media_type == "video":
-            from components.database.video import list_series
-            self._series_list = list_series()
-        else:
-            from components.database.image import list_series
-            self._series_list = list_series()
+    def _refresh_series_filter_ui(self):
+        """仅更新系列下拉 UI，不查 DB。_series_list 已在后台线程加载。"""
         self._series_filter.blockSignals(True)
         cur = self._series_filter.currentText()
         self._series_filter.clear()
@@ -201,6 +196,16 @@ class MediaPage(QWidget):
         self._series_filter.setCurrentIndex(idx if idx >= 0 else 0)
         self._series_filter.blockSignals(False)
 
+    def _refresh_series_filter(self):
+        """强制刷新系列下拉（含 DB 查询）。"""
+        if self._media_type == "video":
+            from components.database.video import list_series
+            self._series_list = list_series()
+        else:
+            from components.database.image import list_series
+            self._series_list = list_series()
+        self._refresh_series_filter_ui()
+
     def _on_type_switch(self, idx: int):
         self._media_type = "video" if idx == 0 else "image"
         if self._media_type == "video":
@@ -210,15 +215,14 @@ class MediaPage(QWidget):
             self.search_mode.clear(); self.search_mode.addItems(["名称", "标签"])
             self.search_field.setPlaceholderText("搜索图集名称...")
         self._entries = []; self._check_mgr.clear(); self._page = 0
-        self._refresh_series_filter()
+        self._clear_list()
+        self.st.setText("加载中..."); self.st.setStyleSheet(f"color:{C['muted']}; font-size:12px;")
         self._start_async_load()
 
     def _start_async_load(self):
+        """首次加载/切换类型时刷新系列列表 + 渲染第1页。"""
         if not library.current_id():
-            self.st.setText("请先创建或选择一个库")
-            self.st.setStyleSheet(f"color:{C['warn']}; font-size:12px;")
             return
-        self.st.setText("加载中..."); self.st.setStyleSheet(f"color:{C['muted']}; font-size:12px;")
 
         media_type = self._media_type
 
@@ -226,78 +230,103 @@ class MediaPage(QWidget):
             loaded = QtSignal(list)
             def run(self):
                 if media_type == "video":
-                    from components.database.video import find
-                    self.loaded.emit(find(page=1, limit=999999, sort="newest")[0])
+                    from components.database.video import list_series as ls
+                    series = ls()
                 else:
-                    from components.database.image import find_albums
-                    self.loaded.emit(find_albums(page=1, limit=999999, sort="newest")[0])
+                    from components.database.image import list_series as ls
+                    series = ls()
+                self.loaded.emit(series)
 
         self._loader = _L(self)
-        self._loader.loaded.connect(self._on_loaded)
+        self._loader.loaded.connect(self._on_series_loaded)
         self._loader.start()
 
-    def _reload(self):
-        media_type = self._media_type
-
-        class _L(QThread):
-            loaded = QtSignal(list)
-            def run(self):
-                if media_type == "video":
-                    from components.database.video import find
-                    self.loaded.emit(find(page=1, limit=999999, sort="newest")[0])
-                else:
-                    from components.database.image import find_albums
-                    self.loaded.emit(find_albums(page=1, limit=999999, sort="newest")[0])
-
-        self._loader = _L(self)
-        self._loader.loaded.connect(self._on_loaded)
-        self._loader.start()
-
-    def _on_loaded(self, rows: list):
-        self._entries = rows
+    def _on_series_loaded(self, series):
+        self._series_list = series
+        self._refresh_series_filter_ui()
         self._render()
 
-    # ── filter ──
+    def _reload(self):
+        self._render()
 
-    def _filtered(self) -> list[dict]:
-        entries = self._entries
+    # ── query + render ──
+
+    def _do_query(self) -> tuple[list[dict], int]:
+        """根据当前筛选条件查询 DB（搜索/标签推给 SQL 分页）。"""
+        page = self._page + 1
+        kw = self.search_field.text().strip()
         mode = self.search_mode.currentText()
-        kw = self.search_field.text().strip().lower()
+
+        tags = None
+        if mode == "标签":
+            v1 = self.ft_lv1.currentText()
+            if v1 and v1 != "全部":
+                tags = [v1]
 
         if self._media_type == "video":
-            if mode == "文件名" and kw:
-                entries = [e for e in entries if kw in os.path.basename(e["path"]).lower()]
-            elif mode == "标签":
-                v1 = self.ft_lv1.currentText()
-                if v1 and v1 != "全部":
-                    entries = [e for e in entries if v1 in (e.get("tags") or [])]
+            from components.database.video import find
+            entries, total = find(page=page, limit=PAGE_SIZE,
+                                  search=kw if mode == "文件名" else "",
+                                  tags=tags, sort="newest")
         else:
-            if mode == "名称" and kw:
-                entries = [e for e in entries if kw in (e.get("name") or "").lower()]
-            elif mode == "标签":
-                v1 = self.ft_lv1.currentText()
-                if v1 and v1 != "全部":
-                    entries = [e for e in entries if v1 in (e.get("tags") or [])]
+            from components.database.image import find_albums
+            entries, total = find_albums(page=page, limit=PAGE_SIZE,
+                                         search=kw if mode == "名称" else "",
+                                         tags=tags, sort="newest")
 
-        # series filter
+        # series filter (Python, page-sized data)
         sf = self._series_filter.currentText()
         if sf and sf != "全部系列":
-            if self._media_type == "video":
-                from components.database.series import get_item_series
-                filtered = []
-                for e in entries:
-                    if sf in get_item_series(e["id"], "video"):
-                        filtered.append(e)
-                entries = filtered
-            else:
-                from components.database.series import get_item_series
-                filtered = []
-                for e in entries:
-                    if sf in get_item_series(e["id"], "image"):
-                        filtered.append(e)
-                entries = filtered
+            from components.database.series import get_item_series
+            it = self._media_type
+            entries = [e for e in entries if sf in get_item_series(e["id"], it)]
 
-        return entries
+        return entries, total
+
+    def _render(self):
+        self._clear_list()
+        if not library.current_id():
+            el = QLabel("请先创建或选择一个库")
+            el.setStyleSheet(f"color:{C['muted']}; font-size:12px;")
+            self._list_layout.addWidget(el)
+            return
+
+        entries, total = self._do_query()
+
+        if not entries and self._page > 0:
+            self._page = 0
+            entries, total = self._do_query()
+
+        tp = max(1, (total + PAGE_SIZE - 1) // PAGE_SIZE)
+        checked_cnt = self._check_mgr.checked_count()
+
+        self._sel_bar.set_filtered_ids([e["id"] for e in entries])
+        parts = [f"共 {total} 条"]
+        parts.append(f"已选 {checked_cnt}")
+        parts.append(f"第{self._page + 1}/{tp}页")
+        tl = QLabel(" | ".join(parts))
+        tl.setStyleSheet(f"color:{C['text_dim']}; font-size:12px;")
+        self._list_layout.addWidget(tl)
+
+        sep = QLabel(""); sep.setFixedHeight(1)
+        sep.setStyleSheet(f"background-color:{C['border']};")
+        self._list_layout.addWidget(sep)
+
+        if not entries:
+            el = QLabel("库为空，请先入库")
+            el.setStyleSheet(f"color:{C['muted']}; font-size:12px;")
+            self._list_layout.addWidget(el)
+            self._page_nav.update_state(0, 1)
+            self.st.setText("共 0 条 | 筛选 0 条")
+            return
+
+        for e in entries:
+            row = self._create_row(e) if self._media_type == "video" else self._create_image_row(e)
+            self._list_layout.addWidget(row)
+
+        self._list_layout.addStretch()
+        self._page_nav.update_state(self._page, tp)
+        self.st.setText(f"共 {total} 条 | 第{self._page + 1}/{tp}页")
 
     def _on_search(self):
         self._page = 0; self._render()
@@ -319,52 +348,6 @@ class MediaPage(QWidget):
         self.ft_lv3.blockSignals(True); self.ft_lv3.setCurrentText("全部"); self.ft_lv3.blockSignals(False)
         self._series_filter.blockSignals(True); self._series_filter.setCurrentText("全部系列"); self._series_filter.blockSignals(False)
         self._page = 0; self._render()
-
-    # ── render ──
-
-    def _render(self):
-        self._clear_list()
-        if not self._entries:
-            el = QLabel("库为空，请先入库")
-            el.setStyleSheet(f"color:{C['muted']}; font-size:12px;")
-            self._list_layout.addWidget(el)
-            self._page_nav.update_state(0, 1)
-            self.st.setText("共 0 条 | 筛选 0 条")
-            return
-
-        entries = self._filtered()
-        total = len(entries)
-        tp = max(1, (total + PAGE_SIZE - 1) // PAGE_SIZE)
-        if self._page >= tp:
-            self._page = max(0, tp - 1)
-        start = self._page * PAGE_SIZE
-        page_entries = entries[start:start + PAGE_SIZE]
-
-        # 更新全选栏的筛选 ID 列表，确保全选只操作可见项
-        self._sel_bar.set_filtered_ids([e["id"] for e in entries])
-        checked_cnt = self._check_mgr.checked_count()
-        kw = self.search_field.text().strip()
-
-        parts = [f"共 {len(self._entries)} 条"]
-        if kw:
-            parts.append(f"搜索: {total} 条")
-        parts.append(f"已选 {checked_cnt}")
-        parts.append(f"第{self._page + 1}/{tp}页")
-        tl = QLabel(" | ".join(parts))
-        tl.setStyleSheet(f"color:{C['text_dim']}; font-size:12px;")
-        self._list_layout.addWidget(tl)
-
-        sep = QLabel(""); sep.setFixedHeight(1)
-        sep.setStyleSheet(f"background-color:{C['border']};")
-        self._list_layout.addWidget(sep)
-
-        for e in page_entries:
-            row = self._create_row(e) if self._media_type == "video" else self._create_image_row(e)
-            self._list_layout.addWidget(row)
-
-        self._list_layout.addStretch()
-        self._page_nav.update_state(self._page, tp)
-        self.st.setText(f"共 {len(self._entries)} 条 | 筛选 {total} 条")
 
     def _clear_list(self):
         while self._list_layout.count() > 0:
@@ -454,7 +437,23 @@ class MediaPage(QWidget):
     # ── tag editing ──
 
     def _checked_entries(self):
-        return [e for e in self._entries if self._check_mgr.is_checked(e["id"])]
+        checked_ids = self._check_mgr.checked_ids()
+        if not checked_ids:
+            return []
+        if self._media_type == "video":
+            from components.database.video import get_one
+            result = []
+            for vid in checked_ids:
+                e = get_one(vid)
+                if e: result.append(e)
+            return result
+        else:
+            from components.database.image import get_album
+            result = []
+            for aid in checked_ids:
+                e = get_album(aid)
+                if e: result.append(e)
+            return result
 
     def _edit_tags(self, entry: dict):
         tags = entry.get("tags") if isinstance(entry.get("tags"), list) else []
