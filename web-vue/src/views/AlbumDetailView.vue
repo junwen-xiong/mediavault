@@ -7,6 +7,7 @@ import TagFilterButton from '@/components/TagFilterButton.vue'
 import TagChip from '@/components/TagChip.vue'
 import { fetchTags, type TagInfo } from '@/api/tag'
 import { useTagsStore } from '@/stores/tags'
+import { fetchSeries, fetchAlbumSeries, addAlbumToSeries } from '@/api/series'
 import PhotoSwipe from 'photoswipe'
 import PhotoSwipeLightbox from 'photoswipe/lightbox'
 import 'photoswipe/style.css'
@@ -25,6 +26,14 @@ const tagsStore = useTagsStore()
 const autoPlay = ref(false)
 let autoTimer: ReturnType<typeof setInterval> | null = null
 let lightbox: PhotoSwipeLightbox | null = null
+
+// ── 系列 ──
+const showSeriesDlg = ref(false)
+const albumSeries = ref<string[]>([])
+const allSeriesNames = ref<string[]>([])
+const newSeriesName = ref('')
+const seriesAdding = ref(false)
+const seriesError = ref('')
 
 const images = computed(() => album.value?.images || [])
 const hasPrev = computed(() => currentIdx.value > 0)
@@ -71,6 +80,40 @@ async function saveTags() {
 
 function toggleFav() {
   if (album.value) favStore.toggle(album.value.hash)
+}
+
+async function openSeriesDlg() {
+  seriesError.value = ''
+  newSeriesName.value = ''
+  showSeriesDlg.value = true
+  try {
+    const [series, current] = await Promise.all([
+      fetchSeries(),
+      fetchAlbumSeries(aid.value),
+    ])
+    allSeriesNames.value = series.filter(s => s.image_count > 0).map(s => s.name)
+    albumSeries.value = current
+  } catch { /* ignore */ }
+}
+
+async function doAddToSeries(name: string) {
+  const sn = name.trim()
+  if (!sn) return
+  seriesAdding.value = true
+  seriesError.value = ''
+  try {
+    const ok = await addAlbumToSeries(sn, aid.value)
+    if (ok) {
+      albumSeries.value = [...new Set([...albumSeries.value, sn])]
+      newSeriesName.value = ''
+    } else {
+      seriesError.value = '添加失败'
+    }
+  } catch {
+    seriesError.value = '请求失败'
+  } finally {
+    seriesAdding.value = false
+  }
 }
 
 function goPrev() { if (hasPrev.value) currentIdx.value-- }
@@ -133,6 +176,9 @@ onUnmounted(() => {
         </button>
         <button @click="toggleFav" class="fav-btn">
           {{ favStore.isFav(album.hash) ? '❤️' : '🤍' }}
+        </button>
+        <button @click="openSeriesDlg" class="series-top-btn" title="加入系列">
+          📺
         </button>
       </div>
     </div>
@@ -210,6 +256,57 @@ onUnmounted(() => {
             </a>
           </div>
         </div>
+      </div>
+    </div>
+
+    <!-- 系列弹窗 -->
+    <div v-if="showSeriesDlg" class="series-overlay" @click.self="showSeriesDlg = false">
+      <div class="series-dialog">
+        <div class="sd-header">
+          <span>📺 {{ albumSeries.length ? '管理系列' : '加入系列' }}</span>
+          <button @click="showSeriesDlg = false" class="sd-close">✕</button>
+        </div>
+
+        <!-- 已加入的系列 -->
+        <div v-if="albumSeries.length" class="sd-current">
+          <div class="sd-label">已加入：</div>
+          <div class="sd-chips">
+            <span v-for="s in albumSeries" :key="s" class="sd-chip">{{ s }}</span>
+          </div>
+        </div>
+
+        <!-- 选择已有系列 -->
+        <div v-if="allSeriesNames.length" class="sd-section">
+          <div class="sd-label">选择已有系列：</div>
+          <div class="sd-list">
+            <button
+              v-for="s in allSeriesNames" :key="s"
+              @click="doAddToSeries(s)"
+              :disabled="seriesAdding"
+              class="sd-item"
+            >{{ s }}</button>
+          </div>
+        </div>
+
+        <!-- 新建系列 -->
+        <div class="sd-section">
+          <div class="sd-label">新建系列：</div>
+          <div class="sd-new-row">
+            <input
+              v-model="newSeriesName"
+              @keyup.enter="doAddToSeries(newSeriesName)"
+              placeholder="输入系列名..."
+              class="sd-input"
+            />
+            <button
+              @click="doAddToSeries(newSeriesName)"
+              :disabled="seriesAdding || !newSeriesName.trim()"
+              class="sd-add-btn"
+            >{{ seriesAdding ? '...' : '创建并加入' }}</button>
+          </div>
+        </div>
+
+        <div v-if="seriesError" class="sd-error">{{ seriesError }}</div>
       </div>
     </div>
   </template>
@@ -318,4 +415,61 @@ onUnmounted(() => {
   .thumb-strip img { height: 44px; }
   .viewer img { max-height: calc(100vh - 56vh); }
 }
+
+/* 系列按钮 + 弹窗 */
+.series-top-btn {
+  font-size: 18px; background: none; border: 1px solid rgba(168,85,247,0.25);
+  border-radius: 6px; cursor: pointer; padding: 2px 6px;
+  transition: all .2s; color: #c0a8e0;
+}
+.series-top-btn:hover { background: rgba(168,85,247,0.15); border-color: #a855f7; }
+.series-overlay {
+  position: fixed; inset: 0; z-index: 500;
+  background: rgba(0,0,0,.6); display: flex; align-items: center; justify-content: center;
+}
+.series-dialog {
+  background: rgba(10,15,26,.97); border: 1px solid rgba(168,85,247,0.2);
+  border-radius: 14px; padding: 24px; width: 400px; max-width: 92vw;
+  max-height: 85vh; overflow-y: auto;
+  backdrop-filter: blur(24px);
+}
+.sd-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; }
+.sd-header span { font-size: 15px; font-weight: 700; color: #d8c8f8; }
+.sd-close { background: none; border: none; color: var(--text-dim); font-size: 18px; cursor: pointer; }
+.sd-close:hover { color: var(--text); }
+.sd-label { font-size: 11px; color: var(--text-muted); margin-bottom: 8px; }
+.sd-current { margin-bottom: 14px; }
+.sd-chips { display: flex; gap: 6px; flex-wrap: wrap; }
+.sd-chip {
+  background: rgba(168,85,247,0.15); border: 1px solid rgba(168,85,247,0.3);
+  color: #c084fc; padding: 4px 10px; border-radius: 6px; font-size: 12px;
+  font-weight: 600;
+}
+.sd-section { margin-bottom: 14px; }
+.sd-list { display: flex; flex-wrap: wrap; gap: 6px; }
+.sd-item {
+  background: var(--card); border: 1px solid var(--border);
+  color: var(--text-dim); padding: 6px 12px; border-radius: 6px;
+  font-size: 12px; cursor: pointer; transition: all .15s;
+}
+.sd-item:hover:not(:disabled) { border-color: #a855f7; color: #d8c8f8; background: rgba(168,85,247,0.1); }
+.sd-item:disabled { opacity: .4; cursor: default; }
+.sd-new-row { display: flex; gap: 8px; }
+.sd-input {
+  flex: 1; background: rgba(255,255,255,0.06); border: 1px solid var(--border);
+  color: var(--text); padding: 8px 12px; border-radius: 8px; font-size: 13px;
+  outline: none; transition: border .2s;
+}
+.sd-input:focus { border-color: #a855f7; box-shadow: 0 0 0 3px rgba(168,85,247,0.1); }
+.sd-input::placeholder { color: var(--text-muted); }
+.sd-add-btn {
+  background: linear-gradient(135deg, #a855f7, #7c3aed);
+  border: none; color: #fff; padding: 8px 16px; border-radius: 8px;
+  font-size: 13px; font-weight: 600; cursor: pointer; white-space: nowrap;
+  transition: all .2s;
+}
+.sd-add-btn:hover:not(:disabled) { box-shadow: 0 0 14px rgba(168,85,247,0.3); }
+.sd-add-btn:disabled { opacity: .5; cursor: default; }
+.sd-error { color: #e94560; font-size: 12px; margin-top: 8px; }
 </style>
+

@@ -369,12 +369,13 @@ async def api_video_detail(
     playlist = []
 
     if series:
-        from components.models import VideoSeriesItem
+        from components.models import VideoSeriesItem, VideoSeries
         with get_session("video") as session:
             stmt = (
                 select(Video.id, Video.path)
                 .join(VideoSeriesItem, Video.id == VideoSeriesItem.video_id)
-                .where(VideoSeriesItem.series_name == series)
+                .join(VideoSeries, VideoSeriesItem.series_id == VideoSeries.id)
+                .where(VideoSeries.name == series)
                 .order_by(VideoSeriesItem.sort_order, Video.id)
             )
             srows = session.exec(stmt).all()
@@ -536,6 +537,12 @@ async def api_album_detail(request: Request, aid: str):
         img_urls = [f"/album_img/{aid}/{r['sort_order']}" for r in img_rows]
     elif album.get("_images"):
         img_urls = [f"/album_img/{aid}/{i}" for i in range(len(album["_images"]))]
+
+    try:
+        from components.database.series import get_item_series
+        album["series"] = get_item_series(aid, "image")
+    except Exception:
+        album["series"] = []
 
     return {
         **album, "cat_recs": cat_recs,

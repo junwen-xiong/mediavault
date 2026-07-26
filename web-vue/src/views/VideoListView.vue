@@ -144,7 +144,7 @@ onMounted(() => {
         <button type="submit" class="filter-btn">筛选</button>
         <button type="button" :class="['vr-btn', { on: vrOnly }]" @click="toggleVrFilter">🔮 VR</button>
         <button type="button" :class="['fav-btn', { on: favOnly }]" @click="toggleFavFilter">❤️ 收藏</button>
-        <RouterLink to="/series" class="series-btn">📺 系列</RouterLink>
+        <RouterLink to="/series?tab=video" class="series-btn">📺 系列</RouterLink>
       </form>
 
       <!-- 时长 -->

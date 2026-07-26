@@ -110,7 +110,7 @@ onMounted(() => {
           <option value="size">📦 大小</option>
         </select>
         <button type="submit" class="filter-btn">筛选</button>
-        <RouterLink to="/series" class="series-btn">📺 系列</RouterLink>
+        <RouterLink to="/series?tab=image" class="series-btn">📺 系列</RouterLink>
       </form>
     </div>
 

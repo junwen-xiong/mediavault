@@ -15,6 +15,6 @@ export type { TagInfo } from './tag'
 export { fetchTags, searchTags, toggleFavorite } from './tag'
 
 export type { SeriesInfo, SeriesDetailItem, SeriesDetail } from './series'
-export { fetchSeries, fetchSeriesDetail } from './series'
+export { fetchSeries, fetchSeriesDetail, addAlbumToSeries, fetchAlbumSeries } from './series'
 
 export { fetchStats, loginApi } from './auth'

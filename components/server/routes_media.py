@@ -13,7 +13,7 @@ from components.tagger import (
     get_tags_for_video, get_tags_for_album,
 )
 from sqlmodel import select, func, or_
-from components.models import Video, VideoTag, VideoTagLink, VideoSeriesItem, Album, ImageTag, AlbumTagLink
+from components.models import Video, VideoTag, VideoTagLink, VideoSeries, VideoSeriesItem, Album, ImageTag, AlbumTagLink
 
 from components.server.config import PAGE_SIZE, IMAGE_MIME, _theme_vars, templates, log
 from components.server.auth import _check_auth, _server_password
@@ -203,7 +203,8 @@ async def video_page(
             stmt = (
                 select(Video.id, Video.path)
                 .join(VideoSeriesItem, Video.id == VideoSeriesItem.video_id)
-                .where(VideoSeriesItem.series_name == series)
+                .join(VideoSeries, VideoSeriesItem.series_id == VideoSeries.id)
+                .where(VideoSeries.name == series)
                 .order_by(VideoSeriesItem.sort_order, Video.id)
             )
             srows = session.exec(stmt).all()

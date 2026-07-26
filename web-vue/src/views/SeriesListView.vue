@@ -1,23 +1,29 @@
 <script setup lang="ts">
-import { ref, onMounted } from 'vue'
-import { RouterLink } from 'vue-router'
+import { ref, watch, onMounted } from 'vue'
+import { RouterLink, useRoute } from 'vue-router'
 import { fetchSeries, type SeriesInfo } from '@/api/series'
 
+const route = useRoute()
 const series = ref<SeriesInfo[]>([])
 const tab = ref<'all' | 'video' | 'image'>('all')
+const loading = ref(false)
 
-onMounted(async () => {
+async function load() {
+  loading.value = true
   try {
-    series.value = await fetchSeries()
+    const type = tab.value === 'all' ? undefined : tab.value
+    series.value = await fetchSeries(type)
   } catch { /* ignore */ }
-})
-
-const filtered = () => {
-  if (tab.value === 'all') return series.value
-  return series.value.filter(s =>
-    tab.value === 'video' ? s.video_count > 0 : s.image_count > 0
-  )
+  finally { loading.value = false }
 }
+
+onMounted(() => {
+  // 从 URL 读取初始 tab（由列表页 RouterLink 传入）
+  const t = route.query.tab
+  if (t === 'video' || t === 'image') tab.value = t
+  load()
+})
+watch(tab, () => load())
 </script>
 
 <template>
@@ -28,9 +34,10 @@ const filtered = () => {
       <button :class="{ active: tab === 'image' }" @click="tab = 'image'">图集</button>
     </div>
 
-    <div class="series-grid">
+    <div v-if="loading" class="loading">加载中...</div>
+    <div v-else class="series-grid">
       <RouterLink
-        v-for="s in filtered()" :key="s.name"
+        v-for="s in series" :key="s.name"
         :to="`/series/${encodeURIComponent(s.name)}`"
         class="series-card"
       >
@@ -77,5 +84,6 @@ const filtered = () => {
 .sc-name { font-size: 14px; font-weight: 600; color: var(--text); margin-bottom: 4px; }
 .sc-counts { display: flex; gap: 12px; }
 .sc-counts span { font-size: 11px; color: var(--text-muted); }
+.loading { text-align: center; padding: 40px; color: var(--text-muted); }
 .empty { text-align: center; padding: 60px; color: var(--text-muted); }
 </style>
