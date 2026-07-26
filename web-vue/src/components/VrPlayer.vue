@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, onMounted, onUnmounted, watch } from 'vue'
+import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
 import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import Hls from 'hls.js'
@@ -23,6 +23,46 @@ const containerRef = ref<HTMLDivElement>()
 const videoRef = ref<HTMLVideoElement>()
 const playing = ref(false)
 const showDragHint = ref(true)
+const currentTime = ref(0)
+const duration = ref(0)
+const showControls = ref(false)
+let hideControlsTimer: ReturnType<typeof setTimeout> | null = null
+
+const progress = computed(() => {
+  if (!duration.value) return 0
+  return Math.min((currentTime.value / duration.value) * 100, 100)
+})
+
+function formatTime(s: number): string {
+  const m = Math.floor(s / 60)
+  const sec = Math.floor(s % 60)
+  return `${m}:${sec.toString().padStart(2, '0')}`
+}
+
+function togglePlay() {
+  const v = videoRef.value
+  if (!v) return
+  if (v.paused) v.play().catch(() => {})
+  else v.pause()
+}
+
+function onSeek(e: MouseEvent | TouchEvent) {
+  const bar = e.currentTarget as HTMLElement
+  const rect = bar.getBoundingClientRect()
+  const clientX = 'touches' in e ? e.touches[0]?.clientX ?? e.changedTouches[0]?.clientX ?? 0 : e.clientX
+  const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width))
+  const v = videoRef.value
+  if (v && duration.value) {
+    v.currentTime = ratio * duration.value
+    flashControls()
+  }
+}
+
+function flashControls() {
+  showControls.value = true
+  if (hideControlsTimer) clearTimeout(hideControlsTimer)
+  hideControlsTimer = setTimeout(() => { showControls.value = false }, 2500)
+}
 
 // ── 内部状态 ──
 let hls: Hls | null = null
@@ -127,7 +167,8 @@ function initScene() {
   controls.target.set(0, 0, -1)
   controls.minDistance = 0.1
   controls.maxDistance = 10
-  controls.addEventListener('start', () => { showDragHint.value = false })
+  controls.addEventListener('start', () => { showDragHint.value = false; flashControls() })
+  controls.addEventListener('end', () => { flashControls() })
 
   // ── 渲染循环 ──
   function animate() {
@@ -181,6 +222,9 @@ onMounted(() => {
   video.addEventListener('play', () => { playing.value = true })
   video.addEventListener('pause', () => { playing.value = false })
   video.addEventListener('ended', () => emit('ended'))
+  video.addEventListener('timeupdate', () => { currentTime.value = video.currentTime })
+  video.addEventListener('loadedmetadata', () => { duration.value = video.duration })
+  video.addEventListener('durationchange', () => { duration.value = video.duration })
 })
 
 watch(() => props.src, (newSrc) => {
@@ -191,6 +235,7 @@ watch(() => props.src, (newSrc) => {
 
 onUnmounted(() => {
   if (animId) cancelAnimationFrame(animId)
+  if (hideControlsTimer) clearTimeout(hideControlsTimer)
   if (hls) { hls.destroy(); hls = null }
   controls?.dispose()
   renderer?.dispose()
@@ -202,38 +247,57 @@ defineExpose({ enterFullscreen })
 </script>
 
 <template>
-  <div ref="containerRef" class="vr-wrap">
-    <!-- 隐藏的视频源 — hls.js 注入到这里，Three.js 从这里读纹理 -->
+  <div ref="containerRef" class="vr-wrap" @mousemove="flashControls" @mouseenter="flashControls">
+    <!-- 隐藏的视频源 — opacity:0 而非 display:none，确保 timeupdate 事件正常发射 -->
     <video
       ref="videoRef"
       :poster="poster"
       crossorigin="anonymous"
       playsinline
       preload="auto"
-      style="display:none"
+      style="position:absolute;opacity:0;pointer-events:none;width:1px;height:1px;top:0;left:0"
     />
 
     <!-- 自定义 UI -->
     <div class="vr-ui">
+      <!-- 中央播放按钮 -->
       <button
         v-if="!playing"
         class="vr-play-btn"
-        @click="play"
+        @click="togglePlay"
         title="播放"
       >
         <svg width="48" height="48" viewBox="0 0 24 24">
           <polygon points="7,4 20,12 7,20" fill="currentColor" />
         </svg>
       </button>
-      <div v-if="showDragHint" class="vr-drag-hint">
+
+      <!-- 拖拽提示 -->
+      <div v-if="showDragHint && playing" class="vr-drag-hint">
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
           <path d="M7 17l5 5 5-5"/><path d="M12 22V2"/>
         </svg>
         拖拽鼠标查看四周
       </div>
-      <button class="vr-reset-btn" @click="resetView" title="重置视角">
+
+      <!-- 重置视角按钮 -->
+      <button v-if="showControls" class="vr-reset-btn" @click="resetView" title="重置视角">
         ⟲
       </button>
+
+      <!-- 底部控制栏 -->
+      <div :class="['vr-bar', { 'vr-bar--visible': showControls || !playing }]">
+        <button class="vr-bar__btn" @click="togglePlay" :title="playing ? '暂停' : '播放'">
+          <svg v-if="!playing" width="18" height="18" viewBox="0 0 24 24"><polygon points="7,4 20,12 7,20" fill="currentColor"/></svg>
+          <svg v-else width="18" height="18" viewBox="0 0 24 24"><rect x="5" y="4" width="5" height="16" fill="currentColor"/><rect x="14" y="4" width="5" height="16" fill="currentColor"/></svg>
+        </button>
+        <span class="vr-bar__time">{{ formatTime(currentTime) }}</span>
+        <div class="vr-bar__track" @click="onSeek" @touchstart.prevent="onSeek">
+          <div class="vr-bar__fill" :style="{ width: progress + '%' }" />
+        </div>
+        <span class="vr-bar__time">{{ formatTime(duration) }}</span>
+        <button class="vr-bar__btn" @click="enterFullscreen" title="全屏">⛶</button>
+      </div>
     </div>
   </div>
 </template>
@@ -253,8 +317,11 @@ defineExpose({ enterFullscreen })
   cursor: grabbing;
 }
 
-/* Three.js canvas 填满容器 */
+/* Three.js canvas 填满容器，z-index 低于 UI 控件 */
 .vr-wrap :deep(canvas) {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
   display: block;
   width: 100% !important;
   height: 100% !important;
@@ -337,6 +404,50 @@ defineExpose({ enterFullscreen })
 .vr-reset-btn:hover {
   background: rgba(255, 255, 255, 0.15);
   border-color: rgba(255, 255, 255, 0.3);
+}
+
+/* ── 底部控制栏 ── */
+.vr-bar {
+  position: absolute;
+  bottom: 0; left: 0; right: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  background: linear-gradient(transparent, rgba(0, 0, 0, 0.7));
+  opacity: 0;
+  transition: opacity 0.3s;
+  pointer-events: none;
+}
+.vr-bar--visible {
+  opacity: 1;
+  pointer-events: auto;
+}
+.vr-bar__btn {
+  background: none; border: none; color: #fff;
+  width: 32px; height: 32px;
+  display: flex; align-items: center; justify-content: center;
+  cursor: pointer; flex-shrink: 0;
+  opacity: 0.85; transition: opacity 0.2s;
+}
+.vr-bar__btn:hover { opacity: 1; }
+.vr-bar__time {
+  font-size: 11px; color: rgba(255, 255, 255, 0.7);
+  font-variant-numeric: tabular-nums;
+  min-width: 32px; text-align: center; flex-shrink: 0;
+}
+.vr-bar__track {
+  flex: 1; height: 4px;
+  background: rgba(255, 255, 255, 0.2);
+  border-radius: 2px; cursor: pointer;
+  position: relative;
+}
+.vr-bar__track:hover { height: 6px; }
+.vr-bar__fill {
+  height: 100%;
+  background: #c084fc;
+  border-radius: 2px;
+  transition: width 0.1s linear;
 }
 
 /* ── 响应式 ── */

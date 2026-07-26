@@ -8,7 +8,7 @@
 import os, logging
 from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QScrollArea,
-    QPushButton, QLineEdit, QLabel, QCheckBox,
+    QPushButton, QLineEdit, QLabel,
     QDialog, QDialogButtonBox, QListWidget, QListWidgetItem,
     QTableWidget, QTableWidgetItem, QHeaderView, QSplitter,
     QAbstractItemView, QSizePolicy,
@@ -23,6 +23,7 @@ from ui_qt.styles import C, RGBA
 from ui_qt.widgets.page_nav import PageNav
 from ui_qt.widgets.tag_picker import TagPicker
 from ui_qt.widgets.controls import StyledComboBox
+from ui_qt.widgets.selection_bar import CheckManager, SelectionBar, CheckCell
 
 PAGE_SIZE = 100
 
@@ -383,8 +384,8 @@ class MediaPage(QWidget):
         super().__init__(parent)
         self._root = library.current()["path"]
         self._entries: list[dict] = []
-        self._checks: dict[str, bool] = {}
         self._page = 0
+        self._check_mgr = CheckManager()
         self._tag_tree: dict = {}
         self._media_type = "video"
         self._series_list: list[dict] = []  # [{id, name, total}]
@@ -463,12 +464,9 @@ class MediaPage(QWidget):
         action_row = QHBoxLayout()
         action_row.setSpacing(8)
 
-        sel_all = QPushButton("全选")
-        sel_all.clicked.connect(lambda: self._toggle_all(True))
-        action_row.addWidget(sel_all)
-        desel_all = QPushButton("取消")
-        desel_all.clicked.connect(lambda: self._toggle_all(False))
-        action_row.addWidget(desel_all)
+        self._sel_bar = SelectionBar(self._check_mgr)
+        self._sel_bar.selection_changed.connect(self._render)
+        action_row.addWidget(self._sel_bar)
 
         batch_btn = QPushButton("批量改标签")
         batch_btn.clicked.connect(self._batch_edit_tags)
@@ -562,7 +560,7 @@ class MediaPage(QWidget):
         else:
             self.search_mode.clear(); self.search_mode.addItems(["名称", "标签"])
             self.search_field.setPlaceholderText("搜索图集名称...")
-        self._entries = []; self._checks = {}; self._page = 0
+        self._entries = []; self._check_mgr.clear(); self._page = 0
         self._refresh_series_filter()
         self._start_async_load()
 
@@ -608,9 +606,6 @@ class MediaPage(QWidget):
 
     def _on_loaded(self, rows: list):
         self._entries = rows
-        for e in self._entries:
-            if e["id"] not in self._checks:
-                self._checks[e["id"]] = False
         self._render()
 
     # ── filter ──
@@ -696,7 +691,9 @@ class MediaPage(QWidget):
         start = self._page * PAGE_SIZE
         page_entries = entries[start:start + PAGE_SIZE]
 
-        checked_cnt = sum(1 for e in entries if self._checks.get(e["id"]))
+        # 更新全选栏的筛选 ID 列表，确保全选只操作可见项
+        self._sel_bar.set_filtered_ids([e["id"] for e in entries])
+        checked_cnt = self._check_mgr.checked_count()
         kw = self.search_field.text().strip()
 
         parts = [f"共 {len(self._entries)} 条"]
@@ -732,10 +729,7 @@ class MediaPage(QWidget):
         row.setStyleSheet("background-color:transparent;")
         lo = QHBoxLayout(row); lo.setContentsMargins(6, 4, 6, 4); lo.setSpacing(10)
 
-        cb = QCheckBox()
-        cb.setChecked(self._checks.get(entry["id"], False))
-        cb.stateChanged.connect(lambda s, eid=entry["id"]: self._checks.__setitem__(eid, bool(s)))
-        lo.addWidget(cb)
+        lo.addWidget(CheckCell(self._check_mgr, entry["id"]))
 
         exists = os.path.exists(entry["path"])
         fn = os.path.basename(entry["path"])
@@ -772,10 +766,7 @@ class MediaPage(QWidget):
         row.setStyleSheet("background-color:transparent;")
         lo = QHBoxLayout(row); lo.setContentsMargins(6, 4, 6, 4); lo.setSpacing(10)
 
-        cb = QCheckBox()
-        cb.setChecked(self._checks.get(entry["id"], False))
-        cb.stateChanged.connect(lambda s, eid=entry["id"]: self._checks.__setitem__(eid, bool(s)))
-        lo.addWidget(cb)
+        lo.addWidget(CheckCell(self._check_mgr, entry["id"]))
 
         exists = os.path.isdir(entry["path"])
         name = entry.get("name") or os.path.basename(entry["path"])
@@ -806,12 +797,7 @@ class MediaPage(QWidget):
 
         return row
 
-    # ── toggle / pagination ──
-
-    def _toggle_all(self, st: bool):
-        for e in self._entries:
-            self._checks[e["id"]] = st
-        self._render()
+    # ── pagination ──
 
     def _go(self, page: int):
         self._page = page; self._render()
@@ -819,7 +805,7 @@ class MediaPage(QWidget):
     # ── tag editing ──
 
     def _checked_entries(self):
-        return [e for e in self._entries if self._checks.get(e["id"])]
+        return [e for e in self._entries if self._check_mgr.is_checked(e["id"])]
 
     def _edit_tags(self, entry: dict):
         tags = entry.get("tags") if isinstance(entry.get("tags"), list) else []
