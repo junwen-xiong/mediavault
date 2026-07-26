@@ -40,6 +40,7 @@ from components.database.video import hashes_exist
 from components.database.session import get_session
 
 from ui_qt.worker import BatchWorker, LongWorker
+from ui_qt.widgets.selection_bar import CheckManager, SelectionBar, CheckCell
 from ui_qt.styles import C
 from ui_qt.widgets.page_nav import PageNav, paginate
 from ui_qt.widgets.confirm_dialog import show_confirm
@@ -382,7 +383,7 @@ class ImportPage(QWidget):
         self._src = _norm(get_pref("last_source_path") or "")
         self._img_src = _norm(get_pref("last_image_source_path") or "")
         self._files: list[dict] = []
-        self._checks: dict[str, bool] = {}
+        self._video_mgr = CheckManager()
         self._groups: dict[str, list[int]] = {}
         self._file_pickers: dict[str, TagPicker] = {}
         self._group_pickers: dict[str, TagPicker] = {}
@@ -391,7 +392,7 @@ class ImportPage(QWidget):
         # 图集扫描结果
         self._albums: list[dict] = []
         # 图集勾选状态 + 标签（必须在 __init__ 初始化，不能在 _build_image_tab）
-        self._album_checks: dict[str, bool] = {}
+        self._album_mgr = CheckManager()
         self._album_tags: dict[str, list] = {}
 
         try:
@@ -560,15 +561,10 @@ class ImportPage(QWidget):
         bottom_row.setSpacing(8)
         bottom_row.setAlignment(Qt.AlignTop)
 
-        self._select_all_btn = QPushButton("全选")
-        self._select_all_btn.clicked.connect(lambda: self._toggle_select(True))
-        self._select_all_btn.setVisible(False)
-        bottom_row.addWidget(self._select_all_btn, 0, Qt.AlignTop)
-
-        self._deselect_all_btn = QPushButton("取消全选")
-        self._deselect_all_btn.clicked.connect(lambda: self._toggle_select(False))
-        self._deselect_all_btn.setVisible(False)
-        bottom_row.addWidget(self._deselect_all_btn, 0, Qt.AlignTop)
+        self._video_sel_bar = SelectionBar(self._video_mgr)
+        self._video_sel_bar.selection_changed.connect(self._show)
+        self._video_sel_bar.setVisible(False)
+        bottom_row.addWidget(self._video_sel_bar, 0, Qt.AlignTop)
 
         # 分页导航
         self._page_nav = PageNav()
@@ -650,15 +646,10 @@ class ImportPage(QWidget):
         img_bottom_row = QHBoxLayout()
         img_bottom_row.setSpacing(8)
 
-        self._img_select_all_btn = QPushButton("全选")
-        self._img_select_all_btn.clicked.connect(lambda: self._toggle_album_select(True))
-        self._img_select_all_btn.setVisible(False)
-        img_bottom_row.addWidget(self._img_select_all_btn)
-
-        self._img_deselect_all_btn = QPushButton("取消全选")
-        self._img_deselect_all_btn.clicked.connect(lambda: self._toggle_album_select(False))
-        self._img_deselect_all_btn.setVisible(False)
-        img_bottom_row.addWidget(self._img_deselect_all_btn)
+        self._img_sel_bar = SelectionBar(self._album_mgr)
+        self._img_sel_bar.selection_changed.connect(self._show_album_list)
+        self._img_sel_bar.setVisible(False)
+        img_bottom_row.addWidget(self._img_sel_bar)
 
         img_bottom_row.addStretch()
 
@@ -717,7 +708,7 @@ class ImportPage(QWidget):
             self._img_scan_btn.setEnabled(True)
             if isinstance(result, list):
                 self._albums = result
-                self._album_checks = {a["path"]: False for a in result}
+                self._album_mgr.clear()
                 self._album_tags = {}
                 for a in result:
                     self._album_tags[a["path"]] = ["无感", "3D", "漫画"]
@@ -726,8 +717,8 @@ class ImportPage(QWidget):
                 has_albums = len(result) > 0
                 self._img_batch_picker.setVisible(has_albums)
                 self._img_import_btn.setVisible(has_albums)
-                self._img_select_all_btn.setVisible(has_albums)
-                self._img_deselect_all_btn.setVisible(has_albums)
+                self._img_sel_bar.setVisible(has_albums)
+                (has_albums)
                 self._img_st.setText(
                     f"扫描完成: {len(result)} 个图集, "
                     f"{sum(a['image_count'] for a in result)} 张图片")
@@ -777,7 +768,8 @@ class ImportPage(QWidget):
         total_images = sum(a["image_count"] for a in self._albums)
         total_size = sum(a["total_size"] for a in self._albums)
         size_mb = total_size / 1024 / 1024
-        checked = sum(1 for v in self._album_checks.values() if v)
+        self._img_sel_bar.set_filtered_ids([a["path"] for a in self._albums])
+        checked = self._album_mgr.checked_count()
 
         summary = QLabel(
             f"共 {len(self._albums)} 个图集 | {total_images} 张图片 | "
@@ -809,8 +801,8 @@ class ImportPage(QWidget):
 
         # 勾选框
         cb = QCheckBox()
-        cb.setChecked(self._album_checks.get(ap, False))
-        cb.clicked.connect(lambda checked, p=ap: self._album_checks.__setitem__(p, checked))
+        cb.setChecked(self._album_mgr.is_checked(ap))
+        cb.clicked.connect(lambda checked, p=ap: self._album_mgr.toggle(p, checked))
         row_layout.addWidget(cb)
 
         # 图标
@@ -886,11 +878,6 @@ class ImportPage(QWidget):
 
     # ── 图片入库：选择/标签/导入 ──────────────────────────────
 
-    def _toggle_album_select(self, state: bool):
-        """全选/取消全选图集"""
-        for a in self._albums:
-            self._album_checks[a["path"]] = state
-        self._show_album_list()
 
     def _preview_album(self, folder: str):
         """用 Windows 图片查看器打开图集第一张图片"""
@@ -917,16 +904,16 @@ class ImportPage(QWidget):
         """批量打标签到所有勾选图集 + 同步内联 TagPicker"""
         tags = self._img_batch_picker.values()
         for a in self._albums:
-            if self._album_checks.get(a["path"]):
+            if self._album_mgr.is_checked(a["path"]):
                 self._album_tags[a["path"]] = list(tags)
         # 同步所有内联 TagPicker
         for ap, picker in self._album_pickers.items():
-            if self._album_checks.get(ap):
+            if self._album_mgr.is_checked(ap):
                 picker.set_values(list(tags))
 
     def _run_album_import(self):
         """入库入口：收集勾选的图集 → 确认 → 导入"""
-        checked = [a for a in self._albums if self._album_checks.get(a["path"])]
+        checked = [a for a in self._albums if self._album_mgr.is_checked(a["path"])]
         if not checked:
             self._img_st.setText("请先勾选要入库的图集!")
             self._img_st.setStyleSheet("color: red; font-size: 12px;")
@@ -972,7 +959,7 @@ class ImportPage(QWidget):
                 self._img_st.setStyleSheet("color: green; font-size: 12px;")
                 imported = {a["path"] for a in albums}
                 self._albums = [a for a in self._albums if a["path"] not in imported]
-                self._album_checks = {a["path"]: False for a in self._albums}
+                self._album_mgr.clear()
                 self._img_batch_picker.setVisible(len(self._albums) > 0)
                 self._img_import_btn.setVisible(len(self._albums) > 0)
                 self._show_album_list()
@@ -1026,12 +1013,12 @@ class ImportPage(QWidget):
 
         # 重置状态
         self._files = []
-        self._checks.clear()
+        self._video_mgr.clear()
         self._expanded.clear()
         self._batch_picker.setVisible(False)
         self._import_btn.setVisible(False)
-        self._select_all_btn.setVisible(False)
-        self._deselect_all_btn.setVisible(False)
+        self._video_sel_bar.setVisible(False)
+        (False)
         self._st.setText("扫描中...")
         self._st.setStyleSheet("color: grey; font-size: 12px;")
 
@@ -1110,7 +1097,7 @@ class ImportPage(QWidget):
                         dup_count += 1
 
                 self._files = results
-                self._checks = {f["path"]: False for f in results}
+                self._video_mgr.clear()
                 self._build_groups()
                 self._page = 0
                 self._show()
@@ -1123,8 +1110,8 @@ class ImportPage(QWidget):
                 has_new = any(not f["exists"] for f in results)
                 self._batch_picker.setVisible(has_new)
                 self._import_btn.setVisible(has_new)
-                self._select_all_btn.setVisible(len(self._files) > 0)
-                self._deselect_all_btn.setVisible(len(self._files) > 0)
+                self._video_sel_bar.setVisible(len(self._files) > 0)
+                (len(self._files) > 0)
                 self._scan_busy = False
                 self._scan_btn.setEnabled(True)
                 _log.info("scan done: %d files, %d dup", total, dup_count)
@@ -1239,9 +1226,12 @@ class ImportPage(QWidget):
 
         page_groups, total_pages = _paginate_groups(group_keys, self._page)
 
+        # 入库页全选 = 所有新文件（无搜索过滤，全量操作）
+        self._video_sel_bar.set_filtered_ids(
+            [f["path"] for f in self._files if not f["exists"]])
         total_new = sum(
             1 for f in self._files
-            if not f["exists"] and self._checks.get(f["path"]))
+            if not f["exists"] and self._video_mgr.is_checked(f["path"]))
 
         # 统计行
         summary = QLabel(
@@ -1295,7 +1285,7 @@ class ImportPage(QWidget):
 
             # 文件夹全选勾选框
             all_checked = all(
-                self._checks.get(self._files[i]["path"], False)
+                self._video_mgr.is_checked(self._files[i]["path"])
                 for i in indices if not self._files[i]["exists"])
             group_cb = QCheckBox()
             group_cb.setChecked(all_checked)
@@ -1372,7 +1362,7 @@ class ImportPage(QWidget):
         group_states = {}
         for dk in page_groups:
             indices = self._groups[dk]
-            ac = all(self._checks.get(self._files[i]["path"], False)
+            ac = all(self._video_mgr.is_checked(self._files[i]["path"])
                      for i in indices if not self._files[i]["exists"])
             rel = dk[len(self._src):].lstrip(os.sep) if self._src and dk.startswith(self._src) else dk
             display = rel.replace(os.sep, '-') or '.'
@@ -1464,9 +1454,9 @@ class ImportPage(QWidget):
             # 疑似重复文件：橙色
             cb = QCheckBox()
             cb.blockSignals(True)
-            cb.setChecked(self._checks.get(fp, False))
+            cb.setChecked(self._video_mgr.is_checked(fp))
             cb.blockSignals(False)
-            cb.clicked.connect(lambda checked, p=fp: self._checks.__setitem__(p, checked))
+            cb.clicked.connect(lambda checked, p=fp: self._video_mgr.toggle(p, checked))
             layout.addWidget(cb)
 
             name_label = QLabel(fn)
@@ -1507,9 +1497,9 @@ class ImportPage(QWidget):
             # 新文件：绿色
             cb = QCheckBox()
             cb.blockSignals(True)
-            cb.setChecked(self._checks.get(fp, False))
+            cb.setChecked(self._video_mgr.is_checked(fp))
             cb.blockSignals(False)
-            cb.clicked.connect(lambda checked, p=fp: self._checks.__setitem__(p, checked))
+            cb.clicked.connect(lambda checked, p=fp: self._video_mgr.toggle(p, checked))
             layout.addWidget(cb)
 
             name_label = QLabel(fn)
@@ -1578,11 +1568,11 @@ class ImportPage(QWidget):
         tags = self._batch_picker.values()
         # 更新文件数据
         for f in self._files:
-            if not f.get("exists") and self._checks.get(f["path"]):
+            if not f.get("exists") and self._video_mgr.is_checked(f["path"]):
                 f["tags"] = list(tags)
         # 同步文件级 TagPicker
         for fp, picker in self._file_pickers.items():
-            if self._checks.get(fp):
+            if self._video_mgr.is_checked(fp):
                 picker.set_values(list(tags))
 
     # ── 重命名 ──────────────────────────────────────────────
@@ -1677,17 +1667,11 @@ class ImportPage(QWidget):
                 w.set_expanded(dk in self._expanded)
                 break
 
-    def _toggle_select(self, state: bool):
-        for f in self._files:
-            if not f["exists"]:
-                self._checks[f["path"]] = state
-        self._show()
-
     def _toggle_group(self, indices: list, state: bool):
         for i in indices:
             f = self._files[i]
             if not f["exists"]:
-                self._checks[f["path"]] = state
+                self._video_mgr.toggle(f["path"], state)
         self._show()  # 组级勾选需要重建（组头 checkbox + 所有文件行）
 
     def _go(self, page: int):
@@ -1720,7 +1704,7 @@ class ImportPage(QWidget):
 
             # 清理状态
             self._files.pop(idx)
-            self._checks.pop(fp, None)
+            self._video_mgr.toggle(fp, False)
             self._file_pickers.pop(fp, None)
             # 重建分组（索引变了）
             self._build_groups()
@@ -1741,7 +1725,7 @@ class ImportPage(QWidget):
             return
 
         new_files = [f for f in self._files
-                     if not f["exists"] and self._checks.get(f["path"])]
+                     if not f["exists"] and self._video_mgr.is_checked(f["path"])]
         if not new_files:
             new_files = [f for f in self._files if not f["exists"]]
         if not new_files:
