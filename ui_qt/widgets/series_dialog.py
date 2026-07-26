@@ -184,7 +184,7 @@ class SeriesDialog(QDialog):
         self._table.horizontalHeader().setSectionResizeMode(1, QHeaderView.Stretch)
         self._table.horizontalHeader().setSectionResizeMode(2, QHeaderView.Fixed)
         self._table.setColumnWidth(0, 40)
-        self._table.setColumnWidth(2, 100)
+        self._table.setColumnWidth(2, 110)
         self._table.setSelectionBehavior(QAbstractItemView.SelectRows)
         self._table.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self._table.verticalHeader().setVisible(False)
@@ -271,6 +271,11 @@ class SeriesDialog(QDialog):
             down_btn.setStyleSheet(self._small_btn_style())
             down_btn.clicked.connect(lambda checked, r=row: self._move(r, 1))
             ol.addWidget(down_btn)
+            rename_btn = QPushButton("✎")
+            rename_btn.setFixedSize(22, 22)
+            rename_btn.setStyleSheet(self._small_btn_style(C["scene_video"]))
+            rename_btn.clicked.connect(lambda checked, r=row: self._on_rename_item(r))
+            ol.addWidget(rename_btn)
             unbind_btn = QPushButton("✕")
             unbind_btn.setFixedSize(22, 22)
             unbind_btn.setStyleSheet(self._small_btn_style(C["danger"]))
@@ -319,6 +324,40 @@ class SeriesDialog(QDialog):
                 from components.database.image import rename_series
                 rename_series(self._current_sid, new_name.strip())
             self._load_series()
+
+    def _on_rename_item(self, row: int):
+        """重命名单条文件/文件夹。"""
+        if row < 0 or row >= len(self._items):
+            return
+        item = self._items[row]
+        raw = item.get("filename") or item.get("name") or item["item_id"]
+        itype = item.get("item_type", self._media_type)
+
+        if itype == "video":
+            dot = raw.rfind(".")
+            name_noext = raw[:dot] if dot > 0 else raw
+            ext = raw[dot:] if dot > 0 else ""
+            new_name, ok = QInputDialog.getText(
+                self, "重命名", f"当前: {raw}\n新名称:", text=name_noext)
+            if not ok or not new_name.strip():
+                return
+            new_full = new_name.strip() + ext
+        else:
+            new_name, ok = QInputDialog.getText(
+                self, "重命名", f"当前文件夹: {raw}\n新名称:", text=raw)
+            if not ok or not new_name.strip():
+                return
+            new_full = new_name.strip()
+
+        try:
+            from components.fileops.rename import rename_media
+            ok, msg = rename_media(item["item_id"], itype, new_full)
+            if ok:
+                self._load_items(self._current_sid)
+            else:
+                QMessageBox.warning(self, "重命名失败", msg)
+        except Exception as e:
+            QMessageBox.critical(self, "错误", f"重命名异常: {e}")
 
     def _on_delete(self):
         if not self._current_sid:
