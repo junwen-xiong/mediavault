@@ -35,7 +35,7 @@ def _parse_color(hex_color: str) -> str:
     return f"rgba({r}, {g}, {b}, {{}})"
 
 
-# ── episode extract (from series_page) ──
+# ── episode extract ──
 import re
 _EP_PATTERNS = [
     re.compile(r'第\s*(\d+)\s*[集话卷章节回]'),
@@ -45,12 +45,45 @@ _EP_PATTERNS = [
     re.compile(r'[\.\-\s_](\d+)$'),
 ]
 
+# 中文数字映射
+_CN_NUM = {
+    '零':0,'一':1,'二':2,'三':3,'四':4,'五':5,'六':6,'七':7,'八':8,'九':9,'十':10,
+    '百':100,'千':1000,'万':10000,
+}
+_CN_EP = re.compile(r'第\s*([一二三四五六七八九十百千万零]+)\s*[集话卷章节回]')
+
+
+def _cn_to_int(cn: str) -> int:
+    """中文数字 → int，如 十二 → 12, 一百二十 → 120"""
+    total = unit = 0
+    for ch in cn:
+        n = _CN_NUM.get(ch)
+        if n is None:
+            continue
+        if n >= 10:
+            unit = max(unit or 1, 1) * n
+            total += unit
+            unit = 0
+        else:
+            unit = n
+    return total + unit
+
 
 def extract_episode(name: str) -> tuple[int, str]:
+    """从文件名抽取序号。支持阿拉伯数字 + 中文数字（一/二/三...）。"""
     base, ext = name, ""
     dot = name.rfind(".")
     if dot > 0 and dot > name.rfind("/") and dot > name.rfind("\\"):
         base, ext = name[:dot], name[dot:]
+
+    # 先试中文数字: 第一集 / 第十二话
+    m = _CN_EP.search(base)
+    if m:
+        num = _cn_to_int(m.group(1))
+        title = _CN_EP.sub("", base).strip(" .-_（）()[]") + ext
+        return num, title
+
+    # 再试阿拉伯数字
     for pat in _EP_PATTERNS:
         m = pat.search(base)
         if m:
@@ -923,6 +956,10 @@ class MediaPage(QWidget):
         if not ok or not name.strip():
             return
         name = name.strip()
+
+        # 按文件名抽取的序号排序，确保系列内顺序正确
+        checked.sort(key=lambda e: extract_episode(
+            os.path.basename(e["path"]) if e.get("path") else (e.get("name") or e["id"]))[0])
 
         if self._media_type == "video":
             from components.database.video import create_series, add_to_series, list_series
