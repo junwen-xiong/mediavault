@@ -17,8 +17,8 @@ MediaVault 本地视频+图集管理工具。SQLite + 文件系统。桌面入�
 
 ```
 D:\ProgramData\MediaVault\dbN\
-├── video.db    ← videos / video_tag / tag / video_series
-└── image.db    ← albums / album_tag / tag / image_series / image_file
+├── video.db    ← videos / video_tag / tag / series / series_item
+└── image.db    ← albums / album_tag / tag / image_file / series / series_item
 ```
 
 两个独立 SQLite，各有 Engine + MetaData。不存在跨库 JOIN。
@@ -33,7 +33,7 @@ components/
 │   ├── session.py         ← video_engine / image_engine / get_session()
 │   ├── video.py           ← SQLModel 视频 CRUD
 │   ├── image.py           ← SQLModel 图集 CRUD + ImageFile CRUD
-│   ├── series.py          ← SQLModel 系列 CRUD
+│   ├── series.py          ← 兼容适配层（委托给 video.py/image.py）
 ├── tagger.py              ← 标签 CRUD + 时长/张数判定（SQLModel）
 ├── tag_manager.py         ← 标签管理（SQLModel）
 ├── library.py             ← 库管理 + 列迁移 + 建表
@@ -52,9 +52,10 @@ components/
 | 表 | 主键 | 关键字段 |
 |----|------|---------|
 | `videos` | id (v{timestamp}{seq}) | md5(unique), path, vcodec, acodec, **width, height, bitrate, has_audio, has_subtitle, rotate**, video_stream_count, audio_stream_count, subtitle_stream_count |
-| `tag` | id auto | name(unique), slug, color |
+| `tag` | id auto | name(unique), slug, color, tag_type(user/technical) |
 | `video_tag` | (video_md5, tag_id) | FK→videos.md5, FK→tag.id |
-| `video_series` | id auto | series_name, video_id(FK), sort_order |
+| `series` | id auto | name(unique), created_at |
+| `series_item` | id auto | series_id(FK→series), video_id(FK→videos), sort_order |
 
 ### image.db 表
 
@@ -62,9 +63,10 @@ components/
 |----|------|---------|
 | `albums` | id (a{timestamp}{seq}) | fingerprint(unique), path, **cover_image_id→image_file.id** |
 | `image_file` | id auto | album_id(FK), filename, **file_hash(index)**, file_size, width, height, orientation, format, thumb_path, thumb_status, image_status, sort_order |
-| `tag` | id auto | name(unique), slug, color |
+| `tag` | id auto | name(unique), slug, color, tag_type(user/technical) |
 | `album_tag` | (album_fingerprint, tag_id) | FK→albums.fingerprint, FK→tag.id |
-| `image_series` | id auto | series_name, album_id(FK), sort_order |
+| `series` | id auto | name(unique), created_at |
+| `series_item` | id auto | series_id(FK→series), album_id(FK→albums), sort_order |
 
 ### 缩略图路径
 
@@ -168,8 +170,8 @@ total = session.exec(select(func.count()).select_from(stmt.subquery())).one()
 ```
 delete_one(vid) / delete_batch(vids)
   │
-  ├─ 0. 删 video_series 关联
-  │     DELETE FROM video_series WHERE video_id = ?
+  ├─ 0. 删 series_item 关联
+  │     DELETE FROM series_item WHERE video_id = ?
   │
   ├─ 1. _cleanup_video_files(video) ─── 公共文件清理函数
   │     ├─ 移原文件: safe_move(video.path → recycling_station/video/)
@@ -190,8 +192,8 @@ delete_one(vid) / delete_batch(vids)
 ```
 delete_one(aid) / delete_albums_batch(aids)
   │
-  ├─ 0. 删 image_series 关联
-  │     DELETE FROM image_series WHERE album_id = ?
+  ├─ 0. 删 series_item 关联
+  │     DELETE FROM series_item WHERE album_id = ?
   │
   ├─ 1. 删 image_file 记录（逐条，需先于 album）
   │     DELETE FROM image_file WHERE album_id = ?
@@ -240,16 +242,18 @@ merge_tags(old_name, new_name)
   └─ DELETE ImageTag WHERE name = old_name
 ```
 
-### 系列删除 (`database/series.py`)
+### 系列删除 (`database/video.py` + `database/image.py`)
 
 ```
-delete_series(series_name)
-  ├─ video.db: DELETE FROM video_series WHERE series_name = ?
-  └─ image.db: DELETE FROM image_series WHERE series_name = ?
+delete_series(series_id)
+  ├─ 删所有 series_item WHERE series_id = ?
+  └─ 删 series WHERE id = ?
 
-remove_from_series(item_id, series_name, item_type)
-  └─ 删单条 VideoSeriesItem 或 ImageSeriesItem（仅解绑，不删媒体）
+remove_from_series(series_id, item_id)
+  └─ 删单条 series_item（仅解绑，不删媒体）
 ```
+
+视频和图集各有独立的 series 表，不跨库。旧 `database/series.py` 是 name→id 兼容适配层，UI 重构后可删。
 
 ### 修复中的隐式删除 (`app/video_repair.py` / `app/image_repair.py`)
 
@@ -258,23 +262,23 @@ remove_from_series(item_id, series_name, item_type)
 ```
 video_repair 阶段1:
   删除文件不存在的记录:
-    ├─ 删 video_series 关联
+    ├─ 删 series_item 关联（批量 WHERE video_id IN (...)）
     ├─ _cleanup_video_files(v)   ← 清附属文件（文件不存在故不回收）
     └─ session.delete(v)
   去重（删重复 MD5 记录）:
-    ├─ 删 video_series 关联
+    ├─ 删 series_item 关联（批量）
     ├─ _cleanup_video_files(v)   ← 清附属文件 + 移原文件到回收站
     └─ session.delete(v)
 
 image_repair 阶段1:
   删除文件夹不存在的图集:
-    ├─ 删 image_series 关联
-    ├─ 删 image_file 记录
+    ├─ 删 series_item 关联（批量 WHERE album_id IN (...)）
+    ├─ 删 image_file 记录（批量）
     ├─ _cleanup_album_files(a)   ← 清附属文件（文件夹不存在故不回收）
     └─ session.delete(a)
   去重（删重复 fingerprint 图集）:
-    ├─ 删 image_series 关联
-    ├─ 删 image_file 记录
+    ├─ 删 series_item 关联（批量）
+    ├─ 删 image_file 记录（批量）
     ├─ _cleanup_album_files(a)   ← 清附属文件 + 移原文件夹到回收站
     └─ session.delete(a)
 ```

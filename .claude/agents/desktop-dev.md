@@ -106,6 +106,38 @@ ui_qt/
 
 `manage_page.py` / `album_manage_page.py` / `series_page.py` 保留不动，作为 fallback。后续清理。
 
+## selection_bar.py — 统一勾选模块
+
+所有页面的勾选逻辑共用 `CheckManager` + `SelectionBar` + `CheckCell`：
+
+```python
+from ui_qt.widgets.selection_bar import CheckManager, SelectionBar, CheckCell
+
+# init
+self._mgr = CheckManager()
+self._sel_bar = SelectionBar(self._mgr)
+
+# render 前设置可见ID列表（决定"全选"范围）
+self._sel_bar.set_filtered_ids(visible_ids)
+
+# 每行用 CheckCell 替代 QCheckBox
+cb = CheckCell(self._mgr, item_id)
+```
+
+规则：全选只操作 `set_filtered_ids()` 传入的列表。有搜索→传筛选结果，无搜索→传全部。
+
+## series_dialog.py — 系列管理弹窗
+
+视频/图集共用同一套 UI，通过 `media_type` 切换数据源：
+
+```python
+from ui_qt.widgets.series_dialog import SeriesDialog
+dlg = SeriesDialog("video", parent=self)
+dlg.exec()
+```
+
+功能：新建/重命名/删除 系列，排序(按文件名序号)，一键改名(`{系列名} - 第N集`)，追加(搜索+确认位置)，每行数字框调位/✎单条改名/✕解绑。
+
 ## 窗口设计
 
 ```python
@@ -182,3 +214,7 @@ HLS目录    F:\MediaLibrary\cache\3\v001_hls\
 4. QSS 集中在 `styles.py`
 5. 窗口用原生 Qt.Window，不用 FramelessWindowHint
 6. 数据页面异步加载：后台线程自己 `get_session()`，不共享跨线程连接
+7. **列表页必须 SQL 分页**：`find(page, limit=100, search=kw)`，禁止 `limit=999999` 全量加载再 Python 过滤
+8. **勾选统一用 `selection_bar`**：`CheckManager` + `SelectionBar` + `CheckCell`，不要裸写 `QCheckBox` + `_checks` dict
+9. **系列管理统一用 `series_dialog`**：`SeriesDialog(media_type)`，视频/图集共用一套
+10. **细胞按钮用 `pressed` 信号**：`QTableWidget.setCellWidget` 内的 QPushButton 用 `pressed` 不用 `clicked`（信号重载 bug）

@@ -62,7 +62,10 @@ D:\ProgramData\MediaVault\          ← SSD
 
 <库目录>\                            ← HDD (桶目录, 每桶≤1000文件)
 ├── video/a/*.mp4  video/b/*.mp4  ...
-└── image/a/[图集名]/  image/b/[图集名]/  ...
+├── image/a/[图集名]/  image/b/[图集名]/  ...
+└── recycling_station/              ← 删库不删文件，移入回收站
+    ├── video/
+    └── image/
 ```
 
 ## 架构
@@ -70,21 +73,24 @@ D:\ProgramData\MediaVault\          ← SSD
 ```
 components/ (纯数据层，零 UI 依赖)     ui_qt/ (PySide6 控件层)
 ──────────────────────────────────    ──────────────────────────
-models.py       SQLModel 表定义        main_window.py     主窗口
+models.py       SQLModel 表定义        main_window.py     主窗口(NAV 5项)
 library.py     库管理/切换/初始化       import_page.py     入库(视频+图集)
-config.py      偏好(按库隔离)/选目录    manage_page.py     视频管理
-tagger.py      标签CRUD+时长判定        album_manage_page.py 图集管理
-tag_manager.py 标签持久化              db_page.py         数据库(查看/修复/录入)
-hashing.py     MD5/fingerprint         server_page.py     Web服务
-storage.py     分桶分配                settings_dialog    设置弹窗
-transcode.py   ffmpeg封装+编码探测     preprocess/        预处理工具
-backup.py      JSON备份               widgets/            共享组件
-database/                             worker.py          QThread线程池
-  session.py   双engine+get_session    styles.py          色板+QSS
-  video.py     视频CRUD(SQLModel)      title_bar.py       自定义标题栏
-  image.py     图集+ImageFile CRUD
-  series.py    系列CRUD
-video/scanner.py 扫描/截图/时长/分辨率
+config.py      偏好(按库隔离)/选目录    media_page.py      ★媒体管理(三合一)
+tagger.py      标签CRUD+时长判定        db_page.py         数据库(查看/修复/录入/删除)
+tag_manager.py 标签持久化              server_page.py     Web服务
+hashing.py     MD5/fingerprint         settings_dialog    设置弹窗
+storage.py     分桶分配                preprocess/        预处理工具
+transcode.py   ffmpeg封装+编码探测     widgets/            共享组件
+backup.py      JSON备份               ├── selection_bar   勾选模块(全选/CheckCell)
+database/                             ├── series_dialog   系列管理弹窗
+  session.py   双engine+get_session    ├── page_nav        分页导航
+  video.py     视频+系列CRUD           ├── tag_picker      标签选择器
+  image.py     图集+系列CRUD           ├── confirm_dialog  确认弹窗
+  series.py    系列兼容适配层           ├── progress_dialog 进度弹窗
+fileops/       文件操作                └── controls        StyledComboBox等
+  __init__.py  safe_move/folder       worker.py          QThread线程池
+  rename.py    rename_media           styles.py          色板+QSS
+video/scanner.py 扫描/截图/时长/分辨率  title_bar.py       自定义标题栏
 image/scanner.py 扫描/指纹/WebP缩略图
 app/                  ← 应用层编排
   video_ingest.py    视频入库工作流
@@ -93,6 +99,7 @@ app/                  ← 应用层编排
   image_repair.py    图集修复（断点续扫，以DB为准）
 
 入口: main_qt.py    Web服务: server.py (FastAPI + Jinja2 + SQLModel)
+[旧] manage_page.py / album_manage_page.py / series_page.py — 已被 media_page 替代
 ```
 
 ## 设计原则
@@ -106,6 +113,9 @@ app/                  ← 应用层编排
 8. **库隔离**: prefs.json / favorites.db 按 `dbN/` 存储
 9. **存储分离**: HDD 原始文件 ←→ SSD 数据库+缩略图，浏览不碰 HDD
 10. **图集图片逐张追踪**: `image_file` 表记录每张图的 hash/宽高/方向/缩略图状态
+11. **UI分页查询**: 列表页必须用 `find(page, limit=100, search=kw)` SQL分页，禁止 `limit=999999` 全量加载
+12. **回收站策略**: 删除操作移原文件到 `recycling_station/`，附属文件(缩略图/HLS/缓存)直接删
+13. **系列管理**: 视频和图集各自独立的 series 表，FK 约束，删除前手动清子表
 
 ## 窗口与贴靠（Windows Snap）
 - 使用 `Qt.Window`（原生窗口），**不用** `FramelessWindowHint`
@@ -323,8 +333,8 @@ v3 扁平多对多标签，无层级。tag 表 + video_tag/album_tag 中间表�
 
 ## 数据库表
 
-**video.db** — videos / tag / video_tag / video_series
-**image.db** — albums / tag / album_tag / image_series / image_file
+**video.db** — videos / tag / video_tag / series / series_item
+**image.db** — albums / tag / album_tag / image_file / series / series_item
 
 ### videos 表
 
