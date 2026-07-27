@@ -53,45 +53,38 @@ class SettingsDialog(QDialog):
         libs = library.list_all()
         cur = library.current()
 
-        self._lib_status = QLabel(
-            f"当前: {cur.get('name','')} ({cur['path']})" if cur.get('name') else "未打开任何库")
-        self._lib_status.setStyleSheet(f"color: {C['accent'] if cur.get('name') else C['muted']}; font-size: 12px;")
-        lib_layout.addWidget(self._lib_status)
+        switch_row = QHBoxLayout()
+        switch_lbl = QLabel("切换库:")
+        switch_lbl.setStyleSheet(f"color: {C['text']}; font-size: 12px;")
+        switch_row.addWidget(switch_lbl)
 
-        if libs:
-            for lib in libs:
-                is_cur = lib["id"] == cur["id"]
-                marker = "●" if is_cur else "○"
-                color = C['accent'] if is_cur else C['muted']
-                lt = lib.get("type", "video")
-                icon = "🎬" if lt == "video" else "🖼"
-                row = QLabel(f"  {marker} {icon} {lib['id']} - {lib['name']}  ({lib['path']})")
-                row.setStyleSheet(f"color: {color}; font-size: 11px;")
-                lib_layout.addWidget(row)
+        self._lib_switcher = StyledComboBox()
+        self._lib_switcher.setMinimumWidth(250)
+        for lib in libs:
+            self._lib_switcher.addItem(f"{lib['id']} — {lib['name']} （{lib['path']}）", lib["id"])
+        idx = self._lib_switcher.findData(cur.get("id", ""))
+        if idx >= 0:
+            self._lib_switcher.setCurrentIndex(idx)
+        self._lib_switcher.currentIndexChanged.connect(self._on_settings_lib_switch)
+        switch_row.addWidget(self._lib_switcher, 1)
+        lib_layout.addLayout(switch_row)
 
-        # ── 数据目录 ──
         data_row = QHBoxLayout()
-        data_lbl = QLabel(f"数据目录: {library.DATA_DIR}")
-        data_lbl.setStyleSheet(f"color: {C['muted']}; font-size: 11px;")
-        data_lbl.setWordWrap(True)
-        data_row.addWidget(data_lbl, 1)
-
-        change_data_btn = QPushButton("更改...")
-        change_data_btn.setFixedWidth(60)
-        change_data_btn.setStyleSheet(
-            "QPushButton { font-size: 11px; padding: 2px 8px; }")
-        change_data_btn.clicked.connect(
-            lambda: self._change_data_dir(data_lbl))
-        data_row.addWidget(change_data_btn)
+        self._lib_status = QLabel(f"数据目录: {library.DATA_DIR}")
+        self._lib_status.setStyleSheet(f"color: {C['muted']}; font-size: 11px;")
+        data_row.addWidget(self._lib_status, 1)
+        switch_data_btn = QPushButton("切换目录")
+        switch_data_btn.setFixedWidth(70)
+        switch_data_btn.setStyleSheet("QPushButton { font-size: 11px; padding: 2px 6px; }")
+        switch_data_btn.clicked.connect(self._switch_data_dir)
+        data_row.addWidget(switch_data_btn)
         lib_layout.addLayout(data_row)
 
         create_row = QHBoxLayout()
-        self._name_field = QLineEdit()
-        self._name_field.setPlaceholderText("库名(英文)")
-        self._name_field.setFixedWidth(130)
-        create_row.addWidget(self._name_field)
-
         create_btn = QPushButton("新建库")
+        create_btn.setStyleSheet(
+            f"QPushButton {{ background: {C['accent']}; color: #000; "
+            "border-radius: 4px; padding: 4px 14px; font-weight: bold; }")
         create_btn.clicked.connect(self._create_lib)
         create_row.addWidget(create_btn)
         create_row.addStretch()
@@ -245,20 +238,88 @@ class SettingsDialog(QDialog):
             f"数据目录已更改为:\n{path}\n\n重启应用后生效。")
 
     def _create_lib(self):
-        from PySide6.QtWidgets import QFileDialog
+        from PySide6.QtWidgets import QFileDialog, QInputDialog
         from components import library
-        d = QFileDialog.getExistingDirectory(self, "选择媒体存放目录")
-        if not d:
+
+        # 第1步：选择媒体存放目录（HDD）
+        media_dir = QFileDialog.getExistingDirectory(self, "第1步：选择媒体存放目录（HDD）")
+        if not media_dir:
             return
-        name = self._name_field.text().strip() or os.path.basename(d.rstrip("/\\"))
+
+        # 第2步：选择数据库存放目录（SSD），默认用当前 DATA_DIR
+        from components.library import DATA_DIR
+        data_dir = QFileDialog.getExistingDirectory(
+            self, "第2步：选择数据库存放目录（SSD，用于.db/缩略图/日志）",
+            DATA_DIR)
+        if not data_dir:
+            return
+
+        # 3. 库名
+        name, ok = QInputDialog.getText(
+            self, "新建库", "库名：",
+            text=os.path.basename(media_dir.rstrip("/\\")))
+        if not ok or not name.strip():
+            return
+
         try:
-            library.create(name, d)
-            _save_pref("library_path", d)
+            # 如果改了 DATA_DIR，先保存
+            if os.path.normpath(data_dir) != os.path.normpath(DATA_DIR):
+                from components.library import save_data_dir
+                save_data_dir(data_dir)
+            library.create(name.strip(), media_dir)
             self.accept()
             SettingsDialog(self.parent()).exec()
         except ValueError as ex:
             self._lib_status.setText(str(ex))
             self._lib_status.setStyleSheet(f"color: {C['danger']}; font-size: 12px;")
+
+    def _switch_data_dir(self):
+        """切换数据库存放目录——用于打开旧库或迁移数据。"""
+        from PySide6.QtWidgets import QFileDialog, QMessageBox
+        from components.library import DATA_DIR, save_data_dir
+
+        path = QFileDialog.getExistingDirectory(
+            self, "选择数据存储目录（需包含 dbN 子目录）", DATA_DIR)
+        if not path:
+            return
+
+        # 校验目录是否包含有效数据库
+        valid = False
+        if os.path.isdir(path):
+            for fn in os.listdir(path):
+                d = os.path.join(path, fn)
+                if fn.startswith("db") and os.path.isdir(d):
+                    if os.path.exists(os.path.join(d, "video.db")) or \
+                       os.path.exists(os.path.join(d, "image.db")):
+                        valid = True
+                        break
+        if not valid:
+            QMessageBox.warning(
+                self, "无效目录",
+                f"所选目录不包含任何数据库文件（dbN/video.db 或 dbN/image.db）\n\n请选择正确的数据目录。")
+            return
+
+        save_data_dir(path)
+        QMessageBox.information(
+            self, "已切换",
+            f"数据目录已更改为:\n{path}\n\n点击确定后将重新加载库列表。")
+
+        self.accept()
+        SettingsDialog(self.parent()).exec()
+
+    def _on_settings_lib_switch(self, index: int):
+        lib_id = self._lib_switcher.currentData()
+        if not lib_id:
+            return
+        from components import library
+        if lib_id == library.current()["id"]:
+            return
+        from components.library import switch
+        self._lib_switcher.setEnabled(False)
+        switch(lib_id)
+        _save_pref("last_library_id", lib_id)
+        self._lib_switcher.setEnabled(True)
+        self._lib_status.setText(f"数据目录: {library.DATA_DIR}")
 
     def _on_gpu_toggle(self, enabled):
         for cb in (self._gpu_sharpen_cb, self._gpu_deband_cb,

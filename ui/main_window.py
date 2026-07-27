@@ -4,7 +4,7 @@ import os, json, traceback
 from PySide6.QtWidgets import (QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
                                 QStackedWidget, QLabel, QPushButton, QFrame,
                                 QScrollArea, QGraphicsDropShadowEffect)
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import Qt, Signal, QTimer
 from PySide6.QtGui import QMouseEvent, QColor, QPixmap
 from ui.styles import C, RGBA
 from ui.title_bar import TitleBar
@@ -179,9 +179,11 @@ class MainWindow(QMainWindow):
 
         self._build()
         self._switch("import")
+        # 启动后预加载全部页面
+        self._loading.setText("加载中...")
+        QTimer.singleShot(100, self._reload_all_pages)
 
         # 无库则窗口显示后自动引导创建（避免阻塞 show）
-        from PySide6.QtCore import QTimer
         from components import library
         if not library.list_all():
             QTimer.singleShot(300, self._auto_create_library)
@@ -293,6 +295,9 @@ class MainWindow(QMainWindow):
         self._stack = QStackedWidget()
         self._stack.setStyleSheet("background-color: transparent;")
         body_layout.addWidget(self._stack, 1)
+
+        from ui.widgets.loading_overlay import LoadingOverlay
+        self._loading = LoadingOverlay(self._stack, "加载中...")
 
         outer_layout.addWidget(body, 1)
 
@@ -519,17 +524,46 @@ class MainWindow(QMainWindow):
         from components import library as lib_mgr
         if lib_id == lib_mgr.current()["id"]:
             return
+
+        # 先disable下拉，让UI立即响应，再延迟执行切换
+        self._lib_dd.setEnabled(False)
+        self._type_dd.setEnabled(False)
+        QTimer.singleShot(50, lambda: self._do_lib_switch(lib_id))
+
+    def _reload_all_pages(self):
+        """统一的页面重载：全清 + 预加载全部页面 + loading遮罩。切换库和首次加载共用。"""
+        self._loading.show()
+
+        # 全清所有页面
+        self._pages.clear()
+        widgets = [self._stack.widget(i) for i in range(self._stack.count())]
+        for w in widgets:
+            if w:
+                self._stack.removeWidget(w)
+                w.hide()
+                w.deleteLater()
+
+        # 预加载全部页面
+        for key in ("media", "database", "import", "server"):
+            try:
+                self._switch(key)
+            except Exception:
+                pass
+        # 回到用户选中页面
+        self._switch(self._selected)
+
+        self._loading.hide()
+        self._lib_dd.setEnabled(True)
+        self._type_dd.setEnabled(True)
+
+    def _do_lib_switch(self, lib_id: str):
+        self._loading.setText("切换库中...")
+
+        from components import library as lib_mgr
         lib_mgr.switch(lib_id)
         _save_pref("last_library_id", lib_id)
 
-        # 先清理所有页面再清空缓存
-        for key in list(self._pages.keys()):
-            page = self._pages.pop(key)
-            page.deleteLater()
-        while self._stack.count() > 0:
-            w = self._stack.widget(0)
-            self._stack.removeWidget(w)
-        self._switch(self._selected)
+        self._reload_all_pages()
 
     def _show_settings(self):
         from ui.settings_dialog import SettingsDialog
@@ -548,6 +582,11 @@ class MainWindow(QMainWindow):
         self._type_dd.blockSignals(True)
         self._type_dd.setCurrentIndex(0 if library.current_type() == "video" else 1)
         self._type_dd.blockSignals(False)
+
+        # 如果库被切了，走统一重载流程
+        if self._selected:
+            self._loading.setText("切换库中...")
+            self._reload_all_pages()
 
     def _show_log_viewer(self):
         from PySide6.QtWidgets import QDialog, QVBoxLayout

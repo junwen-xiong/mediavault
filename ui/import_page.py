@@ -380,8 +380,8 @@ class ImportPage(QWidget):
             self._root = ""
             self._db_ready = False
 
-        self._src = _norm(get_pref("last_source_path") or "")
-        self._img_src = _norm(get_pref("last_image_source_path") or "")
+        self._src = _norm(get_pref("last_source_path", ""))
+        self._img_src = _norm(get_pref("last_image_source_path", ""))
         self._files: list[dict] = []
         self._video_mgr = CheckManager()
         self._groups: dict[str, list[int]] = {}

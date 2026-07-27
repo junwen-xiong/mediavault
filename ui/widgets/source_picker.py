@@ -49,6 +49,8 @@ class SourcePicker(QWidget):
         super().__init__(parent)
         self._pref_key = pref_key
         self._path = os.path.normpath(default_path or get_pref(pref_key, ""))
+        if self._path == ".":
+            self._path = ""
 
         layout = QHBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)

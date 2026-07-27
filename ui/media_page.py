@@ -172,13 +172,20 @@ class MediaPage(QWidget):
         self._tag_tree = {}
         if not library.current_id():
             return
-        self._refresh_series_filter()
+        try:
+            self._refresh_series_filter()
+        except Exception:
+            self._series_list = []
         self.ft_lv1.blockSignals(True); self.ft_lv1.clear(); self.ft_lv1.addItem("全部")
         for k in self._tag_tree.keys():
             self.ft_lv1.addItem(k)
         self.ft_lv1.setCurrentText("全部"); self.ft_lv1.blockSignals(False)
         self.ft_lv2.blockSignals(True); self.ft_lv2.clear(); self.ft_lv2.addItem("全部")
-        for t in sorted([t["name"] for t in tag_list() if t.get("count", 0) > 0]):
+        try:
+            tags = [t["name"] for t in tag_list() if t.get("count", 0) > 0]
+        except Exception:
+            tags = []
+        for t in sorted(tags):
             self.ft_lv2.addItem(t)
         self.ft_lv2.setCurrentText("全部"); self.ft_lv2.blockSignals(False)
         self.ft_lv3.blockSignals(True); self.ft_lv3.clear(); self.ft_lv3.addItem("全部")
