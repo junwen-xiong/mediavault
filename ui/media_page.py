@@ -387,12 +387,12 @@ class MediaPage(QWidget):
         il.setStyleSheet(f"color:{C['muted']}; font-size:10px; background:transparent; border:none;")
         lo.addWidget(il)
 
-        play = QPushButton("播放"); play.setFixedWidth(45); play.setCursor(Qt.PointingHandCursor)
-        play.setStyleSheet(f"QPushButton {{ background:transparent; border:none; color:{C['accent']}; font-size:11px; }} QPushButton:hover {{ color:{C['white']}; }}")
+        play = QPushButton("播放"); play.setFixedWidth(56); play.setCursor(Qt.PointingHandCursor)
+        play.setStyleSheet(f"QPushButton {{ background:transparent; border:none; color:{C['accent']}; font-size:12px; }} QPushButton:hover {{ color:{C['white']}; }}")
         play.clicked.connect(lambda checked=False, p=entry["path"]: os.startfile(p))
         lo.addWidget(play)
 
-        edit = QPushButton("改"); edit.setFixedWidth(28); edit.setCursor(Qt.PointingHandCursor)
+        edit = QPushButton("改"); edit.setFixedWidth(32); edit.setCursor(Qt.PointingHandCursor)
         edit.setStyleSheet(f"QPushButton {{ background:transparent; border:1px solid {C['border']}; color:{C['text']}; font-size:10px; border-radius:3px; }} QPushButton:hover {{ background:{C['card']}; border-color:{C['manage']}; color:{C['manage']}; }}")
         edit.clicked.connect(lambda checked=False, e=entry: self._edit_tags(e))
         lo.addWidget(edit)
@@ -424,12 +424,12 @@ class MediaPage(QWidget):
         il.setStyleSheet(f"color:{C['muted']}; font-size:10px; background:transparent; border:none;")
         lo.addWidget(il)
 
-        preview = QPushButton("浏览"); preview.setFixedWidth(45); preview.setCursor(Qt.PointingHandCursor)
-        preview.setStyleSheet(f"QPushButton {{ background:transparent; border:none; color:{C['accent']}; font-size:11px; }} QPushButton:hover {{ color:{C['white']}; }}")
+        preview = QPushButton("浏览"); preview.setFixedWidth(56); preview.setCursor(Qt.PointingHandCursor)
+        preview.setStyleSheet(f"QPushButton {{ background:transparent; border:none; color:{C['accent']}; font-size:12px; }} QPushButton:hover {{ color:{C['white']}; }}")
         preview.clicked.connect(lambda checked=False, p=entry["path"]: os.startfile(p))
         lo.addWidget(preview)
 
-        edit = QPushButton("改"); edit.setFixedWidth(28); edit.setCursor(Qt.PointingHandCursor)
+        edit = QPushButton("改"); edit.setFixedWidth(32); edit.setCursor(Qt.PointingHandCursor)
         edit.setStyleSheet(f"QPushButton {{ background:transparent; border:1px solid {C['border']}; color:{C['text']}; font-size:10px; border-radius:3px; }} QPushButton:hover {{ background:{C['card']}; border-color:{C['manage']}; color:{C['manage']}; }}")
         edit.clicked.connect(lambda checked=False, e=entry: self._edit_tags(e))
         lo.addWidget(edit)

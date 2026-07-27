@@ -31,12 +31,18 @@ ui/
 ├── server_page.py         ← Web 服务 (启停 FastAPI + nginx)
 ├── settings_dialog.py     ← 设置弹窗 (库管理 + 时长阈值 + 服务密码)
 ├── widgets/
-│   ├── page_nav.py        ← 分页导航
-│   ├── confirm_dialog.py  ← 确认弹窗
-│   ├── tag_picker.py      ← 三级级联标签选择器
-│   ├── progress_dialog.py ← 进度弹窗
-│   ├── controls.py        ← StyledComboBox 等通用控件
-│   └── log_viewer.py      ← 日志查看器
+│   ├── page_nav.py           ← 分页导航
+│   ├── confirm_dialog.py     ← 确认弹窗
+│   ├── tag_picker.py         ← 三级级联标签选择器
+│   ├── progress_dialog.py    ← 进度弹窗
+│   ├── controls.py           ← StyledComboBox 等通用控件
+│   ├── log_viewer.py         ← 日志查看器
+│   ├── selection_bar.py      ← 统一勾选模块(CheckManager+SelectionBar+CheckCell)
+│   ├── series_dialog.py      ← 系列管理弹窗(视频/图集共用)
+│   ├── loading_overlay.py    ← 加载遮罩
+│   ├── app_startup.py        ← 启动页(StartupDialog)+数据目录校验
+│   ├── create_library_dialog.py ← 新建库三步向导
+│   └── source_picker.py      ← 来源目录选择器
 └── preprocess/
     ├── password.py        ← 密码管理
     ├── archive.py         ← 批量解压

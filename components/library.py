@@ -349,49 +349,8 @@ def _migrate_series(lib_dir: str):
 
 
 def _seed_tags(lid: str):
-    """在新库中写入预设标签（只执行一次）。"""
-    from components.models import VideoTag, ImageTag
-    from components.database.session import get_session
-
-    # video.db
-    with get_session("video") as session:
-        from sqlmodel import select, func
-        cnt = session.exec(select(func.count()).select_from(VideoTag)).one()
-        if cnt > 0:
-            return  # 已有标签，跳过
-
-    # 预设标签
-    seeds = [
-        ("喜欢", "like", "#00b894", ""),
-        ("无感", "neutral", "#c07d30", ""),
-        ("不喜欢", "dislike", "#e17055", ""),
-        ("垃圾", "trash", "#d63031", ""),
-        ("真人", "real", "#60a5fa", ""),
-        ("2D", "2d", "#a29bfe", ""),
-        ("3D", "3d", "#fdcb6e", ""),
-        ("AI制作", "ai", "#e17055", ""),
-        ("传统CG", "cg", "#00b894", ""),
-        ("实拍", "live", "#0984e3", ""),
-        ("后期特效", "vfx", "#6c5ce7", ""),
-        ("VAM", "vam", "#fd79a8", ""),
-        ("漫画", "manga", "#e9a040", ""),
-        ("写真", "photo", "#ff7675", ""),
-        ("cosplay", "cosplay", "#a29bfe", ""),
-        ("VR", "vr", "#c084fc", ""),
-        ("360°", "360", "#818cf8", ""),
-        ("3D-SBS", "3d-sbs", "#22d3ee", ""),
-        ("3D-OU", "3d-ou", "#2dd4bf", ""),
-        ("空间视频", "spatial", "#f472b6", ""),
-    ]
-
-    for db_type, TagCls in [("video", VideoTag), ("image", ImageTag)]:
-        with get_session(db_type) as session:
-            for name, slug, color, icon in seeds:
-                session.add(TagCls(name=name, slug=slug, color=color, icon=icon,
-                                   tag_type="user"))
-            session.commit()
-
-    _log.info("预设标签已写入")
+    """不预设标签，用户自行新建。"""
+    pass
 
 
 # ═══════════════════════════════════════ 公开 API ═══

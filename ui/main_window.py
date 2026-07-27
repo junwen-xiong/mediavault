@@ -179,14 +179,13 @@ class MainWindow(QMainWindow):
 
         self._build()
         self._switch("import")
-        # 启动后预加载全部页面
-        self._loading.setText("加载中...")
-        QTimer.singleShot(100, self._reload_all_pages)
 
-        # 无库则窗口显示后自动引导创建（避免阻塞 show）
         from components import library
         if not library.list_all():
-            QTimer.singleShot(300, self._auto_create_library)
+            QTimer.singleShot(300, lambda: self._startup_welcome())
+        else:
+            self._loading.setText("加载中...")
+            QTimer.singleShot(100, self._reload_all_pages)
 
         import sys
         if sys.platform == 'win32':
@@ -414,6 +413,13 @@ class MainWindow(QMainWindow):
 
             if self._stack.indexOf(self._pages[key]) < 0:
                 self._stack.addWidget(self._pages[key])
+            else:
+                # 已缓存页面：切回来时刷新数据
+                page = self._pages[key]
+                if hasattr(page, '_render'):
+                    page._render()
+                elif hasattr(page, '_show'):
+                    page._show()
             self._stack.setCurrentWidget(self._pages[key])
 
             self._selected = key
@@ -473,42 +479,14 @@ class MainWindow(QMainWindow):
         layout.addWidget(tabs)
         return wrap
 
-    def _auto_create_library(self):
-        """无库时自动弹窗引导创建"""
-        from PySide6.QtWidgets import QFileDialog, QMessageBox
-        msg = QMessageBox(self)
-        msg.setWindowTitle("欢迎使用 MediaVault")
-        msg.setText("未检测到任何媒体库。\n\n请选择媒体文件存放目录。")
-        msg.setIcon(QMessageBox.Information)
-        msg.setStandardButtons(QMessageBox.Ok | QMessageBox.Cancel)
-        if msg.exec() != QMessageBox.Ok:
-            return
-
-        d = QFileDialog.getExistingDirectory(self, "选择媒体存放目录")
-        if not d:
-            return
-
-        from components import library
-        name = os.path.basename(d.rstrip("/\\"))
-        library.create(name, d)
-
-        # 如果目录已有文件，提示可以修复入库
-        video_dir = os.path.join(d, "video")
-        image_dir = os.path.join(d, "image")
-        has_files = (os.path.isdir(video_dir) and os.listdir(video_dir)) or \
-                    (os.path.isdir(image_dir) and os.listdir(image_dir))
-        if has_files:
-            reply = QMessageBox.question(
-                self, "发现已有文件",
-                f"目录中已有文件，是否立即扫描入库？",
-                QMessageBox.Yes | QMessageBox.No, QMessageBox.Yes)
-            if reply == QMessageBox.Yes:
-                self._switch("manage")  # 切到管理页触发修复
-
-        QMessageBox.information(self, "库已创建",
-                                f"库「{name}」已创建成功！\n\n"
-                                f"存储路径: {d}\n"
-                                f"现在可以开始导入媒体文件了。")
+    def _startup_welcome(self):
+        """首次启动页 — 新建/选择库 → 启动。"""
+        from PySide6.QtWidgets import QDialog
+        from ui.widgets.app_startup import StartupDialog
+        dlg = StartupDialog(self)
+        if dlg.exec() == QDialog.DialogCode.Accepted:
+            self._loading.setText("加载中...")
+            self._reload_all_pages()
 
     def _on_type_change(self, index: int):
         from components.library import switch_type
@@ -532,6 +510,13 @@ class MainWindow(QMainWindow):
 
     def _reload_all_pages(self):
         """统一的页面重载：全清 + 预加载全部页面 + loading遮罩。切换库和首次加载共用。"""
+        from components import library
+        if not library.current_id():
+            self._loading.hide()
+            return
+        # 库已就绪，将启动阶段的日志刷入文件
+        from log.handler import flush_buffered_logs
+        flush_buffered_logs()
         self._loading.show()
 
         # 全清所有页面

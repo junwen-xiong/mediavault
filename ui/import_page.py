@@ -1771,6 +1771,8 @@ class ImportPage(QWidget):
                 self._st.setStyleSheet("color: green; font-size: 12px;")
                 for f in new_files:
                     f["exists"] = True
+                # 重新扫描目录，已入库文件自动消失
+                self._scan()
                 self._show()
             else:
                 # 异常情况

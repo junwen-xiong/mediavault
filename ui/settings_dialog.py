@@ -238,62 +238,24 @@ class SettingsDialog(QDialog):
             f"数据目录已更改为:\n{path}\n\n重启应用后生效。")
 
     def _create_lib(self):
-        from PySide6.QtWidgets import QFileDialog, QInputDialog
-        from components import library
-
-        # 第1步：选择媒体存放目录（HDD）
-        media_dir = QFileDialog.getExistingDirectory(self, "第1步：选择媒体存放目录（HDD）")
-        if not media_dir:
-            return
-
-        # 第2步：选择数据库存放目录（SSD），默认用当前 DATA_DIR
-        from components.library import DATA_DIR
-        data_dir = QFileDialog.getExistingDirectory(
-            self, "第2步：选择数据库存放目录（SSD，用于.db/缩略图/日志）",
-            DATA_DIR)
-        if not data_dir:
-            return
-
-        # 3. 库名
-        name, ok = QInputDialog.getText(
-            self, "新建库", "库名：",
-            text=os.path.basename(media_dir.rstrip("/\\")))
-        if not ok or not name.strip():
-            return
-
-        try:
-            # 如果改了 DATA_DIR，先保存
-            if os.path.normpath(data_dir) != os.path.normpath(DATA_DIR):
-                from components.library import save_data_dir
-                save_data_dir(data_dir)
-            library.create(name.strip(), media_dir)
+        from ui.widgets.create_library_dialog import CreateLibraryDialog
+        wizard = CreateLibraryDialog(self)
+        if wizard.exec() == QDialog.DialogCode.Accepted:
             self.accept()
             SettingsDialog(self.parent()).exec()
-        except ValueError as ex:
-            self._lib_status.setText(str(ex))
-            self._lib_status.setStyleSheet(f"color: {C['danger']}; font-size: 12px;")
 
     def _switch_data_dir(self):
         """切换数据库存放目录——用于打开旧库或迁移数据。"""
         from PySide6.QtWidgets import QFileDialog, QMessageBox
         from components.library import DATA_DIR, save_data_dir
+        from ui.widgets.app_startup import check_data_dir
 
         path = QFileDialog.getExistingDirectory(
             self, "选择数据存储目录（需包含 dbN 子目录）", DATA_DIR)
         if not path:
             return
 
-        # 校验目录是否包含有效数据库
-        valid = False
-        if os.path.isdir(path):
-            for fn in os.listdir(path):
-                d = os.path.join(path, fn)
-                if fn.startswith("db") and os.path.isdir(d):
-                    if os.path.exists(os.path.join(d, "video.db")) or \
-                       os.path.exists(os.path.join(d, "image.db")):
-                        valid = True
-                        break
-        if not valid:
+        if not check_data_dir(path):
             QMessageBox.warning(
                 self, "无效目录",
                 f"所选目录不包含任何数据库文件（dbN/video.db 或 dbN/image.db）\n\n请选择正确的数据目录。")

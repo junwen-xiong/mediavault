@@ -15,9 +15,9 @@ data/mediavault.log
 data/video_library.json
 data/image_library.json
 data/passwords.json
-data/prefs.json
 web/server.log
-log/
+log/*.log
+nginx/logs/
 .thumbs/
 
 test/
