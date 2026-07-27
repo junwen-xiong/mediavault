@@ -32,8 +32,7 @@ def _get_log_dir() -> str | None:
             return None
         d = os.path.join(DATA_DIR, "logs")
     except (ImportError, Exception):
-        BASE = os.path.dirname(os.path.dirname(__file__))
-        d = os.path.join(BASE, "data", "logs")
+        return None  # 组件未就绪，不创建任何目录
     return d
 
 
