@@ -33,7 +33,7 @@ const titleBar = ref('')
 const pageInfo = ref('')
 const isFav = ref(false)
 const autoPlay = ref(false)
-const autoSpeed = ref(20)
+const autoSpeed = ref(5)
 const lastAid = ref(aid.value)
 const busy = ref(false)
 const gallery = ref<HTMLElement>()
@@ -135,14 +135,24 @@ function toggleAutoPlay() {
   if (autoPlay.value) autoTimer = setInterval(() => window.scrollBy(0, autoSpeed.value), 33)
   else { if (autoTimer) { clearInterval(autoTimer); autoTimer = null } }
 }
+function pauseAutoPlay() {
+  if (autoTimer) { clearInterval(autoTimer); autoTimer = null }
+  autoPlay.value = false
+}
 function changeSpeed(v: number) { autoSpeed.value = v }
-function toggleImmersive() { document.body.classList.toggle('immersive') }
+function toggleImmersive() {
+  if (document.fullscreenElement) {
+    document.exitFullscreen()
+  } else {
+    document.documentElement.requestFullscreen()
+  }
+}
 function onKeydown(e: KeyboardEvent) {
   if (e.key === '+' || e.key === '=') { e.preventDefault(); autoSpeed.value = Math.min(100, autoSpeed.value + 5) }
   if (e.key === '-') { e.preventDefault(); autoSpeed.value = Math.max(1, autoSpeed.value - 5) }
 }
 function onMouseMove() {
-  if (!document.body.classList.contains('immersive')) return
+  if (!document.fullscreenElement) return
   const tb = document.querySelector('.topbar')
   if (tb) tb.classList.add('show')
   document.body.classList.add('show-cursor')
@@ -178,7 +188,7 @@ onUnmounted(() => {
     </div>
   </div>
 
-  <div ref="gallery" class="gallery"></div>
+  <div ref="gallery" class="gallery" @dblclick="pauseAutoPlay"></div>
   <div id="loadStatus" v-if="busy">加载中...</div>
 
   <!-- 系列选集侧边栏 -->
@@ -238,10 +248,10 @@ onUnmounted(() => {
 </style>
 
 <style>
-body.immersive .topbar { position: fixed; top: -60px; transition: top .3s; background: rgba(0,0,0,.85); border: none; }
-body.immersive .topbar.show { top: 0; }
-body.immersive .gallery { max-width: 100%; }
-body.immersive #loadStatus { display: none; }
-body.immersive { cursor: none; }
-body.immersive.show-cursor { cursor: default; }
+body:has(:fullscreen) .topbar { position: fixed; top: -60px; transition: top .3s; background: rgba(0,0,0,.85); border: none; }
+body:has(:fullscreen) .topbar.show { top: 0; }
+body:has(:fullscreen) .gallery { max-width: 100%; }
+body:has(:fullscreen) #loadStatus { display: none; }
+body:has(:fullscreen) { cursor: none; }
+body:has(:fullscreen).show-cursor { cursor: default; }
 </style>
