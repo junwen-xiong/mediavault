@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, onMounted, onUnmounted, computed, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { fetchAlbumDetail, fetchNextAlbum, type AlbumDetail } from '@/api/album'
+import { fetchAlbumDetail, fetchNextAlbum } from '@/api/album'
 import { fetchSeriesDetail, type SeriesDetailItem } from '@/api/series'
 import { useFavStore } from '@/stores/fav'
 
@@ -19,10 +19,7 @@ let hideTimer: ReturnType<typeof setTimeout> | null = null
 
 async function loadSeriesSidebar() {
   if (!seriesName.value) return
-  try {
-    const d = await fetchSeriesDetail(seriesName.value, 'image')
-    seriesItems.value = d.items || []
-  } catch { /* ignore */ }
+  try { const d = await fetchSeriesDetail(seriesName.value, 'image'); seriesItems.value = d.items || [] } catch { /* ignore */ }
 }
 function showSidebar() { if (hideTimer) { clearTimeout(hideTimer); hideTimer = null }; sidebarOpen.value = true }
 function hideSidebar() { hideTimer = setTimeout(() => { sidebarOpen.value = false }, 300) }
@@ -32,7 +29,6 @@ function goToEpisode(ep: SeriesDetailItem) {
 }
 
 const albumInfo = ref<Record<string, { name: string; total: number }>>({})
-
 const titleBar = ref('')
 const pageInfo = ref('')
 const isFav = ref(false)
@@ -40,7 +36,6 @@ const autoPlay = ref(false)
 const autoSpeed = ref(20)
 const lastAid = ref(aid.value)
 const busy = ref(false)
-
 const gallery = ref<HTMLElement>()
 
 let autoTimer: ReturnType<typeof setInterval> | null = null
@@ -53,9 +48,7 @@ function loadAlbum(aidVal: string, name: string, total: number, urls: string[]) 
     const img = new Image()
     img.src = url
     img.onload = img.onerror = () => {
-      if (img.naturalWidth > 0 && gallery.value) {
-        gallery.value.appendChild(img)
-      }
+      if (img.naturalWidth > 0 && gallery.value) gallery.value.appendChild(img)
     }
   })
 }
@@ -103,8 +96,7 @@ function onScroll() {
 async function toggleFav() {
   const hash = albumInfo.value[aid.value] ? aid.value : ''
   if (!hash) return
-  const result = await favStore.toggle(hash)
-  isFav.value = result
+  isFav.value = (await favStore.toggle(hash)) as boolean
 }
 
 async function loadInitialAlbum(id: string) {
@@ -133,63 +125,30 @@ onMounted(async () => {
   window.addEventListener('scroll', onScroll, { passive: true })
   window.addEventListener('keydown', onKeydown)
   document.addEventListener('mousemove', onMouseMove)
-  loadSeriesSidebar()
+  if (seriesName.value) loadSeriesSidebar()
 })
 
-// 系列选集跳转 — 清空画廊加载新图集
-watch(aid, (newAid) => {
-  if (newAid) loadInitialAlbum(newAid)
-})
+watch(aid, (newAid) => { if (newAid) loadInitialAlbum(newAid) })
 
 function toggleAutoPlay() {
   autoPlay.value = !autoPlay.value
-  if (autoPlay.value) {
-    autoTimer = setInterval(() => { window.scrollBy(0, autoSpeed.value) }, 33)
-  } else {
-    if (autoTimer) { clearInterval(autoTimer); autoTimer = null }
-  }
+  if (autoPlay.value) autoTimer = setInterval(() => window.scrollBy(0, autoSpeed.value), 33)
+  else { if (autoTimer) { clearInterval(autoTimer); autoTimer = null } }
 }
 function changeSpeed(v: number) { autoSpeed.value = v }
-
 function toggleImmersive() { document.body.classList.toggle('immersive') }
-
 function onKeydown(e: KeyboardEvent) {
   if (e.key === '+' || e.key === '=') { e.preventDefault(); autoSpeed.value = Math.min(100, autoSpeed.value + 5) }
   if (e.key === '-') { e.preventDefault(); autoSpeed.value = Math.max(1, autoSpeed.value - 5) }
 }
-
 function onMouseMove() {
   if (!document.body.classList.contains('immersive')) return
   const tb = document.querySelector('.topbar')
   if (tb) tb.classList.add('show')
   document.body.classList.add('show-cursor')
   clearTimeout((window as any)._imTimer)
-  ;(window as any)._imTimer = setTimeout(() => {
-    if (tb) tb.classList.remove('show')
-    document.body.classList.remove('show-cursor')
-  }, 2000)
+  ;(window as any)._imTimer = setTimeout(() => { if (tb) tb.classList.remove('show'); document.body.classList.remove('show-cursor') }, 2000)
 }
-
-onMounted(async () => {
-  try {
-    const album = await fetchAlbumDetail(aid)
-    albumInfo.value[aid] = { name: album.name, total: album.image_count }
-    titleBar.value = album.name
-    pageInfo.value = `${album.image_count} 张`
-    isFav.value = album.is_fav
-    document.title = `${album.name} — MediaVault`
-    lastTitle = album.name
-
-    if (album.images.length > 0) {
-      loadAlbum(aid, album.name, album.image_count, album.images)
-    }
-    for (let i = 0; i < 4; i++) await doFetch()
-  } catch { /* ignore */ }
-
-  window.addEventListener('scroll', onScroll, { passive: true })
-  window.addEventListener('keydown', onKeydown)
-  document.addEventListener('mousemove', onMouseMove)
-})
 
 onUnmounted(() => {
   window.removeEventListener('scroll', onScroll)
@@ -232,11 +191,8 @@ onUnmounted(() => {
           <button class="sidebar-close" @click="sidebarOpen = false">✕</button>
         </div>
         <div class="sidebar-list">
-          <button
-            v-for="ep in seriesItems" :key="ep.item_id"
-            :class="['sidebar-ep', { active: aid === ep.item_id }]"
-            @click="goToEpisode(ep)"
-          >
+          <button v-for="ep in seriesItems" :key="ep.item_id"
+            :class="['sidebar-ep', { active: aid === ep.item_id }]" @click="goToEpisode(ep)">
             <span class="sep-num">{{ ep.ep_num }}</span>
             <span class="sep-name">{{ ep.name }}</span>
           </button>
@@ -247,11 +203,7 @@ onUnmounted(() => {
 </template>
 
 <style scoped>
-.topbar {
-  position: sticky; top: 0; z-index: 100;
-  background: rgba(6,11,20,.95); backdrop-filter: blur(12px);
-  border-bottom: 1px solid var(--border); padding: 0 20px;
-}
+.topbar { position: sticky; top: 0; z-index: 100; background: rgba(6,11,20,.95); backdrop-filter: blur(12px); border-bottom: 1px solid var(--border); padding: 0 20px; }
 .topbar-inner { max-width: 100%; margin: 0 auto; display: flex; align-items: center; height: 48px; gap: 10px; }
 .back-link { color: var(--amber); text-decoration: none; font-size: 13px; cursor: pointer; }
 .fn { font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 1; color: #ff4088; }
@@ -262,12 +214,10 @@ onUnmounted(() => {
 .ap-btn { background: var(--card); border: 1px solid var(--border); color: var(--text-dim); padding: 4px 10px; border-radius: 6px; font-size: 12px; cursor: pointer; white-space: nowrap; }
 .ap-btn.active { background: rgba(233,160,64,0.2); border-color: var(--amber); color: var(--amber); }
 .fav-btn { font-size: 20px; background: none; border: none; cursor: pointer; padding: 4px 6px; }
-
 .gallery { max-width: 900px; margin: 0 auto; }
 .gallery :deep(img) { width: 100%; display: block; }
 #loadStatus { text-align: center; padding: 16px; font-size: 12px; color: var(--text-muted); }
 
-/* 系列选集侧边栏 */
 .sidebar-trigger { position: fixed; top: 48px; right: 0; bottom: 0; width: 40px; z-index: 200; display: flex; align-items: center; }
 .trigger-btn { writing-mode: vertical-rl; letter-spacing: 4px; padding: 12px 6px; border-radius: 6px 0 0 6px; background: rgba(0,0,0,.5); color: #999; font-size: 12px; cursor: pointer; user-select: none; }
 .trigger-btn:hover { background: rgba(0,0,0,.7); color: #fff; }
@@ -281,7 +231,6 @@ onUnmounted(() => {
 .sidebar-ep.active { background: rgba(233,160,64,0.12); color: #f0b860; }
 .sep-num { color: var(--text-muted); font-size: 10px; min-width: 22px; text-align: right; }
 .sep-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-
 .slide-enter-active { transition: all .25s; }
 .slide-leave-active { transition: all .2s ease; }
 .slide-enter-from { transform: translateX(100%); }
