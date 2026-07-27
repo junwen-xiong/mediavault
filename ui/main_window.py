@@ -180,6 +180,16 @@ class MainWindow(QMainWindow):
         self._build()
         self._switch("import")
 
+    def closeEvent(self, event):
+        """关闭窗口时停止后台服务，确保进程完全退出。"""
+        server = self._pages.get("server")
+        if server and hasattr(server, '_stop'):
+            try:
+                server._stop()
+            except Exception:
+                pass
+        event.accept()
+
         from components import library
         if not library.list_all():
             QTimer.singleShot(300, lambda: self._startup_welcome())
