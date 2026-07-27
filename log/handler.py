@@ -87,12 +87,15 @@ class LevelFileHandler(logging.Handler):
         return True
 
     def emit(self, record):
-        if self._ensure_ready():
-            msg = self.format(record)
-            self._stream.write(msg + "\n")
-            self._stream.flush()
-        else:
-            _buffered_records.append(record)
+        try:
+            if self._ensure_ready():
+                msg = self.format(record)
+                self._stream.write(msg + "\n")
+                self._stream.flush()
+            else:
+                _buffered_records.append(record)
+        except (ValueError, OSError):
+            pass  # 文件已关闭（进程退出时）
 
     def close(self):
         if self._stream:

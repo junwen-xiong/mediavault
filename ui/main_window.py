@@ -333,6 +333,13 @@ class MainWindow(QMainWindow):
         libs = library.list_all()
         cur = library.current()
 
+        # 自动恢复上次打开的库
+        if not cur.get("id"):
+            last_id = _load_prefs().get("last_library_id", "")
+            if last_id and any(l["id"] == last_id for l in libs):
+                library.switch(last_id)
+                cur = library.current()
+
         self._lib_dd = StyledComboBox()
         self._lib_dd.setMinimumWidth(220)
         for lib in libs:
@@ -557,6 +564,11 @@ class MainWindow(QMainWindow):
         from components import library as lib_mgr
         lib_mgr.switch(lib_id)
         _save_pref("last_library_id", lib_id)
+
+        # 重启 Web 服务子进程（让服务端也切库）
+        if getattr(sys, 'frozen', False):
+            from main_all import restart_server
+            restart_server()
 
         self._reload_all_pages()
 
