@@ -55,16 +55,15 @@ _BEHIND_NGINX = False  # nginx alias 在 Windows 上路径解析异常（盘符�
 _spa_dir = os.path.join(ROOT, "web", "dist")
 
 # ── 偏好 ──
-PREFS = os.path.join(ROOT, "data", "prefs.json")
 try:
-    with open(PREFS, encoding="utf-8") as f:
-        _prefs = json.load(f)
-        _server_password = _prefs.get("server_password", "admin")
-        _web_theme = _prefs.get("web_theme", "dark")
-        _web_bg = _prefs.get("web_bg", "none")
-        _web_bg_image = _prefs.get("web_bg_image", "")
-        _web_bg_fit = _prefs.get("web_bg_fit", "cover")
-        _web_bg_opacity = _prefs.get("web_bg_opacity", 0.25)
+    from components.config import load_prefs as _load_prefs
+    _prefs = _load_prefs()
+    _server_password = _prefs.get("server_password", "admin")
+    _web_theme = _prefs.get("web_theme", "dark")
+    _web_bg = _prefs.get("web_bg", "none")
+    _web_bg_image = _prefs.get("web_bg_image", "")
+    _web_bg_fit = _prefs.get("web_bg_fit", "cover")
+    _web_bg_opacity = _prefs.get("web_bg_opacity", 0.25)
 except Exception:
     _server_password = os.environ.get("MV_PASSWORD", "admin")
     _web_theme, _web_bg, _web_bg_image = "dark", "none", ""

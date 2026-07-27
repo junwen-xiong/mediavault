@@ -47,6 +47,11 @@ def get_engine(db_path: str):
     return _engines[db_path]
 
 
+class NoLibraryError(Exception):
+    """未打开库时尝试访问数据库。"""
+    pass
+
+
 @contextmanager
 def get_session(db_type: str = "video"):
     """获取当前库的 SQLModel Session。
@@ -54,7 +59,10 @@ def get_session(db_type: str = "video"):
     Args:
         db_type: "video" 或 "image"
     """
-    from components.library import _db_path
+    from components.library import _db_path, current as _cur
+    lib = _cur()
+    if not lib.get("id"):
+        raise NoLibraryError("未打开任何库，请先在桌面端打开或创建库")
     db_fp = _db_path(db_type)
     engine = get_engine(db_fp)
     with Session(engine) as session:

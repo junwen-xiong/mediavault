@@ -48,6 +48,13 @@ app.include_router(api_router)
 app.include_router(series_router)
 
 # ── 异常处理 ──
+from components.database.session import NoLibraryError
+
+@app.exception_handler(NoLibraryError)
+async def no_library(request: Request, exc: NoLibraryError):
+    from fastapi.responses import JSONResponse
+    return JSONResponse({"ok": False, "error": str(exc), "code": "no_library"}, status_code=503)
+
 @app.exception_handler(500)
 async def server_error(request: Request, exc: Exception):
     tb = traceback.format_exc()

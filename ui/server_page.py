@@ -135,7 +135,7 @@ class ServerPage(QWidget):
             }}
             QPushButton:hover {{ border-color: {C['scene_video']}; color: {C['scene_video']}; }}
         """)
-        open_btn.clicked.connect(lambda: os.startfile("http://localhost/app/"))
+        open_btn.clicked.connect(lambda: os.startfile("http://localhost/"))
         btn_row.addWidget(open_btn)
 
         btn_row.addStretch()
@@ -381,20 +381,17 @@ class ServerPage(QWidget):
                 self._device_list.addItem(item)
 
     def _start(self):
-        # 先起 nginx
-        nginx_exe = os.path.join(os.path.dirname(os.path.dirname(__file__)), "nginx", "nginx.exe")
-        if os.path.exists(nginx_exe):
-            subprocess.run(["taskkill", "-f", "-im", "nginx.exe"], capture_output=True)
-            subprocess.Popen([nginx_exe], cwd=os.path.dirname(nginx_exe),
-                             creationflags=0x08000000 if sys.platform == "win32" else 0)
-
-        os.environ["MV_NGINX"] = "1"
-
         if getattr(sys, 'frozen', False):
-            if self._server_thread and self._server_thread.is_alive():
-                return
-            from server import app
+            # frozen 模式：检测服务是否已在运行
+            import socket
+            s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            if s.connect_ex(('127.0.0.1', 8000)) == 0:
+                s.close()
+                return  # main_all.py 已启动，端口已监听
+            s.close()
+            # 手动启动
             import uvicorn
+            from components.server.app import app
             cfg = uvicorn.Config(app, host="0.0.0.0", port=8000, log_level="warning")
             self._uvicorn_srv = uvicorn.Server(cfg)
             self._server_thread = threading.Thread(
@@ -420,13 +417,10 @@ class ServerPage(QWidget):
         self._status_text.setText("运行中")
         self._status_text.setStyleSheet(
             f"color: {C['accent']}; font-size: 14px; font-weight: 500; background: transparent;")
-        self._url_text.setText("http://localhost/app/")
+        self._url_text.setText("http://localhost/")
         self._url_text.setStyleSheet(f"color: {C['text']}; font-size: 12px; background: transparent;")
 
     def _stop(self):
-        # 关 nginx
-        subprocess.run(["taskkill", "-f", "-im", "nginx.exe"], capture_output=True)
-
         if getattr(sys, 'frozen', False):
             if self._uvicorn_srv:
                 self._uvicorn_srv.should_exit = True
