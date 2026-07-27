@@ -224,3 +224,9 @@ HLS目录    F:\MediaLibrary\cache\3\v001_hls\
 8. **勾选统一用 `selection_bar`**：`CheckManager` + `SelectionBar` + `CheckCell`，不要裸写 `QCheckBox` + `_checks` dict
 9. **系列管理统一用 `series_dialog`**：`SeriesDialog(media_type)`，视频/图集共用一套
 10. **细胞按钮用 `pressed` 信号**：`QTableWidget.setCellWidget` 内的 QPushButton 用 `pressed` 不用 `clicked`（信号重载 bug）
+11. **切库走 `_reload_all_pages()`**：全清页面缓存 + 预加载 media/database/import/server + LoadingOverlay 遮罩
+12. **无库时走 `StartupDialog`**（`app_startup.py`）：新建/选择已有数据库目录 → 校验有效 → 启动
+13. **新建库走 `CreateLibraryDialog`**（三步向导）：选媒体目录→选数据库目录→输库名
+14. **日志暂存内存**：`log/handler.py` 的 `_get_log_dir()` 库未就绪返回 None，LevelFileHandler 缓冲到 `_buffered_records`
+15. **关闭窗口清理**：`MainWindow.closeEvent` 调 `server._stop()` 杀 nginx+uvicorn
+16. **入库完成重扫**：`_do_import` 成功后调 `self._scan()` 重扫来源目录
