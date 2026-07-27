@@ -28,7 +28,7 @@ components/
 server.py                  ← /stream/{vid}, /hls/{vid}/{file},
                                /stream_transcode/{vid}, /stream_ios/{vid}
 
-ui_qt/
+ui/
 ├── db_page.py             ← _repair_one, _repair_all, _repair (UI)
 │                             RepairOptionsDialog (修复选项弹窗)
 ```
@@ -196,7 +196,7 @@ fix_container(filepath) → str | None
 ## 规则
 
 1. 修复走 `get_session("video")` / `get_session("image")`
-2. components/ 不 import ui_qt/ 或 PySide6/FastAPI
+2. components/ 不 import ui/ 或 PySide6/FastAPI
 3. HLS 全平台统一，不做 User-Agent 检测
 4. GPU 转码需驱动 ≥610.74 (NVENC API 13.1)
 5. 兼容判断必传 format_name，检测 mpegts 伪装

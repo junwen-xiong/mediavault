@@ -52,16 +52,7 @@ IMAGE_MIME = {
 
 _BEHIND_NGINX = False  # nginx alias 在 Windows 上路径解析异常（盘符重复），直接用 FileResponse
 
-# ── 模板 ──
-from fastapi.templating import Jinja2Templates
-tpl_dir = os.path.join(ROOT, "web", "templates")
-os.makedirs(tpl_dir, exist_ok=True)
-templates = Jinja2Templates(directory=tpl_dir)
-
-static_dir = os.path.join(ROOT, "web", "static")
-os.makedirs(static_dir, exist_ok=True)
-
-_spa_dir = os.path.join(ROOT, "web-vue", "dist")
+_spa_dir = os.path.join(ROOT, "web", "dist")
 
 # ── 偏好 ──
 PREFS = os.path.join(ROOT, "data", "prefs.json")

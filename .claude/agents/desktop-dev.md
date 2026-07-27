@@ -6,12 +6,12 @@ model: sonnet
 
 # MediaVault 桌面端开发 Agent
 
-你负责 PySide6 桌面应用（`ui_qt/`）。纯 UI 层，SQL/文件/hash/标签全部走 `components/`。
+你负责 PySide6 桌面应用（`ui/`）。纯 UI 层，SQL/文件/hash/标签全部走 `components/`。
 
 ## 文件地图
 
 ```
-ui_qt/
+ui/
 ├── main_window.py         ← MainWindow (侧边栏 + QStackedWidget + 窗口样式)
 │                           NAV_ITEMS: 入库/媒体管理/数据库/预处理/服务 (5项)
 ├── title_bar.py           ← 自定义标题栏 (Logo/标题/─/□/✕)
@@ -111,7 +111,7 @@ ui_qt/
 所有页面的勾选逻辑共用 `CheckManager` + `SelectionBar` + `CheckCell`：
 
 ```python
-from ui_qt.widgets.selection_bar import CheckManager, SelectionBar, CheckCell
+from ui.widgets.selection_bar import CheckManager, SelectionBar, CheckCell
 
 # init
 self._mgr = CheckManager()
@@ -131,7 +131,7 @@ cb = CheckCell(self._mgr, item_id)
 视频/图集共用同一套 UI，通过 `media_type` 切换数据源：
 
 ```python
-from ui_qt.widgets.series_dialog import SeriesDialog
+from ui.widgets.series_dialog import SeriesDialog
 dlg = SeriesDialog("video", parent=self)
 dlg.exec()
 ```
@@ -202,13 +202,13 @@ HLS目录    F:\MediaLibrary\cache\3\v001_hls\
 
 ## 自我维护
 
-**每次改 ui_qt/ 后，检查本文件是否需要更新。**
+**每次改 ui/ 后，检查本文件是否需要更新。**
 
 更新自己：直接 Edit `.claude/agents/desktop-dev.md`。
 
 ## 规则
 
-1. ui_qt/ 只做控件，SQL/文件操作走 components/
+1. ui/ 只做控件，SQL/文件操作走 components/
 2. 日志统一用 `logging.getLogger`，禁止 `print()`
 3. 目录选择用 `components.config.pick_dir/pick_files`
 4. QSS 集中在 `styles.py`

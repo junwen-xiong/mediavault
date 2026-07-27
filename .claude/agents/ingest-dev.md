@@ -24,7 +24,7 @@ components/
     ├── video_ingest.py     ← 视频入库工作流
     └── image_ingest.py     ← 图集入库工作流 (ImageFile 明细)
 
-ui_qt/
+ui/
 ├── import_page.py          ← 入库页 (扫描→预览→标签→入库)
 └── worker.py               ← BatchRunner / LongWorker 线程模型
 ```
@@ -91,7 +91,7 @@ assign_bucket(base_dir) → str
 ## 规则
 
 1. 视频走 video.db，图集走 image.db — `get_session("video")` / `get_session("image")`
-2. components/ 不 import ui_qt/ 或 PySide6/FastAPI
+2. components/ 不 import ui/ 或 PySide6/FastAPI
 3. 截图用 ffmpeg，**禁止 cv2**
 4. 入库用 BatchWorker(QThreadPool)，长任务用 LongWorker(QThread)
 5. 图集缩略图用 WebP 格式，480px 宽，80% 质量

@@ -23,9 +23,9 @@ log/
 test/
 
 # Vue3 前端
-web-vue/node_modules/
-web-vue/dist/
-web-vue/*.tsbuildinfo
+web/node_modules/
+web/dist/
+web/*.tsbuildinfo
 
 # 误装到根目录的 Node 依赖
 /node_modules/

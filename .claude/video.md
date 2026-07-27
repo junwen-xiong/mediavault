@@ -27,7 +27,7 @@ components/                    ← 全局组件（core/ 已删除）
     ├── ingest.py             ← 图集入库
     └── repair.py             ← 图集修复
 
-ui_qt/
+ui/
 ├── import_page.py            ← 入库页 (🎬视频 + 🖼图片 双标签)
 ├── manage_page.py            ← 视频管理
 ├── album_manage_page.py      ← 图集管理
@@ -90,7 +90,7 @@ fingerprint = MD5(image_count | "relpath:size" | ...)
 
 ## 七、图集管理页
 
-`ui_qt/album_manage_page.py` — 对标视频管理页：
+`ui/album_manage_page.py` — 对标视频管理页：
 搜索(名称/标签)/筛选/全选/批量改标签/单条改标签/删除选中/修复库/预览/分页
 
 ## 八、线程安全

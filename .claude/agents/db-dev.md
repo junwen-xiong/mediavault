@@ -183,8 +183,8 @@ delete_one(vid) / delete_batch(vids)
 ```
 
 **调用方**:
-- `ui_qt/db_page.py` `_do_del()` → `video.delete_one()`
-- `ui_qt/manage_page.py` — 无删除按钮（只能改标签）
+- `ui/db_page.py` `_do_del()` → `video.delete_one()`
+- `ui/manage_page.py` — 无删除按钮（只能改标签）
 - Web 端 — 无删除 API
 
 ### 图集删除 (`database/image.py`)
@@ -207,8 +207,8 @@ delete_one(aid) / delete_albums_batch(aids)
 ```
 
 **调用方**:
-- `ui_qt/album_manage_page.py` `_do_delete()` → `image.delete_albums_batch()`
-- `ui_qt/db_page.py` `_do_del()` → `image.delete_one()`
+- `ui/album_manage_page.py` `_do_delete()` → `image.delete_albums_batch()`
+- `ui/db_page.py` `_do_del()` → `image.delete_one()`
 - Web 端 — 无删除 API
 
 ### 单张图片删除 (`database/image.py`)

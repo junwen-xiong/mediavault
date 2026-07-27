@@ -71,7 +71,7 @@ D:\ProgramData\MediaVault\          ← SSD
 ## 架构
 
 ```
-components/ (纯数据层，零 UI 依赖)     ui_qt/ (PySide6 控件层)
+components/ (纯数据层，零 UI 依赖)     ui/ (PySide6 控件层)
 ──────────────────────────────────    ──────────────────────────
 models.py       SQLModel 表定义        main_window.py     主窗口(NAV 5项)
 library.py     库管理/切换/初始化       import_page.py     入库(视频+图集)
@@ -103,8 +103,8 @@ app/                  ← 应用层编排
 ```
 
 ## 设计原则
-1. `components/` 不 import `ui_qt/`，不 import `PySide6`/`FastAPI`——完全可移植到任何框架
-2. `ui_qt/` 只做控件，SQL/文件/hash/标签全部走 `components/`
+1. `components/` 不 import `ui/`，不 import `PySide6`/`FastAPI`——完全可移植到任何框架
+2. `ui/` 只做控件，SQL/文件/hash/标签全部走 `components/`
 3. **数据库层统一 SQLModel** — 模型定义在 `models.py`，查询用 `select()/.where()`，session 走 `get_session()`
 4. **应用层在 `app/`** — 入库/修复等工作流编排不放 `video/` `image/` 目录
 5. 日志统一用 `logging.getLogger`，禁止 `print()`
@@ -253,7 +253,7 @@ Flet 旧版: TaskRunner(daemon Thread) → ThreadPoolExecutor → asyncio → pa
 Qt6 新版:  QThreadPool(QRunnable) + QThread → pyqtSignal(QueuedConnection) → slot(UI)
 ```
 
-### ui_qt/worker.py
+### ui/worker.py
 ```python
 # 批量并行任务（QThreadPool + QRunnable + QMutex）
 runner = BatchRunner(tasks)
@@ -271,10 +271,10 @@ worker.start()
 - `BatchWorker` 是 `BatchRunner` 的别名，兼容旧代码
 - `LongWorker.signals` 在 `__init__` 创建，`start()` 前可连接
 
-## ui_qt/ 文件结构
+## ui/ 文件结构
 
 ```
-ui_qt/
+ui/
 ├── styles.py              # C 色板 + QSS 全局样式表
 ├── worker.py              # BatchRunner / LongWorker 线程模型
 ├── title_bar.py           # 自定义标题栏 (Logo/标题/─/□/✕)
@@ -457,6 +457,6 @@ ffmpeg -i src -c:v libx264 -preset ultrafast -crf 23 -c:a aac -b:a 128k -movflag
 3. **新增字段改 `models.py` + `library.py::_migrate_new_columns()` + CRUD + backup**
 4. **入库预览截图**: 扫描完成 BatchWorker 批量截图，入库时检测文件存在自动跳过
 5. **目录选择统一**: 用 `components.config.pick_dir/pick_files`
-6. **QSS 主题**: 集中在 `ui_qt/styles.py`
+6. **QSS 主题**: 集中在 `ui/styles.py`
 7. **图集修复以 DB 为准**: 遍历 albums 表，不依赖文件系统发现新图集
 8. **存量子图集跑修复即可填充 image_file**: 不需要重新入库

@@ -43,7 +43,7 @@ def main():
     app.setStyle("Fusion")
 
     # ── 全局 QSS ──
-    from ui_qt.styles import QSS
+    from ui.styles import QSS
     app.setStyleSheet(QSS)
 
     # 确保 Ctrl+C 能终止应用
@@ -51,7 +51,7 @@ def main():
     signal.signal(signal.SIGINT, signal.SIG_DFL)
 
     # ── 主窗口 ──
-    from ui_qt.main_window import MainWindow
+    from ui.main_window import MainWindow
     window = MainWindow()
     window.show()
 

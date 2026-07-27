@@ -10,7 +10,7 @@ from components.tagger import get_tags_for_album
 from sqlmodel import select, func
 from components.models import Album, ImageTag, AlbumTagLink, ImageFile
 
-from components.server.config import IMAGE_MIME, _theme_vars, templates, log
+from components.server.config import IMAGE_MIME, log
 from components.server.auth import _check_auth
 from components.server.helpers import _is_fav, _user_tags, _get_tag_info, _serve_file
 
@@ -46,89 +46,6 @@ def _get_album_data(aid: str) -> dict | None:
             next_aid = nxt
     album["_next_aid"] = next_aid
     return album
-
-
-@router.get("/image/{aid}/gallery", response_class=HTMLResponse)
-async def album_gallery(request: Request, aid: str, tags: str = Query("")):
-    if not _check_auth(request):
-        return RedirectResponse("/login", status_code=302)
-    try:
-        album = _get_album_data(aid)
-        if not album:
-            return templates.TemplateResponse(request, "404.html",
-                {"request": request, **_theme_vars}, status_code=404)
-        return templates.TemplateResponse(request, "album_gallery.html", {
-            "request": request, "album": album,
-            "images": album["_images"],
-            "tags": tags, "next_aid": album["_next_aid"],
-            **_theme_vars,
-        })
-    except Exception:
-        log.error(f"album_gallery: {traceback.format_exc()}")
-        raise
-
-
-@router.get("/image/{aid}", response_class=HTMLResponse)
-async def album_detail(request: Request, aid: str, tags: str = Query("")):
-    if not _check_auth(request):
-        return RedirectResponse("/login", status_code=302)
-    try:
-        album = _get_album_data(aid)
-        if not album:
-            return templates.TemplateResponse(request, "404.html",
-                {"request": request, **_theme_vars}, status_code=404)
-
-        try:
-            album["tags_list"] = _user_tags(get_tags_for_album(album.get("fingerprint", "")))
-        except Exception:
-            album["tags_list"] = []
-
-        cat_recs = {}
-        for tag_name in album.get("tags_list", [])[:3]:
-            try:
-                with get_session("image") as session:
-                    stmt = (
-                        select(Album)
-                        .join(AlbumTagLink, Album.fingerprint == AlbumTagLink.album_fingerprint)
-                        .join(ImageTag, ImageTag.id == AlbumTagLink.tag_id)
-                        .where(ImageTag.name == tag_name, Album.id != aid)
-                        .order_by(func.random()).limit(8)
-                    )
-                    rows = session.exec(stmt).all()
-                    if rows:
-                        cat_recs[tag_name] = [a.to_dict() for a in rows]
-            except Exception:
-                pass
-
-        return templates.TemplateResponse(request, "album_detail.html", {
-            "request": request, "album": album,
-            "images": album["_images"],
-            "tags": tags, "next_aid": album["_next_aid"],
-            "cat_recs": cat_recs,
-            **_get_tag_info(), **_theme_vars,
-        })
-    except Exception:
-        log.error(f"album_detail: {traceback.format_exc()}")
-        raise
-
-
-@router.get("/image_file/{vid}", response_class=HTMLResponse)
-async def image_page(request: Request, vid: str):
-    if not _check_auth(request):
-        return RedirectResponse("/login", status_code=302)
-    from components.server.helpers import _get_media, _enrich_media
-    r = _get_media(vid)
-    if not r:
-        return templates.TemplateResponse(request, "404.html",
-                                          {"request": request, **_theme_vars}, status_code=404)
-    r = _enrich_media(r)
-    if not r["file_exists"]:
-        return templates.TemplateResponse(request, "detail.html", {
-            "request": request, "media": r, **_get_tag_info(), **_theme_vars,
-        })
-    return templates.TemplateResponse(request, "image_detail.html", {
-        "request": request, "media": r, **_get_tag_info(), **_theme_vars,
-    })
 
 
 @router.get("/api/next_album")

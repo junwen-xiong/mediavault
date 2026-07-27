@@ -5,7 +5,7 @@ from fastapi import Request, Form, Query, Depends
 from fastapi.responses import RedirectResponse, JSONResponse
 
 from components.server.config import (
-    _server_password, SESSION_TIMEOUT, _theme_vars, templates,
+    _server_password, SESSION_TIMEOUT,
 )
 
 _sessions: dict[str, float] = {}
@@ -27,28 +27,6 @@ def _check_auth(request: Request) -> bool:
     return True
 
 
-# ── Jinja2 登录页 ──
-def register_jinja_auth(app):
-    @app.get("/login")
-    async def login_page(request: Request, error: str = Query("")):
-        if _check_auth(request):
-            return RedirectResponse("/", status_code=302)
-        return templates.TemplateResponse(request, "login.html", {
-            "request": request, "error": error, **_theme_vars,
-        })
-
-    @app.post("/login")
-    async def login_action(request: Request, password: str = Form(...)):
-        if password == _server_password:
-            token = secrets.token_hex(32)
-            _sessions[token] = time.time() + SESSION_TIMEOUT
-            resp = RedirectResponse("/", status_code=302)
-            resp.set_cookie("mv_token", token, max_age=SESSION_TIMEOUT,
-                            httponly=True, samesite="lax")
-            return resp
-        return templates.TemplateResponse(request, "login.html", {
-            "request": request, "error": "密码错误", **_theme_vars,
-        }, status_code=401)
 
     @app.get("/logout")
     async def logout(request: Request):
