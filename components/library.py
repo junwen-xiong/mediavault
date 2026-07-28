@@ -18,17 +18,29 @@ from datetime import datetime
 _log = logging.getLogger("library")
 
 
+def _user_config_dir() -> str:
+    """获取用户配置目录（持久化，非临时目录）。
+
+    - frozen 模式: EXE 所在目录（pyinstaller 解压在临时目录会丢失）
+    - dev 模式: 项目根目录
+    """
+    import sys
+    if getattr(sys, 'frozen', False):
+        # EXE 模式：数据保存在 EXE 同目录下
+        return os.path.dirname(sys.executable)
+    return os.path.dirname(os.path.dirname(__file__))
+
+
 def _resolve_data_dir() -> str:
-    """解析 DATA_DIR: 环境变量 > prefs.json > 默认值。"""
+    """解析 DATA_DIR: 环境变量 > 持久化 prefs.json > 默认值。"""
     # 1. 环境变量（最高优先级）
     env = os.environ.get("MV_DATA_DIR", "")
     if env:
         return env
 
-    # 2. data/prefs.json 中保存的路径
+    # 2. 持久化 prefs.json 中保存的路径
     try:
-        pf = os.path.join(os.path.dirname(os.path.dirname(__file__)),
-                          "data", "prefs.json")
+        pf = os.path.join(_user_config_dir(), "data", "prefs.json")
         if os.path.exists(pf):
             with open(pf, "r", encoding="utf-8") as f:
                 saved = json.load(f).get("data_dir", "")
@@ -45,9 +57,8 @@ DATA_DIR = _resolve_data_dir()
 
 
 def save_data_dir(path: str):
-    """持久化 DATA_DIR 到 data/prefs.json。"""
-    pf = os.path.join(os.path.dirname(os.path.dirname(__file__)),
-                      "data", "prefs.json")
+    """持久化 DATA_DIR 到 prefs.json（frozen 模式写到 EXE 目录，不会丢失）。"""
+    pf = os.path.join(_user_config_dir(), "data", "prefs.json")
     prefs = {}
     if os.path.exists(pf):
         try:

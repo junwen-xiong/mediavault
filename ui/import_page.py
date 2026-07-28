@@ -23,7 +23,7 @@ from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QPushButton, QCheckBox,
     QComboBox, QLineEdit, QLabel, QScrollArea, QDialog,
     QFileDialog, QMessageBox, QSizePolicy, QApplication, QTextEdit,
-    QTabWidget
+    QTabWidget, QFrame
 )
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QFont
