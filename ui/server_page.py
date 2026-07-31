@@ -122,13 +122,6 @@ class ServerPage(QWidget):
         # 页面销毁时安全清理
         self.destroyed.connect(self._cleanup)
 
-    def _cleanup(self):
-        """停止定时器，防止页面销毁后 timer 触发。"""
-        if hasattr(self, '_device_timer'):
-            self._device_timer.stop()
-        # QNetworkAccessManager 是 widget 的子对象，自动随 widget 销毁。
-        # 进行中的请求也会自动中止。
-
         # ── 按钮行 ──
         btn_row = QHBoxLayout()
         btn_row.setSpacing(10)
@@ -206,7 +199,7 @@ class ServerPage(QWidget):
         self._img_path_label.setStyleSheet(f"color: {C['muted']}; font-size: 11px; background: transparent;")
         img_row.addWidget(self._img_path_label)
 
-        self._pick_img_btn = styled_button("选择图片…", small=True)
+        self._pick_img_btn = styled_button("选择图片...", small=True)
         self._pick_img_btn.clicked.connect(self._pick_bg_image)
         img_row.addWidget(self._pick_img_btn)
         img_row.addStretch()
@@ -266,6 +259,11 @@ class ServerPage(QWidget):
         self._bg_combo.currentIndexChanged.connect(self._on_bg_changed)
         self._fit_combo.currentIndexChanged.connect(self._on_fit_changed)
         self._opacity_combo.currentIndexChanged.connect(self._on_opacity_changed)
+
+    def _cleanup(self):
+        """停止定时器，防止页面销毁后 timer 触发。"""
+        if hasattr(self, '_device_timer'):
+            self._device_timer.stop()
 
     def _update_img_row(self):
         """根据当前背景选项显示/隐藏图片选择行"""
