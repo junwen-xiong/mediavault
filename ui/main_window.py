@@ -541,6 +541,14 @@ class MainWindow(QMainWindow):
         flush_buffered_logs()
         self._loading.show()
 
+        # 先停掉正在运行的服务，防止子进程残留占端口
+        server = self._pages.get("server")
+        if server and hasattr(server, '_stop'):
+            try:
+                server._stop()
+            except Exception:
+                pass
+
         # 全清所有页面
         self._pages.clear()
         widgets = [self._stack.widget(i) for i in range(self._stack.count())]
