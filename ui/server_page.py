@@ -119,6 +119,16 @@ class ServerPage(QWidget):
         self._device_timer.start(10000)
         self._poll_devices()
 
+        # 页面销毁时安全清理
+        self.destroyed.connect(self._cleanup)
+
+    def _cleanup(self):
+        """停止定时器，防止页面销毁后 timer 触发。"""
+        if hasattr(self, '_device_timer'):
+            self._device_timer.stop()
+        # QNetworkAccessManager 是 widget 的子对象，自动随 widget 销毁。
+        # 进行中的请求也会自动中止。
+
         # ── 按钮行 ──
         btn_row = QHBoxLayout()
         btn_row.setSpacing(10)

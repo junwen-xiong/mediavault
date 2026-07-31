@@ -233,6 +233,13 @@ class MediaPage(QWidget):
         if not library.current_id():
             return
 
+        # 停止旧的加载线程，防止信号竞争
+        old = getattr(self, '_loader', None)
+        if old is not None and old.isRunning():
+            old.loaded.disconnect()
+            old.quit()
+            old.wait(1000)
+
         media_type = self._media_type
 
         class _L(QThread):
@@ -252,6 +259,7 @@ class MediaPage(QWidget):
 
         self._loader = _L(self)
         self._loader.loaded.connect(self._on_series_loaded)
+        self._loader.finished.connect(self._loader.deleteLater)
         self._loader.start()
 
     def _on_series_loaded(self, series, tag_names):

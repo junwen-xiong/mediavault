@@ -280,6 +280,13 @@ class DbPage(QWidget):
 
     def _load_stats(self):
         """后台查总数+失效数（轻量查询）。"""
+        # 停止旧的加载线程，防止信号竞争
+        old = getattr(self, '_loader', None)
+        if old is not None and old.isRunning():
+            old.loaded.disconnect()
+            old.quit()
+            old.wait(1000)
+
         media_type = self._media_type
 
         class _L(QThread):
@@ -303,6 +310,7 @@ class DbPage(QWidget):
 
         self._loader = _L(self)
         self._loader.loaded.connect(lambda t, b: self._st.setText(f"共 {t} 条, 失效 {b} 条"))
+        self._loader.finished.connect(self._loader.deleteLater)
         self._loader.start()
 
     def _load(self):
@@ -656,6 +664,11 @@ class DbPage(QWidget):
 
     def _start_repair(self, opts: dict):
         """启动修复工作线程。"""
+        # 防止重复启动（用户双击修复按钮等场景）
+        if hasattr(self, '_repair_worker') and self._repair_worker is not None:
+            if self._repair_worker.isRunning():
+                self._st.setText("修复已在运行中，请等待完成")
+                return
         if self._media_type == "video":
             video_dir = os.path.join(self._root, "video")
             if not os.path.isdir(video_dir):
@@ -753,6 +766,7 @@ class DbPage(QWidget):
             pd.finish("\n".join(parts))
         else:
             pd.finish(f"修复出错: {result}")
+        self._repair_worker = None
         self._load()
 
     # ══════════════════════════════════════════════════════════════
