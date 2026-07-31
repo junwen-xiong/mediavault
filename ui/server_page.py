@@ -144,7 +144,7 @@ class ServerPage(QWidget):
             }}
             QPushButton:hover {{ border-color: {C['scene_video']}; color: {C['scene_video']}; }}
         """)
-        open_btn.clicked.connect(lambda: os.startfile("http://localhost/"))
+        open_btn.clicked.connect(lambda: os.startfile("http://localhost:8000/"))
         btn_row.addWidget(open_btn)
 
         btn_row.addStretch()
@@ -471,7 +471,7 @@ class ServerPage(QWidget):
         self._status_text.setText("运行中")
         self._status_text.setStyleSheet(
             f"color: {C['accent']}; font-size: 14px; font-weight: 500; background: transparent;")
-        self._url_text.setText("http://localhost/")
+        self._url_text.setText("http://localhost:8000/")
         self._url_text.setStyleSheet(f"color: {C['text']}; font-size: 12px; background: transparent;")
 
     def _stop(self):
