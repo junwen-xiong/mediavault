@@ -75,8 +75,9 @@ def add_one(path: str, md5_val: str, **kw) -> Optional[str]:
             session.add(video)
             session.commit()
             return vid
-        except Exception:
+        except Exception as e:
             session.rollback()
+            _log.debug("add_one 失败(可能重复): %s: %s", os.path.basename(path)[:60], e)
             return None
 
 
@@ -116,8 +117,9 @@ def add_batch(items: list[dict]) -> int:
                 session.add(video)
                 session.flush()
                 ok += 1
-            except Exception:
+            except Exception as e:
                 session.rollback()
+                _log.debug("add_batch 单条插入失败: %s", e)
         if ok:
             session.commit()
     return ok

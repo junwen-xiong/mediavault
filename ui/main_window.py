@@ -18,7 +18,9 @@ def _load_prefs() -> dict:
     try:
         with open(PREFS, encoding="utf-8") as f:
             return json.load(f)
-    except Exception:
+    except Exception as e:
+        import logging
+        logging.getLogger("main").debug("加载 prefs.json 失败: %s", e)
         return {}
 
 
@@ -199,8 +201,9 @@ class MainWindow(QMainWindow):
         if server and hasattr(server, '_stop'):
             try:
                 server._stop()
-            except Exception:
-                pass
+            except Exception as e:
+                import logging
+                logging.getLogger("main").debug("closeEvent 停止服务失败: %s", e)
         event.accept()
 
     def _fix_to_frameless(self):

@@ -134,8 +134,10 @@ def capture_thumb(video_path: str, thumb_path: str, width: int = 1080) -> bool:
                 os.remove(thumb_path)
             except OSError:
                 pass
-        except (subprocess.TimeoutExpired, Exception):
-            pass
+        except subprocess.TimeoutExpired:
+            _log.warning("capture_thumb 超时: %s (seek=%s)", os.path.basename(video_path), seek)
+        except Exception as e:
+            _log.warning("capture_thumb 失败: %s (seek=%s): %s", os.path.basename(video_path), seek, e)
     return False
 
 
@@ -149,8 +151,8 @@ def _get_video_duration_inner(video_path: str) -> float:
             frames = cap.get(cv2.CAP_PROP_FRAME_COUNT)
             if fps > 0 and frames > 0:
                 return frames / fps / 60
-    except Exception:
-        pass
+    except Exception as e:
+        _log.debug("cv2 时长检测失败: %s: %s", os.path.basename(video_path), e)
     finally:
         if cap is not None:
             cap.release()

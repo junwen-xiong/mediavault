@@ -3,6 +3,7 @@ _log = logging.getLogger("fileops")
 try:
     from send2trash import send2trash as _trash
 except ImportError:
+    _log.warning("send2trash 未安装，回收站退化为永久删除！pip install send2trash")
     _trash = os.remove
 from components.fileops.rename import compute_name, rename_file, batch_rename
 

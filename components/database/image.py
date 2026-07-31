@@ -64,8 +64,9 @@ def add_one(path: str, name: str, fingerprint: str, **kw) -> Optional[str]:
             session.add(album)
             session.commit()
             return aid
-        except Exception:
+        except Exception as e:
             session.rollback()
+            _log.debug("add_one 失败(可能重复): %s: %s", name[:60], e)
             return None
 
 

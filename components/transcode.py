@@ -395,8 +395,8 @@ def generate_hls(vid: str, filepath: str) -> str | None:
             try:
                 from components.database.video import update_one
                 update_one(vid, hls_path=playlist)
-            except Exception:
-                pass
+            except Exception as e:
+                _log.warning("HLS完成后写入DB失败 vid=%s: %s", vid, e)
             return playlist
         _log.warning("HLS失败: %s", os.path.basename(filepath)[:50])
     except Exception as e:
@@ -477,13 +477,13 @@ def pre_transcode(vid: str, filepath: str, vcodec: str, acodec: str,
                 try:
                     from components.database.video import update_one
                     update_one(vid, cache_path=dst)
-                except Exception:
-                    pass
+                except Exception as e:
+                    _log.warning("预转码后写入DB失败 vid=%s: %s", vid, e)
             else:
                 try:
                     os.remove(dst)
-                except OSError:
-                    pass
+                except OSError as e:
+                    _log.debug("清理失败转码文件失败: %s: %s", dst, e)
             _transcode_sem.release()
 
     if wait:

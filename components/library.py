@@ -519,8 +519,8 @@ def _ensure_loaded():
     target = last_id if last_id and any(l["id"] == last_id for l in libs) else libs[0]["id"]
     try:
         switch(target)
-    except Exception:
-        pass
+    except Exception as e:
+        _log.warning("自动恢复上次打开的库失败: %s", e)
 
 
 _ensure_loaded()
