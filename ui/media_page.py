@@ -29,6 +29,14 @@ from ui.widgets.series_dialog import SeriesDialog, extract_episode, _AppendConfi
 PAGE_SIZE = 100
 
 
+def _safe_startfile(path: str):
+    """安全打开文件/文件夹，失败时静默忽略（文件可能已被移动或删除）。"""
+    try:
+        os.startfile(path)
+    except OSError:
+        pass
+
+
 
 class MediaPage(QWidget):
     """媒体管理页 — 视频/图集通用，内嵌系列管理。"""
@@ -427,7 +435,7 @@ class MediaPage(QWidget):
 
         play = QPushButton("播放"); play.setFixedWidth(56); play.setCursor(Qt.PointingHandCursor)
         play.setStyleSheet(f"QPushButton {{ background:transparent; border:none; color:{C['accent']}; font-size:12px; }} QPushButton:hover {{ color:{C['white']}; }}")
-        play.clicked.connect(lambda checked=False, p=entry["path"]: os.startfile(p))
+        play.clicked.connect(lambda checked=False, p=entry["path"]: _safe_startfile(p))
         lo.addWidget(play)
 
         edit = QPushButton("改"); edit.setFixedWidth(32); edit.setCursor(Qt.PointingHandCursor)
@@ -464,7 +472,7 @@ class MediaPage(QWidget):
 
         preview = QPushButton("浏览"); preview.setFixedWidth(56); preview.setCursor(Qt.PointingHandCursor)
         preview.setStyleSheet(f"QPushButton {{ background:transparent; border:none; color:{C['accent']}; font-size:12px; }} QPushButton:hover {{ color:{C['white']}; }}")
-        preview.clicked.connect(lambda checked=False, p=entry["path"]: os.startfile(p))
+        preview.clicked.connect(lambda checked=False, p=entry["path"]: _safe_startfile(p))
         lo.addWidget(preview)
 
         edit = QPushButton("改"); edit.setFixedWidth(32); edit.setCursor(Qt.PointingHandCursor)

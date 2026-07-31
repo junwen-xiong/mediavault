@@ -52,6 +52,14 @@ from ui.widgets.tag_picker import TagPicker
 
 _log = get_logger("import")
 
+
+def _safe_startfile(path: str):
+    """安全打开文件/文件夹，失败时静默忽略（文件可能已被移动或删除）。"""
+    try:
+        os.startfile(path)
+    except OSError:
+        pass
+
 GROUP_PAGE_SIZE = 10  # 入库页每页显示 10 个文件夹组
 
 
@@ -394,6 +402,7 @@ class ImportPage(QWidget):
         # 图集勾选状态 + 标签（必须在 __init__ 初始化，不能在 _build_image_tab）
         self._album_mgr = CheckManager()
         self._album_tags: dict[str, list] = {}
+        self._album_pickers: dict[str, object] = {}  # 图集内联 TagPicker，初始化防止 AttributeError
 
         try:
             self._tag_tree = {}
@@ -417,6 +426,7 @@ class ImportPage(QWidget):
         self._scan_worker: Optional[BatchWorker] = None
         self._import_worker: Optional[LongWorker] = None
         self._import_busy = False
+        self._img_import_busy = False
         self._img_scan_busy = False
         self._img_scan_worker: Optional[LongWorker] = None
         self._album_import_worker: Optional[LongWorker] = None
@@ -889,12 +899,15 @@ class ImportPage(QWidget):
         try:
             for fn in sorted(os.listdir(folder)):
                 if fn.lower().endswith(img_exts):
-                    os.startfile(os.path.join(folder, fn))
+                    _safe_startfile(os.path.join(folder, fn))
                     return
         except OSError:
             pass
         # 没找到图片，回退到打开文件夹
-        os.startfile(folder)
+        try:
+            os.startfile(folder)
+        except OSError:
+            QMessageBox.information(self, "提示", "无法打开文件夹，可能已被移动或删除")
 
     def _edit_album_tags(self, album: dict):
         """单个图集修改标签 — 内联 TagPicker，无弹窗"""
@@ -930,6 +943,12 @@ class ImportPage(QWidget):
 
     def _do_album_import(self, albums: list[dict]):
         """弹窗显示逐条图集入库进度"""
+        if self._img_import_busy:
+            _log.warning("图集入库: 已有入库任务进行中")
+            return
+        self._img_import_busy = True
+        self._img_import_btn.setEnabled(False)
+
         total = len(albums)
         progress_dlg = ImportProgressDialog(self, total, "图集入库中...")
         progress_dlg._import_active = True
@@ -946,31 +965,45 @@ class ImportPage(QWidget):
                 report(done_t, total_t, info)
             return ingest_albums(albums, on_album=_on_album)
 
+        def _dlg_ok():
+            """检查进度弹窗是否仍然存活。"""
+            try:
+                _ = progress_dlg.isVisible()
+                return True
+            except RuntimeError:
+                return False
+
         def on_progress(done_t, total_t, info):
-            if isinstance(info, dict):
+            if isinstance(info, dict) and _dlg_ok():
                 info.setdefault("filename", info.get("name", "?"))
                 progress_dlg.append_log(done_t, total_t, info)
 
         def on_done(result):
-            progress_dlg._import_active = False
-            if isinstance(result, dict):
-                progress_dlg.set_done(result)
-                self._img_st.setText(f"入库完成: {result.get('ok', 0)}/{total}")
-                self._img_st.setStyleSheet("color: green; font-size: 12px;")
-                imported = {a["path"] for a in albums}
-                self._albums = [a for a in self._albums if a["path"] not in imported]
-                self._album_mgr.clear()
-                self._img_batch_picker.setVisible(len(self._albums) > 0)
-                self._img_import_btn.setVisible(len(self._albums) > 0)
-                self._show_album_list()
-                if dup_collector:
-                    _show_dup_dialog(self, dup_collector)
+            self._img_import_busy = False
+            self._img_import_btn.setEnabled(True)
+            if _dlg_ok():
+                progress_dlg._import_active = False
+                if isinstance(result, dict):
+                    progress_dlg.set_done(result)
+                    self._img_st.setText(f"入库完成: {result.get('ok', 0)}/{total}")
+                    self._img_st.setStyleSheet("color: green; font-size: 12px;")
+                    imported = {a["path"] for a in albums}
+                    self._albums = [a for a in self._albums if a["path"] not in imported]
+                    self._album_mgr.clear()
+                    self._img_batch_picker.setVisible(len(self._albums) > 0)
+                    self._img_import_btn.setVisible(len(self._albums) > 0)
+                    self._show_album_list()
+                    if dup_collector:
+                        _show_dup_dialog(self, dup_collector)
 
         def on_error(msg):
-            progress_dlg._import_active = False
-            progress_dlg._log.append(
-                f'<span style="color:#e94560;">错误: {msg}</span>')
-            progress_dlg._close_btn.setVisible(True)
+            self._img_import_busy = False
+            self._img_import_btn.setEnabled(True)
+            if _dlg_ok():
+                progress_dlg._import_active = False
+                progress_dlg._log.append(
+                    f'<span style="color:#e94560;">错误: {msg}</span>')
+                progress_dlg._close_btn.setVisible(True)
 
         # 断开旧 worker 信号
         if self._album_import_worker is not None:
@@ -1082,10 +1115,14 @@ class ImportPage(QWidget):
                     from components.models import Video
                     from sqlmodel import select
                     with get_session("video") as session:
-                        rows = session.exec(
-                            select(Video.quick_hash).where(Video.quick_hash.in_(qh_list))
-                        ).all()
-                    existing_qh = set(rows)
+                        # 分批查询，避免超过 SQLite IN 子句 ~32766 变量限制
+                        CHUNK = 500
+                        for i in range(0, len(qh_list), CHUNK):
+                            chunk = qh_list[i:i + CHUNK]
+                            rows = session.exec(
+                                select(Video.quick_hash).where(Video.quick_hash.in_(chunk))
+                            ).all()
+                            existing_qh.update(rows)
                 # full MD5 确认
                 md5_list = [f["md5"] for f in results if f["md5"] and f["qh"] in existing_qh]
                 full_existing = hashes_exist(md5_list) if md5_list else set()
@@ -1119,6 +1156,10 @@ class ImportPage(QWidget):
                 # 后台生成缩略图
                 self._generate_thumbs()
 
+            # 清理旧 worker
+            old_sw = getattr(self, '_scan_worker', None)
+            if old_sw is not None:
+                old_sw.deleteLater()
             self._scan_worker = BatchWorker(tasks)
             self._scan_worker.signals.progress.connect(on_progress)
             self._scan_worker.signals.finished.connect(on_hashes_done)
@@ -1184,6 +1225,9 @@ class ImportPage(QWidget):
             self._st.setStyleSheet("color: green; font-size: 12px;")
             self._show()
 
+        old_tw = getattr(self, '_thumb_worker', None)
+        if old_tw is not None:
+            old_tw.deleteLater()
         self._thumb_worker = BatchWorker(tasks)
         self._thumb_worker.signals.progress.connect(on_thumb_progress)
         self._thumb_worker.signals.finished.connect(on_thumb_done)
@@ -1437,7 +1481,7 @@ class ImportPage(QWidget):
                 QPushButton {{ background-color: transparent; border: 1px solid #60a5fa; color: #60a5fa; font-size: 12px; border-radius: 4px; padding: 2px 8px; }}
                 QPushButton:hover {{ background-color: #60a5fa; color: #fff; }}
             """)
-            play_btn.clicked.connect(lambda checked, p=fp: os.startfile(p))
+            play_btn.clicked.connect(lambda checked, p=fp: _safe_startfile(p))
             layout.addWidget(play_btn)
 
             del_btn = QPushButton("🗑")
@@ -1480,7 +1524,7 @@ class ImportPage(QWidget):
                 QPushButton {{ background-color: transparent; border: 1px solid #60a5fa; color: #60a5fa; font-size: 12px; border-radius: 4px; padding: 2px 8px; }}
                 QPushButton:hover {{ background-color: #60a5fa; color: #fff; }}
             """)
-            play_btn.clicked.connect(lambda checked, p=fp: os.startfile(p))
+            play_btn.clicked.connect(lambda checked, p=fp: _safe_startfile(p))
             layout.addWidget(play_btn)
 
             del_btn = QPushButton("🗑")
@@ -1524,7 +1568,7 @@ class ImportPage(QWidget):
                 QPushButton {{ background-color: transparent; border: 1px solid #60a5fa; color: #60a5fa; font-size: 12px; border-radius: 4px; padding: 2px 8px; }}
                 QPushButton:hover {{ background-color: #60a5fa; color: #fff; }}
             """)
-            play_btn.clicked.connect(lambda checked, p=fp: os.startfile(p))
+            play_btn.clicked.connect(lambda checked, p=fp: _safe_startfile(p))
             layout.addWidget(play_btn)
 
             del_btn = QPushButton("🗑")
@@ -1754,42 +1798,53 @@ class ImportPage(QWidget):
         def task(report):
             return ingest_files(new_files, on_file=report)
 
+        def _dlg_ok():
+            """检查进度弹窗是否仍然存活（防止窗口关闭后访问已销毁控件）。"""
+            try:
+                # 尝试访问 C++ 对象属性，已销毁则抛出 RuntimeError
+                _ = progress_dlg.isVisible()
+                return True
+            except RuntimeError:
+                return False
+
         def on_progress(done_t, total_t, info):
             """逐条进度回调（主线程，由 signal 调度）"""
-            if isinstance(info, dict):
+            if isinstance(info, dict) and _dlg_ok():
                 progress_dlg.append_log(done_t, total_t, info)
 
         def on_done(result):
             """入库完成（主线程）"""
             self._import_busy = False
             self._import_btn.setEnabled(True)
-            progress_dlg._import_active = False
-            if isinstance(result, dict):
-                progress_dlg.set_done(result)
-                self._st.setText(
-                    f"入库完成: {result.get('ok', 0)}/{total}")
-                self._st.setStyleSheet("color: green; font-size: 12px;")
-                for f in new_files:
-                    f["exists"] = True
-                # 重新扫描目录，已入库文件自动消失
-                self._scan()
-                self._show()
-            else:
-                # 异常情况
-                progress_dlg._title.setText("入库失败")
-                progress_dlg._title.setStyleSheet(
-                    "font-size: 16px; font-weight: bold; color: #e94560;")
-                progress_dlg._close_btn.setVisible(True)
-                self._st.setText("入库失败")
-                self._st.setStyleSheet("color: red; font-size: 12px;")
+            if _dlg_ok():
+                progress_dlg._import_active = False
+                if isinstance(result, dict):
+                    progress_dlg.set_done(result)
+                    self._st.setText(
+                        f"入库完成: {result.get('ok', 0)}/{total}")
+                    self._st.setStyleSheet("color: green; font-size: 12px;")
+                    for f in new_files:
+                        f["exists"] = True
+                    # 重新扫描目录，已入库文件自动消失
+                    self._scan()
+                    self._show()
+                else:
+                    # 异常情况
+                    progress_dlg._title.setText("入库失败")
+                    progress_dlg._title.setStyleSheet(
+                        "font-size: 16px; font-weight: bold; color: #e94560;")
+                    progress_dlg._close_btn.setVisible(True)
+                    self._st.setText("入库失败")
+                    self._st.setStyleSheet("color: red; font-size: 12px;")
 
         def on_error(msg):
             self._import_busy = False
             self._import_btn.setEnabled(True)
-            progress_dlg._import_active = False
-            progress_dlg._log.append(
-                f'<span style="color:#e94560;">错误: {msg}</span>')
-            progress_dlg._close_btn.setVisible(True)
+            if _dlg_ok():
+                progress_dlg._import_active = False
+                progress_dlg._log.append(
+                    f'<span style="color:#e94560;">错误: {msg}</span>')
+                progress_dlg._close_btn.setVisible(True)
 
         # 断开旧 worker 信号
         if self._import_worker is not None:
@@ -1866,7 +1921,7 @@ def _show_dup_dialog(parent, dup_details: list[dict]):
         # ── 左: 新图（源文件）──
         src_col = _make_image_card(
             src_path, f"新导入: {src_name}", "#60a5fa", "源文件",
-            lambda p=src_path: os.startfile(p) if p and os.path.exists(p) else None,
+            lambda p=src_path: _safe_startfile(p) if p and os.path.exists(p) else None,
             lambda p=src_path, r=row: _do_delete_file(p, r),
         )
         rl.addWidget(src_col, 1)
@@ -1883,8 +1938,8 @@ def _show_dup_dialog(parent, dup_details: list[dict]):
             exist_thumb or exist_path,
             f"库中: {d.get('album_name', '?')} / {exist_name}",
             "#e9a040", "库中已有",
-            lambda p=exist_path: os.startfile(p) if p and os.path.exists(p) else (
-                os.startfile(exist_thumb) if exist_thumb and os.path.exists(exist_thumb) else None
+            lambda p=exist_path: _safe_startfile(p) if p and os.path.exists(p) else (
+                _safe_startfile(exist_thumb) if exist_thumb and os.path.exists(exist_thumb) else None
             ),
             lambda r=row, eid=exist_image_id, aid=d.get('album_id',''):
                 _do_delete_existing(eid, aid, r, parent),

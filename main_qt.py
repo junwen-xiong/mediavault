@@ -32,6 +32,20 @@ def main():
 
     threading.excepthook = _log_hook
 
+    # ── 主线程异常钩子 —— PySide6 信号槽异常默认直接终止进程，改为记录日志 ──
+    _orig_excepthook = sys.excepthook
+
+    def _qt_excepthook(exc_type, exc_value, exc_tb):
+        import logging
+        _log = logging.getLogger("main")
+        _log.critical(
+            "Unhandled exception in main thread:\n%s",
+            "".join(traceback.format_exception(exc_type, exc_value, exc_tb)),
+        )
+        _orig_excepthook(exc_type, exc_value, exc_tb)
+
+    sys.excepthook = _qt_excepthook
+
     # ── 初始化日志 ──
     from log import get_logger
     _log = get_logger("main_qt")
