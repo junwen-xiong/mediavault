@@ -19,7 +19,8 @@ class ServerPage(QWidget):
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self._server = None          # subprocess.Popen (dev) or None (frozen)
+        self._server = None          # subprocess.Popen: FastAPI (dev)
+        self._nginx = None           # subprocess.Popen: nginx (dev)
         self._server_thread = None   # Thread (frozen mode)
         self._uvicorn_srv = None     # uvicorn.Server (frozen mode)
 
@@ -144,7 +145,7 @@ class ServerPage(QWidget):
             }}
             QPushButton:hover {{ border-color: {C['scene_video']}; color: {C['scene_video']}; }}
         """)
-        open_btn.clicked.connect(lambda: os.startfile("http://localhost:8000/"))
+        open_btn.clicked.connect(lambda: os.startfile("http://localhost/"))
         btn_row.addWidget(open_btn)
 
         btn_row.addStretch()
@@ -454,7 +455,24 @@ class ServerPage(QWidget):
                     self._server.wait(timeout=1)
                 except Exception:
                     pass
-            server_py = os.path.join(os.path.dirname(os.path.dirname(__file__)), "server.py")
+
+            # ── 1. 启动 nginx（端口 80 → proxy_pass :8000）──
+            _root = os.path.dirname(os.path.dirname(__file__))
+            nginx_dir = os.path.join(_root, "nginx")
+            nginx_exe = os.path.join(nginx_dir, "nginx.exe")
+            nginx_conf = os.path.join(nginx_dir, "conf", "nginx.conf")
+            if os.path.exists(nginx_exe):
+                try:
+                    self._nginx = subprocess.Popen(
+                        [nginx_exe, "-p", nginx_dir, "-c", nginx_conf],
+                        stdout=subprocess.DEVNULL,
+                        stderr=subprocess.DEVNULL)
+                except Exception as e:
+                    self._status_text.setText(f"nginx 启动失败: {e}")
+                    return
+
+            # ── 2. 启动 FastAPI（端口 8000）──
+            server_py = os.path.join(_root, "server.py")
             from components.library import DATA_DIR
             log_file = os.path.join(DATA_DIR, "logs", "server.log")
             os.makedirs(os.path.dirname(log_file), exist_ok=True)
@@ -471,7 +489,7 @@ class ServerPage(QWidget):
         self._status_text.setText("运行中")
         self._status_text.setStyleSheet(
             f"color: {C['accent']}; font-size: 14px; font-weight: 500; background: transparent;")
-        self._url_text.setText("http://localhost:8000/")
+        self._url_text.setText("http://localhost/")
         self._url_text.setStyleSheet(f"color: {C['text']}; font-size: 12px; background: transparent;")
 
     def _stop(self):
@@ -485,6 +503,14 @@ class ServerPage(QWidget):
         else:
             if self._server and self._server.poll() is None:
                 self._server.terminate()
+            # 关闭 nginx
+            if self._nginx and self._nginx.poll() is None:
+                self._nginx.terminate()
+                try:
+                    self._nginx.wait(timeout=3)
+                except Exception:
+                    pass
+            self._nginx = None
             if getattr(self, '_log_file', None):
                 try: self._log_file.close()
                 except Exception: pass
