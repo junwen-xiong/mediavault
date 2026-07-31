@@ -321,11 +321,13 @@ class MediaPage(QWidget):
         return entries, total
 
     def _render(self):
+        self.setUpdatesEnabled(False)
         self._clear_list()
         if not library.current_id():
             el = QLabel("请先创建或选择一个库")
             el.setStyleSheet(f"color:{C['muted']}; font-size:12px;")
             self._list_layout.addWidget(el)
+            self.setUpdatesEnabled(True)
             return
 
         entries, total = self._do_query()
@@ -355,6 +357,7 @@ class MediaPage(QWidget):
             self._list_layout.addWidget(el)
             self._page_nav.update_state(0, 1)
             self.st.setText("共 0 条 | 筛选 0 条")
+            self.setUpdatesEnabled(True)
             return
 
         # 批量检查文件是否存在（避免每行一个文件系统调用）
@@ -371,6 +374,7 @@ class MediaPage(QWidget):
         self._list_layout.addStretch()
         self._page_nav.update_state(self._page, tp)
         self.st.setText(f"共 {total} 条 | 第{self._page + 1}/{tp}页")
+        self.setUpdatesEnabled(True)
 
     def _on_search_text_changed(self):
         """输入变化时重启防抖定时器，避免每次按键都查库。"""
