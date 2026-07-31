@@ -140,15 +140,20 @@ def capture_thumb(video_path: str, thumb_path: str, width: int = 1080) -> bool:
 
 
 def _get_video_duration_inner(video_path: str) -> float:
+    cap = None
     try:
         import cv2
         cap = cv2.VideoCapture(video_path)
         if cap.isOpened():
             fps = cap.get(cv2.CAP_PROP_FPS)
             frames = cap.get(cv2.CAP_PROP_FRAME_COUNT)
+            if fps > 0 and frames > 0:
+                return frames / fps / 60
+    except Exception:
+        pass
+    finally:
+        if cap is not None:
             cap.release()
-            if fps > 0 and frames > 0: return frames / fps / 60
-    except Exception: pass
     return 0.0
 
 

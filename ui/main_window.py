@@ -180,6 +180,19 @@ class MainWindow(QMainWindow):
         self._build()
         self._switch("import")
 
+        # ── 启动后流程：欢迎页 或 加载库数据 ──
+        from components import library
+        if not library.list_all():
+            QTimer.singleShot(300, lambda: self._startup_welcome())
+        else:
+            self._loading.setText("加载中...")
+            QTimer.singleShot(100, self._reload_all_pages)
+
+        # ── Windows 无边框处理 ──
+        import sys as _sys
+        if _sys.platform == 'win32':
+            self._fix_to_frameless()
+
     def closeEvent(self, event):
         """关闭窗口时停止后台服务，确保进程完全退出。"""
         server = self._pages.get("server")
@@ -189,17 +202,6 @@ class MainWindow(QMainWindow):
             except Exception:
                 pass
         event.accept()
-
-        from components import library
-        if not library.list_all():
-            QTimer.singleShot(300, lambda: self._startup_welcome())
-        else:
-            self._loading.setText("加载中...")
-            QTimer.singleShot(100, self._reload_all_pages)
-
-        import sys
-        if sys.platform == 'win32':
-            self._fix_to_frameless()
 
     def _fix_to_frameless(self):
         """去掉 WS_POPUP+WS_CAPTION，保留 WS_THICKFRAME → 无标题栏 + 贴靠生效"""

@@ -518,7 +518,11 @@ class SeriesPage(QWidget):
         except Exception as e:
             _log.error("rename_item failed: %s", e, exc_info=True)
             QMessageBox.critical(self, "错误", f"重命名异常: {e}")
+
+    def _unbind_item(self, row: int):
         """解绑单项。"""
+        if row < 0 or row >= len(self._all_items):
+            return
         item = self._all_items[row]
         from components.database.series import remove_from_series
         remove_from_series(item["item_id"], self._current_series,

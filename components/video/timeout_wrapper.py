@@ -90,6 +90,7 @@ def call_with_timeout(func, *args, _timeout=DEFAULT_TIMEOUT):
         if proc.is_alive():
             proc.kill()
             proc.join()
+        parent_conn.close()
         # 子进程中的异常重新抛出
         if isinstance(result, Exception):
             raise result

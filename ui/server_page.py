@@ -443,6 +443,19 @@ class ServerPage(QWidget):
         else:
             if self._server and self._server.poll() is None:
                 return
+            # 清理旧的 log file handle
+            if getattr(self, '_log_file', None):
+                try:
+                    self._log_file.close()
+                except Exception:
+                    pass
+                self._log_file = None
+            # 清理旧的僵尸子进程
+            if self._server and self._server.poll() is not None:
+                try:
+                    self._server.wait(timeout=1)
+                except Exception:
+                    pass
             server_py = os.path.join(os.path.dirname(os.path.dirname(__file__)), "server.py")
             from components.library import DATA_DIR
             log_file = os.path.join(DATA_DIR, "logs", "server.log")
