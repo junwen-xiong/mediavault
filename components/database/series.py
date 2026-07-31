@@ -145,6 +145,35 @@ def get_item_series(item_id: str, item_type: str = "video") -> list[str]:
             return list(session.exec(stmt).all())
 
 
+def get_items_series_batch(item_ids: list[str], item_type: str = "video"
+                           ) -> dict[str, list[str]]:
+    """批量查询多项所属的系列名。一次 DB 往返，返回 {item_id: [series_names]}。"""
+    if not item_ids:
+        return {}
+    if item_type == "video":
+        with get_session("video") as session:
+            stmt = (
+                select(VideoSeriesItem.video_id, VideoSeries.name)
+                .join(VideoSeries, VideoSeries.id == VideoSeriesItem.series_id)
+                .where(VideoSeriesItem.video_id.in_(item_ids))
+                .order_by(VideoSeries.name)
+            )
+            rows = session.exec(stmt).all()
+    else:
+        with get_session("image") as session:
+            stmt = (
+                select(ImageSeriesItem.album_id, ImageSeries.name)
+                .join(ImageSeries, ImageSeries.id == ImageSeriesItem.series_id)
+                .where(ImageSeriesItem.album_id.in_(item_ids))
+                .order_by(ImageSeries.name)
+            )
+            rows = session.exec(stmt).all()
+    result: dict[str, list[str]] = {iid: [] for iid in item_ids}
+    for item_id, name in rows:
+        result.setdefault(item_id, []).append(name)
+    return result
+
+
 def search_items(item_type: str, search: str = "",
                  page: int = 1, limit: int = 200) -> tuple[list[dict], int]:
     """搜索可用于绑定的视频或图集。"""

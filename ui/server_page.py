@@ -1,12 +1,13 @@
 """Web 服务页面 — QWidget 实现，替代 main.py 中的 ServerPage"""
 
-import os, sys, subprocess, shutil, threading, json, urllib.request
+import os, sys, subprocess, shutil, threading, json, time
 from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout,
                                 QLabel, QPushButton, QFrame,
                                 QFileDialog, QMessageBox,
                                 QGraphicsDropShadowEffect, QListWidget, QListWidgetItem)
-from PySide6.QtCore import Qt, QTimer
+from PySide6.QtCore import Qt, QTimer, QUrl
 from PySide6.QtGui import QColor
+from PySide6.QtNetwork import QNetworkAccessManager, QNetworkRequest, QNetworkReply
 from ui.widgets.controls import StyledComboBox, styled_button, GlassFrame
 from ui.styles import C, RGBA
 from ui.icons import get_icon
@@ -21,6 +22,11 @@ class ServerPage(QWidget):
         self._server = None          # subprocess.Popen (dev) or None (frozen)
         self._server_thread = None   # Thread (frozen mode)
         self._uvicorn_srv = None     # uvicorn.Server (frozen mode)
+
+        # 异步 HTTP 客户端（替代阻塞的 urllib）
+        self._nam = QNetworkAccessManager(self)
+        self._nam.finished.connect(self._on_http_reply)
+        self._speed_results = []  # 测速累积结果
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(24, 24, 24, 24)
@@ -332,36 +338,29 @@ class ServerPage(QWidget):
         except Exception as e:
             self._img_path_label.setText(f"失败: {e}")
 
-    def _speed_test(self):
-        """本地延时测试：10 次 ping 取平均"""
-        import time
-        self._speed_btn.setEnabled(False)
-        self._speed_label.setText("测试中...")
-        QTimer.singleShot(100, lambda: self._do_speed_pings(0, [], time.time()))
-
-    def _do_speed_pings(self, n, results, start):
-        import time
-        t0 = time.time()
-        try:
-            urllib.request.urlopen("http://localhost:8000/api/ping", timeout=3)
-            results.append((time.time() - t0) * 1000)
-        except Exception:
-            pass
-        if n < 9:
-            QTimer.singleShot(1000, lambda: self._do_speed_pings(n + 1, results, start))
-        else:
-            self._speed_btn.setEnabled(True)
-            if results:
-                avg = sum(results) / len(results)
-                self._speed_label.setText(f"平均 {avg:.0f}ms  最大 {max(results):.0f}ms  最小 {min(results):.0f}ms  ({len(results)}次)")
-            else:
-                self._speed_label.setText("测试失败")
-
     def _poll_devices(self):
-        """轮询 /api/devices 获取在线设备列表"""
+        """轮询 /api/devices 获取在线设备列表（异步，不阻塞 UI）。"""
+        self._nam.get(QNetworkRequest(QUrl("http://localhost:8000/api/devices")))
+
+    def _on_http_reply(self, reply: QNetworkReply):
+        """HTTP 响应统一分发。"""
+        path = reply.url().path()
+        if path == "/api/devices":
+            self._on_devices_reply(reply)
+        elif path == "/api/ping":
+            self._on_speed_ping_reply(reply)
+
+    def _on_devices_reply(self, reply: QNetworkReply):
+        """处理 /api/devices 响应。"""
+        if reply.error() != QNetworkReply.NoError:
+            if self._device_list.count() == 0:
+                item = QListWidgetItem("服务未启动")
+                item.setForeground(QColor(C["muted"]))
+                self._device_list.addItem(item)
+            reply.deleteLater()
+            return
         try:
-            req = urllib.request.Request("http://localhost:8000/api/devices")
-            data = json.loads(urllib.request.urlopen(req, timeout=3).read())
+            data = json.loads(reply.readAll().data().decode("utf-8"))
             self._device_list.clear()
             if not data.get("devices"):
                 item = QListWidgetItem("暂无设备连接")
@@ -379,6 +378,40 @@ class ServerPage(QWidget):
                 item = QListWidgetItem("服务未启动")
                 item.setForeground(QColor(C["muted"]))
                 self._device_list.addItem(item)
+        reply.deleteLater()
+
+    def _speed_test(self):
+        """本地延时测试：10 次异步 ping 取平均（非阻塞）。"""
+        self._speed_btn.setEnabled(False)
+        self._speed_label.setText("测试中...")
+        self._speed_results = []
+        self._speed_ping_count = 0
+        self._do_speed_ping()
+
+    def _do_speed_ping(self):
+        """发送一次异步 ping 请求。"""
+        self._speed_ping_start = time.time()
+        self._nam.get(QNetworkRequest(QUrl("http://localhost:8000/api/ping")))
+
+    def _on_speed_ping_reply(self, reply: QNetworkReply):
+        """处理单次 ping 响应。"""
+        elapsed = (time.time() - self._speed_ping_start) * 1000
+        if reply.error() == QNetworkReply.NoError:
+            self._speed_results.append(elapsed)
+        reply.deleteLater()
+
+        self._speed_ping_count += 1
+        if self._speed_ping_count < 10:
+            QTimer.singleShot(1000, self._do_speed_ping)
+        else:
+            self._speed_btn.setEnabled(True)
+            if self._speed_results:
+                avg = sum(self._speed_results) / len(self._speed_results)
+                self._speed_label.setText(
+                    f"平均 {avg:.0f}ms  最大 {max(self._speed_results):.0f}ms  "
+                    f"最小 {min(self._speed_results):.0f}ms  ({len(self._speed_results)}次)")
+            else:
+                self._speed_label.setText("测试失败")
 
     def _start(self):
         if getattr(sys, 'frozen', False):

@@ -238,8 +238,12 @@ ICONS: dict[str, str] = {
 }
 
 
+# ── 图标缓存：避免反复 SVG→QPixmap 渲染 ──
+_ICON_CACHE: dict[tuple[str, str, int], QPixmap] = {}
+
+
 def get_icon(name: str, color: str = "#ffffff", size: int = 20) -> QPixmap:
-    """获取 SVG 图标渲染后的 QPixmap。
+    """获取 SVG 图标渲染后的 QPixmap（带缓存）。
 
     Args:
         name: 图标名（见 ICONS keys）
@@ -249,6 +253,11 @@ def get_icon(name: str, color: str = "#ffffff", size: int = 20) -> QPixmap:
     Returns:
         渲染好的 QPixmap，失败时返回空白 QPixmap
     """
+    key = (name, color, size)
+    cached = _ICON_CACHE.get(key)
+    if cached is not None:
+        return cached
+
     svg = ICONS.get(name, "")
     if not svg:
         return QPixmap(size, size)
@@ -267,6 +276,7 @@ def get_icon(name: str, color: str = "#ffffff", size: int = 20) -> QPixmap:
     renderer.render(painter)
     painter.end()
 
+    _ICON_CACHE[key] = pixmap
     return pixmap
 
 

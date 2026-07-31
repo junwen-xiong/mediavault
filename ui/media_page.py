@@ -45,6 +45,13 @@ class MediaPage(QWidget):
 
         self._init_ui()
         self._init_config()
+
+        # 搜索防抖：输入停止 200ms 后才触发查询
+        self._search_timer = QTimer(self)
+        self._search_timer.setSingleShot(True)
+        self._search_timer.setInterval(200)
+        self._search_timer.timeout.connect(self._do_search)
+
         QTimer.singleShot(50, self._start_async_load)
 
     # ── UI ──
@@ -86,7 +93,7 @@ class MediaPage(QWidget):
             QLineEdit {{ background:{C['card']}; color:{C['text']};
             border:1px solid {C['border']}; border-radius:8px; padding:6px 12px; font-size:13px; }}
             QLineEdit:focus {{ border-color:{C['scene_video']}; }}""")
-        self.search_field.textChanged.connect(self._on_search)
+        self.search_field.textChanged.connect(self._on_search_text_changed)
         filter_row.addWidget(self.search_field)
 
         self.ft_lv1 = StyledComboBox(); self.ft_lv1.addItem("全部")
@@ -180,13 +187,8 @@ class MediaPage(QWidget):
         for k in self._tag_tree.keys():
             self.ft_lv1.addItem(k)
         self.ft_lv1.setCurrentText("全部"); self.ft_lv1.blockSignals(False)
+        # ft_lv2 标签列表由 _start_async_load 后台加载
         self.ft_lv2.blockSignals(True); self.ft_lv2.clear(); self.ft_lv2.addItem("全部")
-        try:
-            tags = [t["name"] for t in tag_list() if t.get("count", 0) > 0]
-        except Exception:
-            tags = []
-        for t in sorted(tags):
-            self.ft_lv2.addItem(t)
         self.ft_lv2.setCurrentText("全部"); self.ft_lv2.blockSignals(False)
         self.ft_lv3.blockSignals(True); self.ft_lv3.clear(); self.ft_lv3.addItem("全部")
         self.ft_lv3.setCurrentText("全部"); self.ft_lv3.blockSignals(False)
@@ -227,14 +229,14 @@ class MediaPage(QWidget):
         self._start_async_load()
 
     def _start_async_load(self):
-        """首次加载/切换类型时刷新系列列表 + 渲染第1页。"""
+        """首次加载/切换类型时后台加载系列列表 + 标签列表，然后渲染第1页。"""
         if not library.current_id():
             return
 
         media_type = self._media_type
 
         class _L(QThread):
-            loaded = QtSignal(list)
+            loaded = QtSignal(list, list)  # series, tag_names
             def run(self):
                 if media_type == "video":
                     from components.database.video import list_series as ls
@@ -242,15 +244,26 @@ class MediaPage(QWidget):
                 else:
                     from components.database.image import list_series as ls
                     series = ls()
-                self.loaded.emit(series)
+                try:
+                    tag_names = [t["name"] for t in tag_list() if t.get("count", 0) > 0]
+                except Exception:
+                    tag_names = []
+                self.loaded.emit(series, tag_names)
 
         self._loader = _L(self)
         self._loader.loaded.connect(self._on_series_loaded)
         self._loader.start()
 
-    def _on_series_loaded(self, series):
+    def _on_series_loaded(self, series, tag_names):
         self._series_list = series
         self._refresh_series_filter_ui()
+        # 填充标签下拉（后台加载，不阻塞 UI）
+        self.ft_lv2.blockSignals(True)
+        self.ft_lv2.clear(); self.ft_lv2.addItem("全部")
+        for t in sorted(tag_names):
+            self.ft_lv2.addItem(t)
+        self.ft_lv2.setCurrentText("全部")
+        self.ft_lv2.blockSignals(False)
         self._render()
 
     def _reload(self):
@@ -281,12 +294,13 @@ class MediaPage(QWidget):
                                          search=kw if mode == "名称" else "",
                                          tags=tags, sort="newest")
 
-        # series filter (Python, page-sized data)
+        # series filter — 批量查询（一次 DB 往返替代 N 次）
         sf = self._series_filter.currentText()
-        if sf and sf != "全部系列":
-            from components.database.series import get_item_series
-            it = self._media_type
-            entries = [e for e in entries if sf in get_item_series(e["id"], it)]
+        if sf and sf != "全部系列" and entries:
+            from components.database.series import get_items_series_batch
+            ids = [e["id"] for e in entries]
+            batch = get_items_series_batch(ids, self._media_type)
+            entries = [e for e in entries if sf in batch.get(e["id"], [])]
 
         return entries, total
 
@@ -327,15 +341,31 @@ class MediaPage(QWidget):
             self.st.setText("共 0 条 | 筛选 0 条")
             return
 
+        # 批量检查文件是否存在（避免每行一个文件系统调用）
+        missing = set()
         for e in entries:
-            row = self._create_row(e) if self._media_type == "video" else self._create_image_row(e)
+            p = e.get("path", "")
+            if p and not os.path.exists(p):
+                missing.add(p)
+
+        for e in entries:
+            row = self._create_row(e, e["path"] in missing) if self._media_type == "video" else self._create_image_row(e, e["path"] in missing)
             self._list_layout.addWidget(row)
 
         self._list_layout.addStretch()
         self._page_nav.update_state(self._page, tp)
         self.st.setText(f"共 {total} 条 | 第{self._page + 1}/{tp}页")
 
+    def _on_search_text_changed(self):
+        """输入变化时重启防抖定时器，避免每次按键都查库。"""
+        self._search_timer.start()
+
+    def _do_search(self):
+        """防抖定时器触发时执行实际查询。"""
+        self._page = 0; self._render()
+
     def _on_search(self):
+        """保留兼容：直接触发（清除按钮等场景）。"""
         self._page = 0; self._render()
 
     def _on_search_filter(self):
@@ -362,7 +392,7 @@ class MediaPage(QWidget):
             if w:
                 w.blockSignals(True); w.deleteLater()
 
-    def _create_row(self, entry: dict) -> QWidget:
+    def _create_row(self, entry: dict, missing: bool = False) -> QWidget:
         """视频行。"""
         row = QWidget(); row.setMinimumHeight(32)
         row.setStyleSheet("background-color:transparent;")
@@ -370,7 +400,7 @@ class MediaPage(QWidget):
 
         lo.addWidget(CheckCell(self._check_mgr, entry["id"]))
 
-        exists = os.path.exists(entry["path"])
+        exists = not missing
         fn = os.path.basename(entry["path"])
         fnl = QLabel(fn); fnl.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
         fnl.setStyleSheet(f"color:{C['danger'] if not exists else C['text']}; font-size:12px; background:transparent; border:none;")
@@ -399,7 +429,7 @@ class MediaPage(QWidget):
 
         return row
 
-    def _create_image_row(self, entry: dict) -> QWidget:
+    def _create_image_row(self, entry: dict, missing: bool = False) -> QWidget:
         """图集行。"""
         row = QWidget(); row.setMinimumHeight(32)
         row.setStyleSheet("background-color:transparent;")
@@ -407,7 +437,7 @@ class MediaPage(QWidget):
 
         lo.addWidget(CheckCell(self._check_mgr, entry["id"]))
 
-        exists = os.path.isdir(entry["path"])
+        exists = not missing
         name = entry.get("name") or os.path.basename(entry["path"])
         fnl = QLabel(name); fnl.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
         fnl.setStyleSheet(f"color:{C['danger'] if not exists else C['text']}; font-size:12px; background:transparent; border:none;")

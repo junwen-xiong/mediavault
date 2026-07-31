@@ -145,6 +145,11 @@ class DbPage(QWidget):
         self._media_type = "video"  # "video" | "image"
 
         self._build()
+        # 搜索防抖：输入停止 200ms 后才触发查询
+        self._search_timer = QTimer(self)
+        self._search_timer.setSingleShot(True)
+        self._search_timer.setInterval(200)
+        self._search_timer.timeout.connect(self._on_search)
         QTimer.singleShot(50, self._start_async_load)
 
     # ══════════════════════════════════════════════════════════════
@@ -179,7 +184,7 @@ class DbPage(QWidget):
         self._search = QLineEdit()
         self._search.setPlaceholderText("搜索...")
         self._search.setFixedWidth(250)
-        self._search.textChanged.connect(self._on_search)
+        self._search.textChanged.connect(self._on_search_text_changed)
         toolbar.addWidget(self._search)
 
         self._sel_bar = SelectionBar(self._mgr)
@@ -351,26 +356,39 @@ class DbPage(QWidget):
         header.setStyleSheet(f"color: {C['text_dim']}; font-size: 12px;")
         self._list_layout.insertWidget(self._list_layout.count() - 1, header)
 
+        # 批量检查文件是否存在
+        missing = set()
         for e in entries:
+            p = e.get("path", "")
+            if p and not os.path.exists(p):
+                missing.add(p)
+
+        for e in entries:
+            p = e.get("path", "")
             if self._media_type == "video":
-                self._list_layout.insertWidget(self._list_layout.count() - 1, self._build_video_row(e))
+                self._list_layout.insertWidget(self._list_layout.count() - 1, self._build_video_row(e, p in missing))
             else:
-                self._list_layout.insertWidget(self._list_layout.count() - 1, self._build_image_row(e))
+                self._list_layout.insertWidget(self._list_layout.count() - 1, self._build_image_row(e, p in missing))
 
         self._page_nav.update_state(self._page, tp)
         self._scroll.setVisible(True)
 
+    def _on_search_text_changed(self):
+        """输入变化时重启防抖定时器，避免每次按键都查库。"""
+        self._search_timer.start()
+
     def _on_search(self):
+        """防抖定时器触发 / 手动触发查询。"""
         self._mgr.clear()
         self._page = 0
         self._show()
 
-    def _build_video_row(self, e: dict) -> QFrame:
+    def _build_video_row(self, e: dict, missing: bool = False) -> QFrame:
         fn = os.path.basename(e["path"])
-        exists = os.path.exists(e["path"])
+        exists = not missing
         dur = f"{e.get('duration_min', 0):.1f}min" if e.get("duration_min") else "?"
         sz = f"{e.get('file_size', 0) / 1024 / 1024:.1f}MB" if e.get("file_size") else "?"
-        has_thumb = bool(e.get("thumb") and os.path.exists(e["thumb"]))
+        has_thumb = bool(e.get("thumb") and not missing and os.path.exists(e["thumb"]))
         color = C['text'] if exists else C['danger']
 
         row = QFrame()
@@ -442,9 +460,9 @@ class DbPage(QWidget):
 
         return row
 
-    def _build_image_row(self, e: dict) -> QFrame:
+    def _build_image_row(self, e: dict, missing: bool = False) -> QFrame:
         name = e.get("name") or os.path.basename(e["path"])
-        exists = os.path.isdir(e["path"])
+        exists = not missing
         cnt = e.get("image_count") or 0
         sz = f"{e.get('file_size', 0) / 1024 / 1024:.1f}MB" if e.get("file_size") else "?"
         color = C['text'] if exists else C['danger']

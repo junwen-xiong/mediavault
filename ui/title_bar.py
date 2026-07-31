@@ -8,7 +8,7 @@ from ui.icons import get_icon
 
 
 class GradientLabel(QLabel):
-    """渐变文字标签 — QLinearGradient 8 色对角渐变 + 流动动画"""
+    """渐变文字标签 — QLinearGradient 8 色对角渐变 + 流动动画（低频 + 缓存）"""
 
     # 8 色渐变停靠点（与 Web 端 logoShimmer 同款）
     _STOPS = [
@@ -27,40 +27,49 @@ class GradientLabel(QLabel):
         super().__init__(text, parent)
         self._font_size = font_size
         self._offset = 0.0  # 动画偏移 (0.0 ~ 1.0)
+        self._cache = None  # QPixmap 缓存
         self.setStyleSheet("background: transparent; border: none;")
+
+        # 预创建字体（避免 paintEvent 反复创建）
+        self._font = QFont("Microsoft YaHei", self._font_size)
+        self._font.setWeight(QFont.Bold)
 
         self._timer = QTimer(self)
         self._timer.timeout.connect(self._tick)
-        self._timer.start(40)  # ~25fps
+        self._timer.start(200)  # ~5fps（降低 5 倍 CPU 消耗，渐变流动仍然流畅）
 
     def _tick(self):
-        self._offset = (self._offset + 0.003) % 1.0
+        self._offset = (self._offset + 0.012) % 1.0
+        self._cache = None  # 使缓存失效
         self.update()
 
     def paintEvent(self, event):
-        painter = QPainter(self)
-        painter.setRenderHint(QPainter.Antialiasing)
-
-        font = QFont("Microsoft YaHei", self._font_size)
-        font.setWeight(QFont.Bold)
-        painter.setFont(font)
-
-        # 绘制渐变文字
         w = self.width()
         h = self.height()
         if w <= 0 or h <= 0:
             return
 
-        # 对角渐变，offset 偏移实现流动
-        grad = QLinearGradient(-w * 0.3, -h * 0.3, w * 1.3, h * 1.3)
-        grad.setSpread(QLinearGradient.RepeatSpread)
-        for pos, color in self._STOPS:
-            grad.setColorAt((pos + self._offset) % 1.0, QColor(color))
+        # 使用缓存 pixmap，避免重复渲染
+        if self._cache is None or self._cache.size() != self.size():
+            self._cache = QPixmap(self.size())
+            self._cache.fill(Qt.transparent)
+            p = QPainter(self._cache)
+            p.setRenderHint(QPainter.Antialiasing)
+            p.setFont(self._font)
 
-        pen = QPen()
-        pen.setBrush(grad)
-        painter.setPen(pen)
-        painter.drawText(self.rect(), Qt.AlignLeft | Qt.AlignVCenter, self.text())
+            grad = QLinearGradient(-w * 0.3, -h * 0.3, w * 1.3, h * 1.3)
+            grad.setSpread(QLinearGradient.RepeatSpread)
+            for pos, color in self._STOPS:
+                grad.setColorAt((pos + self._offset) % 1.0, QColor(color))
+
+            pen = QPen()
+            pen.setBrush(grad)
+            p.setPen(pen)
+            p.drawText(self.rect(), Qt.AlignLeft | Qt.AlignVCenter, self.text())
+            p.end()
+
+        painter = QPainter(self)
+        painter.drawPixmap(0, 0, self._cache)
         painter.end()
 
     def stop(self):
