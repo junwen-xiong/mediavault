@@ -206,6 +206,13 @@ class MainWindow(QMainWindow):
                 logging.getLogger("main").debug("closeEvent 停止服务失败: %s", e)
         event.accept()
 
+    def paintEvent(self, event):
+        """WM_NCACTIVATE 触发全窗口重绘时，第一笔先涂暗色——消除白闪"""
+        from PySide6.QtGui import QPainter
+        p = QPainter(self)
+        p.fillRect(event.rect(), QColor(C["bg"]))
+        p.end()
+
     def _fix_to_frameless(self):
         """去掉 WS_POPUP+WS_CAPTION，保留 WS_THICKFRAME → 无标题栏 + 贴靠生效"""
         import ctypes
