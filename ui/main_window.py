@@ -281,6 +281,7 @@ class MainWindow(QMainWindow):
         outer = QWidget()
         outer.setObjectName("outer")
         outer.setAttribute(Qt.WA_NoSystemBackground, True)
+        outer.setAutoFillBackground(True)
         outer.setStyleSheet(f"background-color: {C['bg']};")
         self.setCentralWidget(outer)
 
@@ -295,6 +296,8 @@ class MainWindow(QMainWindow):
         outer_layout.addWidget(self._title_bar)
 
         body = QWidget()
+        body.setAttribute(Qt.WA_NoSystemBackground, True)
+        body.setAutoFillBackground(True)
         body.setStyleSheet(f"background-color: {C['bg']};")
         body_layout = QHBoxLayout(body)
         body_layout.setContentsMargins(0, 0, 0, 0)
@@ -330,6 +333,8 @@ class MainWindow(QMainWindow):
     def _build_sidebar(self) -> QWidget:
         sidebar = QFrame()
         sidebar.setFixedWidth(225)
+        sidebar.setAttribute(Qt.WA_NoSystemBackground, True)
+        sidebar.setAutoFillBackground(True)
         sidebar.setStyleSheet(f"background-color: {C['sidebar']};")
 
         layout = QVBoxLayout(sidebar)
