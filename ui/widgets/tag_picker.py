@@ -90,9 +90,8 @@ class _TagPopup(QFrame):
     tags_confirmed = Signal(list)
 
     def __init__(self, selected: list[str], anchor=None, parent=None):
-        super().__init__(parent, Qt.Tool | Qt.FramelessWindowHint)
+        super().__init__(parent, Qt.Popup | Qt.FramelessWindowHint)
         self.setAttribute(Qt.WA_InputMethodEnabled, True)
-        self.setAttribute(Qt.WA_ShowWithoutActivating, False)
         self._selected = set(selected)
         self._all_tags: list[dict] = []
         self._tag_btns: dict[str, QPushButton] = {}
