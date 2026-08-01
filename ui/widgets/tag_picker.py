@@ -181,6 +181,10 @@ class _TagPopup(QFrame):
         self._render_grid()
 
     def _render_grid(self, filter_text: str = ""):
+        vbar = self._scroll.verticalScrollBar()
+        saved_scroll = vbar.value()
+
+        self.setUpdatesEnabled(False)
         # 清空
         for i in reversed(range(self._grid.count())):
             w = self._grid.itemAt(i).widget()
@@ -255,6 +259,8 @@ class _TagPopup(QFrame):
             self._grid.addWidget(btn, i // cols, i % cols)
 
         self._hint.setText(f"共 {len(tags)} 个标签")
+        self.setUpdatesEnabled(True)
+        vbar.setValue(saved_scroll)
 
     def _toggle(self, name: str):
         if name in self._selected:
