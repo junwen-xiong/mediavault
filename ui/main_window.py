@@ -173,8 +173,6 @@ class MainWindow(QMainWindow):
         # 原生窗口 → 贴靠生效；create() 后去掉 WS_CAPTION → 无标题栏
         self.setWindowFlags(Qt.Window)
         self.setAttribute(Qt.WA_TranslucentBackground)  # 让顶部边框透明
-        # QMainWindow 自身背景设为暗色——WM_NCACTIVATE 全窗重绘时不会露白
-        self.setStyleSheet(f"QMainWindow {{ background-color: {C['bg']}; }}")
 
         self._pages = {}
         self._nav_widgets = {}
@@ -207,13 +205,6 @@ class MainWindow(QMainWindow):
                 import logging
                 logging.getLogger("main").debug("closeEvent 停止服务失败: %s", e)
         event.accept()
-
-    def paintEvent(self, event):
-        """WM_NCACTIVATE 触发全窗口重绘时，第一笔先涂暗色——消除白闪"""
-        from PySide6.QtGui import QPainter
-        p = QPainter(self)
-        p.fillRect(event.rect(), QColor(C["bg"]))
-        p.end()
 
     def _fix_to_frameless(self):
         """去掉 WS_POPUP+WS_CAPTION，保留 WS_THICKFRAME → 无标题栏 + 贴靠生效"""
@@ -262,6 +253,14 @@ class MainWindow(QMainWindow):
             msg = wintypes.MSG.from_address(int(message))
         except Exception:
             return False, 0
+
+        # WM_ERASEBKGND: 返回1告诉Windows"已经擦了"，不用系统白底
+        if msg.message == 0x0014:
+            return True, 1
+
+        # WM_NCPAINT: 非客户区绘制——返回0让Windows跳过(我们用DWM管)
+        if msg.message == 0x0085:
+            return True, 0
 
         # WM_NCCALCSIZE: 非客户区缩到 0 → 白边消失
         if msg.message == 0x0083 and msg.wParam:
