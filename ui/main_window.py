@@ -235,6 +235,26 @@ class MainWindow(QMainWindow):
         m = MARGINS(0, 0, self._title_bar_h, 0)
         ctypes.windll.dwmapi.DwmExtendFrameIntoClientArea(hwnd, ctypes.byref(m))
 
+        # Win10/11 深色模式 — 禁 DWM 白色边框闪烁
+        DWMWA_USE_IMMERSIVE_DARK_MODE = 20
+        dark = ctypes.c_int(1)
+        ctypes.windll.dwmapi.DwmSetWindowAttribute(
+            hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE,
+            ctypes.byref(dark), ctypes.sizeof(dark))
+        # Win11 边框/标题栏颜色
+        try:
+            DWMWA_BORDER_COLOR = 34
+            DWMWA_CAPTION_COLOR = 35
+            border_color = ctypes.c_uint(0x00170E0A)  # #0a0e17 → COLORREF 0x00BBGGRR
+            ctypes.windll.dwmapi.DwmSetWindowAttribute(
+                hwnd, DWMWA_BORDER_COLOR,
+                ctypes.byref(border_color), ctypes.sizeof(border_color))
+            ctypes.windll.dwmapi.DwmSetWindowAttribute(
+                hwnd, DWMWA_CAPTION_COLOR,
+                ctypes.byref(border_color), ctypes.sizeof(border_color))
+        except Exception:
+            pass  # Win10 不支持这两个属性
+
     # ── WM_NCHITTEST：只补 HTCAPTION 让标题栏可拖拽贴靠 ─────
 
     def nativeEvent(self, eventType, message):
