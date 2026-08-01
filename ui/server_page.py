@@ -503,11 +503,25 @@ class ServerPage(QWidget):
         else:
             if self._server and self._server.poll() is None:
                 self._server.terminate()
-            # 关闭 nginx
+            # 关闭 nginx（优雅退出 + pidfile 兜底）
+            _root = os.path.dirname(os.path.dirname(__file__))
+            nginx_exe = os.path.join(_root, "nginx", "nginx.exe")
             if self._nginx and self._nginx.poll() is None:
-                self._nginx.terminate()
+                # 优先用 nginx -s quit 优雅关闭（会等请求处理完）
+                try:
+                    subprocess.run([nginx_exe, "-p", os.path.join(_root, "nginx"), "-s", "quit"],
+                                   timeout=5, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                except Exception:
+                    self._nginx.terminate()
                 try:
                     self._nginx.wait(timeout=3)
+                except Exception:
+                    pass
+            elif os.path.exists(nginx_exe):
+                # 兜底：self._nginx 已丢失（页面被重建过）
+                try:
+                    subprocess.run([nginx_exe, "-p", os.path.join(_root, "nginx"), "-s", "quit"],
+                                   timeout=5, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
                 except Exception:
                     pass
             self._nginx = None
