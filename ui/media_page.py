@@ -411,8 +411,6 @@ class MediaPage(QWidget):
             w = self._list_layout.takeAt(0).widget()
             if w:
                 w.blockSignals(True); w.deleteLater()
-        from PySide6.QtWidgets import QApplication
-        QApplication.instance().processEvents()
 
     def _create_row(self, entry: dict, missing: bool = False) -> QWidget:
         """视频行。"""

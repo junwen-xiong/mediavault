@@ -325,8 +325,6 @@ class DbPage(QWidget):
         while self._list_layout.count() > 1:
             item = self._list_layout.takeAt(0)
             if item.widget(): item.widget().deleteLater()
-        from PySide6.QtWidgets import QApplication
-        QApplication.instance().processEvents()
 
         # 检查筛选模式
         check_ids = getattr(self, '_check_filter_ids', None)
