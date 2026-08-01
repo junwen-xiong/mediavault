@@ -138,10 +138,11 @@ def make_main_window(variant=0):
         win.create()
         hwnd = int(win.winId())
         style = ctypes.windll.user32.GetWindowLongW(hwnd, -16)
+        style &= 0xFFFFFFFF
         style &= ~0x80000000   # remove WS_POPUP
         style &= ~0x00C00000   # remove WS_CAPTION
         style |= 0x00040000    # keep WS_THICKFRAME
-        ctypes.windll.user32.SetWindowLongW(hwnd, -16, style)
+        ctypes.windll.user32.SetWindowLongW(hwnd, -16, style & 0xFFFFFFFF)
         ctypes.windll.user32.SetWindowPos(hwnd, 0, 0, 0, 0, 0, 0x0002 | 0x0004 | 0x0020)
 
         class MARGINS(ctypes.Structure):
