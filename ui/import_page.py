@@ -769,8 +769,6 @@ class ImportPage(QWidget):
             item = self._img_list_layout.takeAt(0)
             if item.widget():
                 item.widget().deleteLater()
-        from PySide6.QtWidgets import QApplication
-        QApplication.instance().processEvents()
 
         if not self._albums:
             self._img_list_layout.addWidget(
@@ -1250,9 +1248,6 @@ class ImportPage(QWidget):
             if item.widget():
                 item.widget().deleteLater()
         self._file_pickers.clear()
-        # 立即处理延迟删除，防止旧 widget 的 QSS 缓存与新 widget 冲突
-        from PySide6.QtWidgets import QApplication
-        QApplication.instance().processEvents()
 
     def _show(self):
         self._show_pending = True
