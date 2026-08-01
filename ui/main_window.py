@@ -234,12 +234,23 @@ class MainWindow(QMainWindow):
         m = MARGINS(0, 0, self._title_bar_h, 0)
         ctypes.windll.dwmapi.DwmExtendFrameIntoClientArea(hwnd, ctypes.byref(m))
 
-        # DWM 沉浸深色模式——防止窗口边框在重绘时闪白
+        # DWM 深色模式 —— 标题栏 + 边框
         DWMWA_USE_IMMERSIVE_DARK_MODE = 20
         dark = ctypes.c_int(1)
         ctypes.windll.dwmapi.DwmSetWindowAttribute(
             hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE,
             ctypes.byref(dark), ctypes.sizeof(dark))
+        # Win11 边框/标题栏颜色 —— WS_THICKFRAME 重绘时不闪白
+        try:
+            DWMWA_BORDER_COLOR = 34
+            DWMWA_CAPTION_COLOR = 35
+            c = ctypes.c_uint(0x00170E0A)  # #0a0e17
+            ctypes.windll.dwmapi.DwmSetWindowAttribute(
+                hwnd, DWMWA_BORDER_COLOR, ctypes.byref(c), ctypes.sizeof(c))
+            ctypes.windll.dwmapi.DwmSetWindowAttribute(
+                hwnd, DWMWA_CAPTION_COLOR, ctypes.byref(c), ctypes.sizeof(c))
+        except Exception:
+            pass
 
     # ── WM_NCHITTEST：只补 HTCAPTION 让标题栏可拖拽贴靠 ─────
 
