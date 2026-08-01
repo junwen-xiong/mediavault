@@ -450,6 +450,7 @@ ffmpeg -i src -c:v libx264 -preset ultrafast -crf 23 -c:a aac -b:a 128k -movflag
 | `_render_index` 重复 key | `"media_type"` 出现两次，第二次覆盖 | 删冗余硬编码 |
 | 首页重复音乐卡 | 模板复制粘贴 | 删一份 |
 | `.tag-mini` CSS 孤立属性 | 历史遗留 bad merge | 清理 |
+| 主窗口白闪（2026-08-01） | `WA_TranslucentBackground` 让 Windows 先画白底，`_fix_to_frameless` 去标题栏后 DWM 玻璃层与 Qt 绘制不同步 | ①去掉 `WA_TranslucentBackground` + DWM 玻璃扩展(top=0) ②`WM_ERASEBKGND` 用暗色画刷 `FillRect` ③`DWMWA_USE_IMMERSIVE_DARK_MODE` 深色模式 ④主窗口/body/sidebar `autoFillBackground`+暗色调色板 |
 
 ## 注意事项
 1. **SQLModel session 用 get_session()** — 每次操作独立 session，不共享跨线程
