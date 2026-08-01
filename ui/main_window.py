@@ -175,6 +175,13 @@ class MainWindow(QMainWindow):
         self.setAttribute(Qt.WA_TranslucentBackground)  # 让顶部边框透明
         self.setAttribute(Qt.WA_NoSystemBackground, True)  # 禁系统白色背景
 
+        # 全局暗色调色板 —— WA_TranslucentBackground 下 Qt 擦除控件默认用白色，
+        # 设为暗色确保重绘间隙不闪白
+        dark_palette = self.palette()
+        dark_palette.setColor(dark_palette.Window, QColor(C["bg"]))
+        dark_palette.setColor(dark_palette.Base, QColor(C["bg"]))
+        self.setPalette(dark_palette)
+
         self._pages = {}
         self._nav_widgets = {}
         self._selected = "import"
