@@ -173,6 +173,7 @@ class MainWindow(QMainWindow):
         # 原生窗口 → 贴靠生效；create() 后去掉 WS_CAPTION → 无标题栏
         self.setWindowFlags(Qt.Window)
         self.setAttribute(Qt.WA_TranslucentBackground)  # 让顶部边框透明
+        self.setAttribute(Qt.WA_NoSystemBackground, True)  # 禁系统白色背景
 
         self._pages = {}
         self._nav_widgets = {}
@@ -279,6 +280,7 @@ class MainWindow(QMainWindow):
     def _build(self):
         outer = QWidget()
         outer.setObjectName("outer")
+        outer.setAttribute(Qt.WA_NoSystemBackground, True)
         outer.setStyleSheet(f"background-color: {C['bg']};")
         self.setCentralWidget(outer)
 
