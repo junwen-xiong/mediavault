@@ -162,12 +162,12 @@ class MediaPage(QWidget):
         self._list_layout.setContentsMargins(8, 8, 8, 8)
         self._list_layout.setAlignment(Qt.AlignTop)
 
-        scroll = QScrollArea()
-        scroll.setWidget(self._list_container)
-        scroll.setWidgetResizable(True)
-        scroll.setStyleSheet(f"""
+        self._scroll = QScrollArea()
+        self._scroll.setWidget(self._list_container)
+        self._scroll.setWidgetResizable(True)
+        self._scroll.setStyleSheet(f"""
             QScrollArea {{ background:{C['card']}; border:1px solid {C['border']}; border-radius:8px; }}""")
-        layout.addWidget(scroll, 1)
+        layout.addWidget(self._scroll, 1)
 
         # ── 底部分页 ──
         bottom = QHBoxLayout()
@@ -321,6 +321,14 @@ class MediaPage(QWidget):
         return entries, total
 
     def _render(self):
+        # 保存滚动位置，列表重建后恢复（避免选标签后滑轨置顶）
+        vbar = self._scroll.verticalScrollBar()
+        saved_scroll = vbar.value()
+
+        # 先处理 combo box 下拉关闭等排队的绘制事件
+        from PySide6.QtWidgets import QApplication
+        QApplication.instance().processEvents()
+
         self.setUpdatesEnabled(False)
         self._clear_list()
         if not library.current_id():
@@ -331,6 +339,9 @@ class MediaPage(QWidget):
             return
 
         entries, total = self._do_query()
+        # 结果数变了可能切到第0页，这时不恢复旧滚动位置
+        if self._page == 0:
+            saved_scroll = 0
 
         if not entries and self._page > 0:
             self._page = 0
@@ -357,6 +368,7 @@ class MediaPage(QWidget):
             self._list_layout.addWidget(el)
             self._page_nav.update_state(0, 1)
             self.st.setText("共 0 条 | 筛选 0 条")
+            vbar.setValue(0)
             self.setUpdatesEnabled(True)
             return
 
@@ -375,6 +387,7 @@ class MediaPage(QWidget):
         self._page_nav.update_state(self._page, tp)
         self.st.setText(f"共 {total} 条 | 第{self._page + 1}/{tp}页")
         self.setUpdatesEnabled(True)
+        vbar.setValue(saved_scroll)
 
     def _on_search_text_changed(self):
         """输入变化时重启防抖定时器，避免每次按键都查库。"""
