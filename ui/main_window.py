@@ -173,6 +173,8 @@ class MainWindow(QMainWindow):
         # 原生窗口 → 贴靠生效；create() 后去掉 WS_CAPTION → 无标题栏
         self.setWindowFlags(Qt.Window)
         self.setAttribute(Qt.WA_TranslucentBackground)  # 让顶部边框透明
+        # QMainWindow 自身背景设为暗色——WM_NCACTIVATE 全窗重绘时不会露白
+        self.setStyleSheet(f"QMainWindow {{ background-color: {C['bg']}; }}")
 
         self._pages = {}
         self._nav_widgets = {}
@@ -240,6 +242,13 @@ class MainWindow(QMainWindow):
                         ("cyTop", ctypes.c_int), ("cyBottom", ctypes.c_int)]
         m = MARGINS(0, 0, self._title_bar_h, 0)
         ctypes.windll.dwmapi.DwmExtendFrameIntoClientArea(hwnd, ctypes.byref(m))
+
+        # DWM 沉浸深色模式——防止窗口边框在重绘时闪白
+        DWMWA_USE_IMMERSIVE_DARK_MODE = 20
+        dark = ctypes.c_int(1)
+        ctypes.windll.dwmapi.DwmSetWindowAttribute(
+            hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE,
+            ctypes.byref(dark), ctypes.sizeof(dark))
 
     # ── WM_NCHITTEST：只补 HTCAPTION 让标题栏可拖拽贴靠 ─────
 
