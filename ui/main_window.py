@@ -170,16 +170,9 @@ class MainWindow(QMainWindow):
         self.resize(1240, 800)
         self.setMinimumSize(980, 640)
 
-        # 原生窗口 → 贴靠生效
-        # 不用 WA_TranslucentBackground——会让 Windows 先画白底窗再画 Qt 暗色层
+        # 原生窗口 → 贴靠生效；create() 后去掉 WS_CAPTION → 无标题栏
         self.setWindowFlags(Qt.Window)
-        self.setAutoFillBackground(True)
-
-        # 暗色调色板
-        dark_palette = self.palette()
-        dark_palette.setColor(dark_palette.ColorRole.Window, QColor(C["bg"]))
-        dark_palette.setColor(dark_palette.ColorRole.Base, QColor(C["bg"]))
-        self.setPalette(dark_palette)
+        self.setAttribute(Qt.WA_TranslucentBackground)  # 让顶部边框透明
 
         self._pages = {}
         self._nav_widgets = {}
@@ -198,8 +191,8 @@ class MainWindow(QMainWindow):
             QTimer.singleShot(100, self._reload_all_pages)
 
         # ── Windows 无边框处理 ──
-        import sys as _sys, os as _os
-        if _sys.platform == 'win32' and not _os.environ.get('MV_NATIVE_TITLE'):
+        import sys as _sys
+        if _sys.platform == 'win32':
             self._fix_to_frameless()
 
     def closeEvent(self, event):
@@ -212,13 +205,6 @@ class MainWindow(QMainWindow):
                 import logging
                 logging.getLogger("main").debug("closeEvent 停止服务失败: %s", e)
         event.accept()
-
-    def paintEvent(self, event):
-        """直接用暗色填充整个窗口——绕过所有 Qt/Windows 默认白底"""
-        from PySide6.QtGui import QPainter
-        p = QPainter(self)
-        p.fillRect(self.rect(), QColor(C["bg"]))
-        p.end()
 
     def _fix_to_frameless(self):
         """去掉 WS_POPUP+WS_CAPTION，保留 WS_THICKFRAME → 无标题栏 + 贴靠生效"""
@@ -241,32 +227,12 @@ class MainWindow(QMainWindow):
         ctypes.windll.user32.SetWindowPos(
             hwnd, 0, 0, 0, 0, 0, 0x0002 | 0x0004 | 0x0020)
 
-        # DWM 不再扩展玻璃区域进客户区（32px 玻璃层在重绘时会"下面画一个新窗口"）
+        # DWM 扩展盖掉上边框
         class MARGINS(ctypes.Structure):
             _fields_ = [("cxLeft", ctypes.c_int), ("cxRight", ctypes.c_int),
                         ("cyTop", ctypes.c_int), ("cyBottom", ctypes.c_int)]
-        m = MARGINS(0, 0, 0, 0)
+        m = MARGINS(0, 0, self._title_bar_h, 0)
         ctypes.windll.dwmapi.DwmExtendFrameIntoClientArea(hwnd, ctypes.byref(m))
-
-        # Win10/11 深色模式 — 禁 DWM 白色边框闪烁
-        DWMWA_USE_IMMERSIVE_DARK_MODE = 20
-        dark = ctypes.c_int(1)
-        ctypes.windll.dwmapi.DwmSetWindowAttribute(
-            hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE,
-            ctypes.byref(dark), ctypes.sizeof(dark))
-        # Win11 边框/标题栏颜色
-        try:
-            DWMWA_BORDER_COLOR = 34
-            DWMWA_CAPTION_COLOR = 35
-            border_color = ctypes.c_uint(0x00170E0A)  # #0a0e17 → COLORREF 0x00BBGGRR
-            ctypes.windll.dwmapi.DwmSetWindowAttribute(
-                hwnd, DWMWA_BORDER_COLOR,
-                ctypes.byref(border_color), ctypes.sizeof(border_color))
-            ctypes.windll.dwmapi.DwmSetWindowAttribute(
-                hwnd, DWMWA_CAPTION_COLOR,
-                ctypes.byref(border_color), ctypes.sizeof(border_color))
-        except Exception:
-            pass  # Win10 不支持这两个属性
 
     # ── WM_NCHITTEST：只补 HTCAPTION 让标题栏可拖拽贴靠 ─────
 
@@ -280,16 +246,6 @@ class MainWindow(QMainWindow):
             msg = wintypes.MSG.from_address(int(message))
         except Exception:
             return False, 0
-
-        # WM_ERASEBKGND: 用暗色画刷填充背景，代替 Windows 默认白底
-        if msg.message == 0x0014:
-            hdc = ctypes.c_void_p(msg.wParam).value
-            if hdc:
-                brush = ctypes.windll.gdi32.CreateSolidBrush(0x00170E0A)
-                rect = wintypes.RECT(0, 0, self.width(), self.height())
-                ctypes.windll.user32.FillRect(hdc, ctypes.byref(rect), brush)
-                ctypes.windll.gdi32.DeleteObject(brush)
-            return True, 0
 
         # WM_NCCALCSIZE: 非客户区缩到 0 → 白边消失
         if msg.message == 0x0083 and msg.wParam:
@@ -323,8 +279,6 @@ class MainWindow(QMainWindow):
     def _build(self):
         outer = QWidget()
         outer.setObjectName("outer")
-        outer.setAttribute(Qt.WA_NoSystemBackground, True)
-        outer.setAutoFillBackground(True)
         outer.setStyleSheet(f"background-color: {C['bg']};")
         self.setCentralWidget(outer)
 
@@ -339,8 +293,6 @@ class MainWindow(QMainWindow):
         outer_layout.addWidget(self._title_bar)
 
         body = QWidget()
-        body.setAttribute(Qt.WA_NoSystemBackground, True)
-        body.setAutoFillBackground(True)
         body.setStyleSheet(f"background-color: {C['bg']};")
         body_layout = QHBoxLayout(body)
         body_layout.setContentsMargins(0, 0, 0, 0)
@@ -376,8 +328,6 @@ class MainWindow(QMainWindow):
     def _build_sidebar(self) -> QWidget:
         sidebar = QFrame()
         sidebar.setFixedWidth(225)
-        sidebar.setAttribute(Qt.WA_NoSystemBackground, True)
-        sidebar.setAutoFillBackground(True)
         sidebar.setStyleSheet(f"background-color: {C['sidebar']};")
 
         layout = QVBoxLayout(sidebar)
