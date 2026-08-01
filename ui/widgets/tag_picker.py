@@ -215,45 +215,11 @@ class _TagPopup(QFrame):
         for i, t in enumerate(tags):
             name = t["name"]
             color = t.get("color", "#636e72")
-            icon = t.get("icon", "")
             is_sel = name in self._selected
 
             btn = QPushButton(name)
-            btn.setToolTip(f"点击{'取消' if is_sel else '选中'}「{name}」")
-
-            if is_sel:
-                btn.setStyleSheet(f"""
-                    QPushButton {{
-                        background: qlineargradient(x1:0,y1:0,x2:0,y2:1,
-                            stop:0 rgba({_rgb(color)}, 0.35),
-                            stop:1 rgba({_rgb(color)}, 0.15));
-                        color: #ffffff; font-size: 13px; font-weight: 700;
-                        border: 1px solid rgba({_rgb(color)}, 0.5);
-                        border-radius: 8px; padding: 6px 14px;
-                    }}
-                    QPushButton:hover {{
-                        background: qlineargradient(x1:0,y1:0,x2:0,y2:1,
-                            stop:0 rgba({_rgb(color)}, 0.5),
-                            stop:1 rgba({_rgb(color)}, 0.25));
-                    }}
-                """)
-            else:
-                btn.setStyleSheet(f"""
-                    QPushButton {{
-                        background: rgba(255,255,255,0.03);
-                        color: #8899aa; font-size: 13px;
-                        border: 1px solid rgba(255,255,255,0.06);
-                        border-radius: 8px; padding: 6px 14px;
-                    }}
-                    QPushButton:hover {{
-                        background: qlineargradient(x1:0,y1:0,x2:0,y2:1,
-                            stop:0 rgba({_rgb(color)}, 0.25),
-                            stop:1 rgba({_rgb(color)}, 0.08));
-                        border-color: rgba({_rgb(color)}, 0.35);
-                        color: {color};
-                    }}
-                """)
-
+            btn.setToolTip(f"点击{'取消' if is_sel else '选中'}{name}")
+            btn.setStyleSheet(self._btn_style(name, color))
             btn.clicked.connect(lambda checked, n=name: self._toggle(n))
             self._tag_btns[name] = btn
             self._grid.addWidget(btn, i // cols, i % cols)
@@ -262,12 +228,69 @@ class _TagPopup(QFrame):
         self.setUpdatesEnabled(True)
         vbar.setValue(saved_scroll)
 
+    def _btn_style(self, name: str, color: str) -> str:
+        """生成单个标签按钮的 QSS。"""
+        is_sel = name in self._selected
+        if is_sel:
+            return f"""
+                QPushButton {{
+                    background: qlineargradient(x1:0,y1:0,x2:0,y2:1,
+                        stop:0 rgba({_rgb(color)}, 0.35),
+                        stop:1 rgba({_rgb(color)}, 0.15));
+                    color: #ffffff; font-size: 13px; font-weight: 700;
+                    border: 1px solid rgba({_rgb(color)}, 0.5);
+                    border-radius: 8px; padding: 6px 14px;
+                }}
+                QPushButton:hover {{
+                    background: qlineargradient(x1:0,y1:0,x2:0,y2:1,
+                        stop:0 rgba({_rgb(color)}, 0.5),
+                        stop:1 rgba({_rgb(color)}, 0.25));
+                }}
+            """
+        else:
+            return f"""
+                QPushButton {{
+                    background: rgba(255,255,255,0.03);
+                    color: #8899aa; font-size: 13px;
+                    border: 1px solid rgba(255,255,255,0.06);
+                    border-radius: 8px; padding: 6px 14px;
+                }}
+                QPushButton:hover {{
+                    background: rgba(255,255,255,0.06);
+                    border-color: rgba({_rgb(color)}, 0.25);
+                    color: {color};
+                }}
+            """
+
+    def _refresh_selected_row(self):
+        """刷新已选标签行（增量更新，不重建网格）。"""
+        while self._selected_row.count():
+            item = self._selected_row.takeAt(0)
+            if item.widget():
+                item.widget().deleteLater()
+        for tag in sorted(self._selected):
+            chip = QLabel(f" {tag} x")
+            chip.setStyleSheet(
+                "color:#cdd6e0;font-size:12px;font-weight:600;"
+                "background:rgba(0,184,148,0.15);border-radius:4px;padding:3px 8px;")
+            self._selected_row.addWidget(chip)
+
     def _toggle(self, name: str):
         if name in self._selected:
             self._selected.discard(name)
         else:
             self._selected.add(name)
-        self._render_grid(self._search.text())
+        # 只更新被点击按钮的样式 + 已选标签行，不重建整个网格
+        btn = self._tag_btns.get(name)
+        if btn:
+            color = ""
+            for t in self._all_tags:
+                if t["name"] == name:
+                    color = t.get("color", "#636e72")
+                    break
+            btn.setStyleSheet(self._btn_style(name, color))
+        self._refresh_selected_row()
+        self._hint.setText(f"共 {len(self._all_tags)} 个标签")
 
     def _on_search(self, text: str):
         self._render_grid(text)
