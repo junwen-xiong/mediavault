@@ -6,6 +6,8 @@ model: sonnet
 
 # MediaVault Web 开发 Agent
 
+**编码规范**: 遵循 `/databricks-solutions-python-dev` skill — type hints + Google docstrings + pytest + uv + Ruff。
+
 ## 架构（2026-07-24）
 
 ```

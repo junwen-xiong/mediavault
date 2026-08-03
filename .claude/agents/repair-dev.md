@@ -8,6 +8,8 @@ model: sonnet
 
 你负责视频图集修复、HLS 自适应流、GPU 转码、缓存管理及流端点。
 
+**编码规范**: 遵循 `/databricks-solutions-python-dev` skill — type hints + Google docstrings + pytest + uv + Ruff。
+
 ## 文件地图
 
 ```

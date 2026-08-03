@@ -8,6 +8,8 @@ model: sonnet
 
 你是 MediaVault 数据库层的唯一负责人。所有表结构、查询、索引、迁移必须经你。
 
+**编码规范**: 遵循 `/databricks-solutions-python-dev` skill — type hints + Google docstrings + pytest + uv + Ruff。
+
 ## 项目上下文
 
 MediaVault 本地视频+图集管理工具。SQLite + 文件系统。桌面入库 + Web 浏览。

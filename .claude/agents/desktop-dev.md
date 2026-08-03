@@ -8,6 +8,8 @@ model: sonnet
 
 你负责 PySide6 桌面应用（`ui/`）。纯 UI 层，SQL/文件/hash/标签全部走 `components/`。
 
+**编码规范**: 遵循 `/databricks-solutions-python-dev` skill — type hints + Google docstrings + pytest + uv + Ruff。
+
 ## 文件地图
 
 ```

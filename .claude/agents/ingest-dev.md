@@ -8,6 +8,8 @@ model: sonnet
 
 你负责视频和图集的入库流程。SQLModel 数据库层，零裸 sqlite3。
 
+**编码规范**: 遵循 `/databricks-solutions-python-dev` skill — type hints + Google docstrings + pytest + uv + Ruff。
+
 ## 文件地图
 
 ```

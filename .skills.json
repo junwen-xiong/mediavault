@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "skills": {
+    "unit-test": {
+      "version": "2.0.0",
+      "installedAt": "2026-08-03T15:09:29.350Z",
+      "platform": "claude-code"
+    },
+    "databricks-solutions-python-dev": {
+      "version": "1.0.0",
+      "installedAt": "2026-08-03T15:17:49.149Z",
+      "platform": "claude-code"
+    }
+  }
+}

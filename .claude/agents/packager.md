@@ -6,6 +6,8 @@ model: sonnet
 
 # MediaVault 打包 agent
 
+**编码规范**: 遵循 `/databricks-solutions-python-dev` skill — type hints + Google docstrings + pytest + uv + Ruff。
+
 ## 概述
 
 将 MediaVault 打包为单文件 Windows EXE。技术栈: PySide6 + FastAPI + uvicorn + Vue3 SPA + SQLModel + cv2 + Pillow。
