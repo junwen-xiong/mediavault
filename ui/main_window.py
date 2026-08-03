@@ -170,10 +170,9 @@ class MainWindow(QMainWindow):
         self.resize(1240, 800)
         self.setMinimumSize(980, 640)
 
-        # FramelessWindowHint — Qt6 原生支持贴靠 + startSystemMove/resize
+        # FramelessWindowHint: 无边框无白边
+        # DWM 1px四边扩展: 恢复贴靠支持(Windows用这1px做snap hit-test)
         self.setWindowFlags(Qt.FramelessWindowHint)
-        # 加上边框用于 resize(边缘6px)
-        self.setAttribute(Qt.WA_TranslucentBackground)
 
         self._pages = {}
         self._nav_widgets = {}
@@ -191,9 +190,10 @@ class MainWindow(QMainWindow):
             self._loading.setText("加载中...")
             QTimer.singleShot(100, self._reload_all_pages)
 
-        # FramelessWindowHint 不需要 Win32 hack
-        # 窗口拖拽: TitleBar.startSystemMove() 已实现
-        # 窗口缩放: nativeEvent 里用 startSystemResize() 处理边缘
+        # Windows 无边框 + 贴靠 + 四边 DWM 扩展
+        import sys as _sys
+        if _sys.platform == 'win32':
+            self._fix_to_frameless()
 
     def closeEvent(self, event):
         """关闭窗口时停止后台服务，确保进程完全退出。"""
@@ -207,49 +207,24 @@ class MainWindow(QMainWindow):
         event.accept()
 
     def _fix_to_frameless(self):
-        """去掉 WS_POPUP+WS_CAPTION，保留 WS_THICKFRAME → 无标题栏 + 贴靠生效"""
+        """FramelessWindowHint + DWM 1px四边扩展→恢复贴靠,无白边"""
         import ctypes
         self.create()
         hwnd = int(self.winId())
-        GWL_STYLE, GWL_EXSTYLE = -16, -20
 
-        style = ctypes.windll.user32.GetWindowLongW(hwnd, GWL_STYLE)
-        style &= 0xFFFFFFFF
-        style &= ~0x80000000   # 去掉 WS_POPUP（贴靠杀手）
-        style &= ~0x00C00000   # 去掉 WS_CAPTION（隐藏标题栏）
-        style |= 0x00040000    # 保留 WS_THICKFRAME（贴靠+缩放）
-        ctypes.windll.user32.SetWindowLongW(hwnd, GWL_STYLE, style & 0xFFFFFFFF)
-
-        ex = ctypes.windll.user32.GetWindowLongW(hwnd, GWL_EXSTYLE)
-        ex &= ~0x00000080  # 去掉 WS_EX_TOOLWINDOW
-        ctypes.windll.user32.SetWindowLongW(hwnd, GWL_EXSTYLE, ex)
-
-        ctypes.windll.user32.SetWindowPos(
-            hwnd, 0, 0, 0, 0, 0, 0x0002 | 0x0004 | 0x0020)
-
-        # DWM 扩展 32px 盖掉 WS_THICKFRAME 顶部白线
+        # DWM 四边各1px扩展: Windows用这1px做snap hit-test
         class MARGINS(ctypes.Structure):
             _fields_ = [("cxLeft", ctypes.c_int), ("cxRight", ctypes.c_int),
                         ("cyTop", ctypes.c_int), ("cyBottom", ctypes.c_int)]
-        m = MARGINS(0, 0, self._title_bar_h, 0)
+        m = MARGINS(1, 1, 1, 1)
         ctypes.windll.dwmapi.DwmExtendFrameIntoClientArea(hwnd, ctypes.byref(m))
 
-        # DWM 深色模式 + 暗色边框
+        # DWM 深色模式
         DWMWA_USE_IMMERSIVE_DARK_MODE = 20
         dark = ctypes.c_int(1)
         ctypes.windll.dwmapi.DwmSetWindowAttribute(
             hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE,
             ctypes.byref(dark), ctypes.sizeof(dark))
-        try:
-            DWMWA_BORDER_COLOR = 34
-            DWMWA_CAPTION_COLOR = 35
-            c = ctypes.c_uint(0x00170E0A)
-            ctypes.windll.dwmapi.DwmSetWindowAttribute(
-                hwnd, DWMWA_BORDER_COLOR, ctypes.byref(c), ctypes.sizeof(c))
-            ctypes.windll.dwmapi.DwmSetWindowAttribute(
-                hwnd, DWMWA_CAPTION_COLOR, ctypes.byref(c), ctypes.sizeof(c))
-        except Exception:
-            pass
 
     # ── WM_NCHITTEST：只补 HTCAPTION 让标题栏可拖拽贴靠 ─────
 
@@ -264,22 +239,8 @@ class MainWindow(QMainWindow):
         except Exception:
             return False, 0
 
-        # WM_ERASEBKGND: 返回1告诉Windows"已经擦了"，不用系统白底
-        if msg.message == 0x0014:
-            return True, 1
-
-        # WM_NCPAINT: 非客户区绘制——返回0让Windows跳过(我们用DWM管)
-        if msg.message == 0x0085:
-            return True, 0
-
-        # WM_NCCALCSIZE: 客户区铺满整个窗口→去掉所有边框白线
-        if msg.message == 0x0083:
-            if msg.wParam:
-                params = ctypes.cast(msg.lParam, ctypes.POINTER(wintypes.RECT * 3))
-                params.contents[2] = params.contents[0]  # client = window rect
-            return True, 0x0400  # WVR_REDRAW
-
-        if msg.message != 0x0084:  # WM_NCHITTEST
+        # WM_NCHITTEST: 标题栏拖拽 + 窗口边缘缩放
+        if msg.message != 0x0084:
             return False, 0
 
         x = ctypes.c_short(msg.lParam & 0xFFFF).value
