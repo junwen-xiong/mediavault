@@ -55,6 +55,19 @@ def main():
     app = QApplication(sys.argv)
     app.setApplicationName("MediaVault")
     app.setStyle("Fusion")
+    # Qt6 深色模式——窗口边框/标题栏原生暗色,不依赖 Win32 hack
+    from PySide6.QtGui import QPalette, QColor
+    dark_palette = QPalette()
+    dark_palette.setColor(QPalette.ColorRole.Window, QColor(10, 14, 23))
+    dark_palette.setColor(QPalette.ColorRole.WindowText, QColor(221, 228, 237))
+    dark_palette.setColor(QPalette.ColorRole.Base, QColor(17, 24, 39))
+    dark_palette.setColor(QPalette.ColorRole.AlternateBase, QColor(13, 19, 34))
+    dark_palette.setColor(QPalette.ColorRole.Text, QColor(221, 228, 237))
+    dark_palette.setColor(QPalette.ColorRole.Button, QColor(17, 24, 39))
+    dark_palette.setColor(QPalette.ColorRole.ButtonText, QColor(221, 228, 237))
+    dark_palette.setColor(QPalette.ColorRole.Highlight, QColor(0, 184, 148))
+    dark_palette.setColor(QPalette.ColorRole.HighlightedText, QColor(255, 255, 255))
+    app.setPalette(dark_palette)
 
     # ── 全局 QSS ──
     from ui.styles import QSS
