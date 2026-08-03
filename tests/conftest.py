@@ -4,6 +4,7 @@ pytest fixtures:
     data_dir         临时数据目录（模拟 D:\\ProgramData\\MediaVault\\）
     media_dir        临时媒体目录（模拟 HDD 桶目录）
     setup_library    创建测试库并切换（session 级，返回 lib dict）
+    qapp             session 级 QApplication（无则创建，失败返回 None 供测试跳过）
 
 辅助函数:
     make_test_file / make_test_video — 生成测试用伪文件
@@ -17,6 +18,47 @@ import pytest
 
 # 确保项目根目录在 sys.path
 sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
+
+
+def wait_page_loader(page, qapp, settle: float = 0.15):
+    """等待页面延迟启动的后台加载线程结束。
+
+    页面 __init__ 里用 QTimer.singleShot 延迟触发 _start_async_load，
+    这里先给定时器时间成熟，再等待 QThread 完成，避免
+    "QThread: Destroyed while thread is still running" 告警。
+
+    清理步骤（防止页面析构时 shiboken abort）:
+      - 先断开 finished 连接: 去掉 queued 的 finished->deleteLater 事件，
+        否则 deleteLater 执行后 page._loader 挂悬空包装，页面析构即崩溃
+      - processEvents 投递 loaded 事件（页面仍存活，槽正常执行）
+      - 再断开 loaded 并释放 _loader 引用: 消除遗留 queued 事件在
+        页面 C++ 对象销毁后仍投递到 lambda 槽的风险
+    """
+    import time
+
+    time.sleep(settle)
+    qapp.processEvents()
+    loader = getattr(page, "_loader", None)
+    if loader is not None:
+        try:
+            running = loader.isRunning()
+        except RuntimeError:
+            running = False  # 线程已 finished + deleteLater，C++ 对象已销毁
+        if running:
+            loader.wait(3000)
+        try:
+            loader.finished.disconnect()
+        except (RuntimeError, TypeError):
+            pass
+        qapp.processEvents()
+        try:
+            loader.loaded.disconnect()
+        except (RuntimeError, TypeError):
+            pass
+        try:
+            page._loader = None
+        except AttributeError:
+            pass
 
 
 @pytest.fixture(scope="session")
@@ -67,6 +109,26 @@ def setup_library(data_dir: str, media_dir: str) -> dict:
     lib = library.create("testdb", media_dir)
     library.switch(lib["id"])
     return library.current()
+
+
+@pytest.fixture(scope="session")
+def qapp():
+    """session 级 QApplication — 无则创建，创建失败返回 None（测试自行跳过）。
+
+    UI 层测试（worker/控件/页面）声明本 fixture，并保留
+    `if qapp is None: pytest.skip("No QApplication instance")` 守卫，
+    保证无 Qt 环境下测试跳过而非报错。offscreen 平台保证无头环境可跑。
+    """
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    try:
+        from PySide6.QtWidgets import QApplication
+
+        app = QApplication.instance()
+        if app is None:
+            app = QApplication([])
+        return app
+    except Exception:
+        return None
 
 
 def make_test_file(dirpath: str, filename: str, size_kb: int = 10,

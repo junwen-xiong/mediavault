@@ -191,7 +191,7 @@ rg "debugger" web/src/ -l
 ## 五、工作流程
 
 ```
-用户请求 / 被 mediavault agent 派发
+用户请求 / 被 pm agent 派发
     │
     ▼
 1. 确定范围：全项目 or 指定文件/目录
