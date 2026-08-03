@@ -3,7 +3,7 @@
 import os, json, shutil, logging
 from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QLabel,
                                 QPushButton, QCheckBox, QLineEdit, QScrollArea,
-                                QFrame, QDialog, QFileDialog, QMessageBox)
+                                QFrame, QDialog, QMessageBox)
 from PySide6.QtCore import Qt, Signal, QTimer, QThread
 from ui.styles import C, RGBA
 from ui.widgets.page_nav import PageNav, paginate
@@ -232,6 +232,14 @@ class DbPage(QWidget):
             else:
                 entries, total = find_albums(page=page, limit=PAGE_SIZE, search=kw, sort="newest")
 
+        # 封面预查：图集模式一次 DB 往返批量取缩略图路径，渲染只做 dict 查找
+        cover_map: dict = {}
+        if self._media_type == "image":
+            cover_ids = [e["cover_image_id"] for e in entries if e.get("cover_image_id")]
+            if cover_ids:
+                from components.database.image import get_covers_by_ids
+                cover_map = get_covers_by_ids(cover_ids)
+
         self._sel_bar.set_filtered_ids([e["id"] for e in entries])
         tp = max(1, (total + PAGE_SIZE - 1) // PAGE_SIZE)
 
@@ -252,7 +260,7 @@ class DbPage(QWidget):
             if self._media_type == "video":
                 self._list_layout.insertWidget(self._list_layout.count() - 1, self._build_video_row(e, p in missing))
             else:
-                self._list_layout.insertWidget(self._list_layout.count() - 1, self._build_image_row(e, p in missing))
+                self._list_layout.insertWidget(self._list_layout.count() - 1, self._build_image_row(e, p in missing, cover_map))
 
         self._page_nav.update_state(self._page, tp)
         self._scroll.setVisible(True)
@@ -344,26 +352,20 @@ class DbPage(QWidget):
 
         return row
 
-    def _build_image_row(self, e: dict, missing: bool = False) -> QFrame:
+    def _build_image_row(self, e: dict, missing: bool = False, cover_map: dict = None) -> QFrame:
         name = e.get("name") or os.path.basename(e["path"])
         exists = not missing
         cnt = e.get("image_count") or 0
         sz = f"{e.get('file_size', 0) / 1024 / 1024:.1f}MB" if e.get("file_size") else "?"
         color = C['text'] if exists else C['danger']
 
-        # 封面路径：优先 cover_image_id → SSD WebP，fallback 旧 cover
+        # 封面路径：优先 cover_image_id → SSD WebP（已在加载阶段批量预查），fallback 旧 cover
         cover_path = ""
         cover_id = e.get("cover_image_id")
-        if cover_id:
-            try:
-                from components.database.session import get_session
-                from components.models import ImageFile
-                with get_session("image") as session:
-                    img = session.get(ImageFile, cover_id)
-                    if img and img.thumb_path and os.path.exists(img.thumb_path):
-                        cover_path = img.thumb_path
-            except Exception:
-                pass
+        if cover_id and cover_map:
+            tp = cover_map.get(cover_id, "")
+            if tp and os.path.exists(tp):
+                cover_path = tp
         if not cover_path:
             cover_path = e.get("cover", "")
         has_cover = bool(cover_path and os.path.exists(cover_path))
@@ -467,8 +469,6 @@ class DbPage(QWidget):
                      on_confirm=lambda: self._do_del(to_del))
 
     def _do_del(self, to_del: list):
-        from components.database.session import get_session
-        from components.models import Video, Album
         if self._media_type == "video":
             from components.database.video import delete_one
             for e in to_del:
@@ -656,18 +656,18 @@ class DbPage(QWidget):
             self._manual_add_image()
 
     def _manual_add_video(self):
-        files, _ = QFileDialog.getOpenFileNames(self, "选择要录入的视频文件（可多选）",
-                                                  filter="视频文件 (*.mp4 *.mov *.mkv *.avi *.flv *.wmv *.ts *.rmvb *.webm);;所有文件 (*)")
+        from components.config import pick_files
+        files = pick_files("选择要录入的视频文件（可多选）",
+                           filter_str="视频文件 (*.mp4 *.mov *.mkv *.avi *.flv *.wmv *.ts *.rmvb *.webm);;所有文件 (*)")
         if not files:
             return
-        files = [os.path.normpath(f) for f in files]
         self._show_manual_tag_picker(files)
 
     def _manual_add_image(self):
-        folder = QFileDialog.getExistingDirectory(self, "选择要录入的图集文件夹")
+        from components.config import pick_dir
+        folder = pick_dir("选择要录入的图集文件夹")
         if not folder:
             return
-        folder = os.path.normpath(folder)
         name = os.path.basename(folder)
 
         # 弹标签选择器
@@ -899,43 +899,32 @@ class DbPage(QWidget):
 
         if self._media_type == "video":
             old_path = entry["path"]
-            old_dir = os.path.dirname(old_path)
-            old_name = os.path.basename(old_path)
-            name_noext, ext = os.path.splitext(old_name)
+            name_noext, ext = os.path.splitext(os.path.basename(old_path))
         else:
             old_path = entry["path"]
-            old_dir = os.path.dirname(old_path)
-            old_name = os.path.basename(old_path)
-            name_noext, ext = old_name, ""  # 文件夹无扩展名
+            name_noext = os.path.basename(old_path)  # 文件夹无扩展名
+            ext = ""
 
         from PySide6.QtWidgets import QInputDialog
-        prompt = f"当前: {old_name}\n新名称:"
+        prompt = f"当前: {os.path.basename(old_path)}\n新名称:"
         new_name, ok = QInputDialog.getText(self, "重命名", prompt, text=name_noext)
         if not ok or not new_name.strip():
             return
         new_name = new_name.strip()
-        new_path = os.path.join(old_dir, new_name + ext) if ext else os.path.join(old_dir, new_name)
+        final_name = new_name + ext if ext else new_name
 
-        if new_path == old_path:
-            return
-        if os.path.exists(new_path):
-            QMessageBox.warning(self, "错误", "目标已存在!")
+        if final_name == os.path.basename(old_path):
             return
 
-        try:
-            os.rename(old_path, new_path)
-            if self._media_type == "video":
-                from components.database.video import update_one
-                update_one(rid, path=new_path)
-            else:
-                from components.database.image import update_one
-                update_one(rid, path=new_path, name=new_name)
-
-            self._st.setText(f"已重命名: {new_name + ext}")
+        # 走 fileops.rename_media：改名 + 同步数据库 + 目标存在校验
+        from components.fileops import rename_media
+        ok, msg = rename_media(rid, self._media_type, final_name)
+        if ok:
+            self._st.setText(f"已重命名: {final_name}")
             self._st.setStyleSheet(f"color: {C['accent']}; font-size: 12px;")
             self._load()
-        except OSError as ex:
-            QMessageBox.critical(self, "失败", str(ex))
+        else:
+            QMessageBox.critical(self, "失败", msg)
 
     # ══════════════════════════════════════════════════════════════
     # 批量修复（逐条）

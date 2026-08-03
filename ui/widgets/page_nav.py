@@ -3,7 +3,7 @@
 from PySide6.QtWidgets import QWidget, QHBoxLayout, QPushButton, QLabel, QLineEdit
 from PySide6.QtCore import Signal
 from ui.styles import C, RGBA
-from components.utils import paginate  # 重导出，兼容旧 import 路径
+from ui.widgets.utils import paginate  # 经 ui.widgets.utils 重导出
 
 
 class PageNav(QWidget):

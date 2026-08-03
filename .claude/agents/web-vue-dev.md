@@ -8,17 +8,19 @@ model: sonnet
 
 ## 项目位置
 
-`web-vue/` — 独立的 Vue3 SPA。构建后 `dist/` 由 FastAPI 挂载到 `/app/`，nginx 代理。
+`web/` — 独立的 Vue3 SPA。构建后 `web/dist/` 由 FastAPI 挂载到**根路径** `/`（`app.mount("/", StaticFiles(directory=web/dist, html=True))`，见 `components/server/app.py`），nginx 代理。
 
 ## 开发流程
 
 ```bash
-cd web-vue
-npm run dev       # Vite 热更新 → http://localhost:5173/app/
-npx vite build    # 生产构建 → dist/   （跳过 vue-tsc，直接 vite build）
+cd web
+npm run dev       # Vite 热更新 → http://localhost:5173/ （base=/，无 /app/ 前缀）
+npx vite build    # 生产构建 → web/dist/   （跳过 vue-tsc，直接 vite build）
 ```
 
 **重要**：`npm run build` 会先跑 `vue-tsc -b` 再跑 `vite build`。项目有预存的 TS 类型错误（FontSettings/ThemeSettings/VideoPlayer/fav.ts/vite.config.ts），vue-tsc 会报错并阻止 vite build 执行。**写完代码必须用 `npx vite build` 构建，不要用 `npm run build`。**
+
+**dev 代理**（vite.config.ts → http://localhost:8000）：`/api` `/stream` `/hls` `/thumb` `/album_img` `/album_thumb` `/download` `/login` `/logout` `/wallpaper`
 
 ## 技术栈
 
@@ -29,9 +31,9 @@ Vue3 + TypeScript + Vite + Pinia + Vue Router + TailwindCSS 4 + Axios + Plyr + H
 ## 目录结构
 
 ```
-web-vue/src/
+web/src/
 ├── main.ts / App.vue / style.css
-├── router/index.ts              ← base=/app/, localStorage 登录守卫
+├── router/index.ts              ← base=/（createWebHistory('/')），localStorage mv_authed 守卫
 ├── api/                         ← 按领域拆分
 │   ├── client.ts                ← axios 实例 + 401
 │   ├── home.ts / video.ts / album.ts / tag.ts / series.ts / auth.ts
@@ -44,10 +46,11 @@ web-vue/src/
 │   ├── fav.ts                   ← 收藏
 │   └── tags.ts                  ← 标签颜色表 (hydrate + getColor)
 ├── components/
-│   ├── AppTopbar.vue            ← Logo + 设置 + 登出（无导航链接）
+│   ├── AppTopbar.vue            ← Logo + 设置 + 登出（position:fixed，**禁 backdrop-filter**）
 │   ├── ParticleBg.vue           ← Canvas 粒子
 │   ├── TagChip.vue              ← 标签芯片（样式走全局 style.css）
 │   ├── TagFilterButton.vue      ← 标签筛选按钮+弹窗（v-model，筛选+编辑共用）
+│   ├── ColorPalette.vue         ← 设置弹窗内的色板选择器
 │   ├── VideoPlayer.vue          ← Plyr + HLS.js
 │   ├── VrPlayer.vue             ← Three.js VR 全景播放器
 │   ├── AlbumCard.vue            ← 图集卡片（毛玻璃+动画+标签颜色）
@@ -56,7 +59,8 @@ web-vue/src/
     ├── LoginView / HomeView
     ├── VideoListView / VideoDetailView
     ├── AlbumListView / AlbumDetailView / AlbumGalleryView
-    ├── SeriesListView / NotFoundView
+    ├── SeriesListView / SeriesDetailView / SeriesGalleryView
+    └── NotFoundView
 ```
 
 ## 导入约定
@@ -83,7 +87,7 @@ web-vue/src/
 | 日期 | `#a78bfa` 紫 | 视频详情 meta |
 | 路径 | `#a78bfa` 紫 | 详情页路径文本 |
 | 喜欢 | `#e94560` 红 | 收藏心形 |
-| 推荐标题 | `#e9a040` 金 | 相关推荐 h4 |
+| 推荐标题 | `#e9a040` 金 | 相关推荐 h4（`var(--mv-font-color, #e9a040)`） |
 | 文件名字色 | `#93c5fd` 浅蓝 | 详情页文件名 |
 | 返回链接 | `#60a5fa` 蓝 | 详情页返回按钮 |
 
@@ -102,10 +106,10 @@ web-vue/src/
 
 | 层级 | blur | 背景透明度 |
 |------|------|-----------|
-| 顶栏 | 16px saturate(180%) | 85% |
+| 顶栏 (sticky) | 12px | 92% |
 | 筛选栏 | 16px saturate(140%) | 78% |
 | 卡片 | 6px | 100% var(--card) |
-| 标签弹窗 | 24px | rgba(10,15,26,.97) |
+| 标签弹窗 / 播放列表 | **无 blur**（fixed 禁 blur） | `rgba(10,15,26,.97)` 纯色 |
 
 ### 卡片规范
 
@@ -159,6 +163,7 @@ web-vue/src/
 - 列表页卡片 `:to="{ path, query: route.query }"` 传递所有筛选参数
 - 详情页 `load()` 传递 `search/tags/sort/fav/dur/series` → 后端构建对应播放列表
 - prev/next 导航保持 `route.query`
+- **自动播下一集**（`onVideoEnded`）同样保持 `route.query`：`router.push({ path: ..., query: route.query })`，禁止裸字符串 `router.push(\`/video/...\`)`
 - 播放列表侧边栏链接保持 `route.query`
 - 推荐卡片跳转保持 `route.query`
 
@@ -208,6 +213,7 @@ web-vue/src/
 | 标签芯片行 | 标签自身色 (active) |
 | 标签行底 | `var(--card)` |
 | 保存标签按钮 | 紫色渐变 `#a855f7`→`#7c3aed` |
+| 播放列表面板 | `rgba(10,15,26,.97)` 纯色（fixed，禁 blur） |
 | meta 时长 | `#60a5fa` 蓝 |
 | meta 编码 | `#e9a040` 金 |
 | meta 分辨率 | `#a78bfa` 紫 |
@@ -215,7 +221,7 @@ web-vue/src/
 | meta 码率 | `#34d399` 绿 |
 | meta 日期 | `#a78bfa` 紫 |
 | 文件路径 | `#a78bfa` 紫 |
-| 推荐标题 | `#e9a040` 金 bold |
+| 推荐标题 | `var(--mv-font-color, #e9a040)` 金 bold |
 | 推荐卡片 hover | `--blue` 蓝边框 |
 
 ### 图集详情页 (`AlbumDetailView.vue`)
@@ -231,7 +237,7 @@ web-vue/src/
 | meta 文件大小 | `#34d399` 绿 |
 | meta 数量 | `#60a5fa` 蓝 |
 | meta 路径 | `#a78bfa` 紫 |
-| 推荐标题 | `#e9a040` 金 |
+| 推荐标题 | `var(--mv-font-color, #e9a040)` 金（与视频版一致） |
 
 ### 系列列表页 (`SeriesListView.vue`)
 
@@ -249,6 +255,7 @@ web-vue/src/
 | Logo 发光 | `drop-shadow(0 0 32px rgba(255,255,255,0.25))` |
 | dot | 白色 12px + `0 0 16px rgba(255,255,255,0.7)` |
 | 设置/登出按钮 | `var(--text-dim)` → hover white |
+| 底 | `rgba(11,17,32,.92)` 纯色（fixed，禁 blur） |
 
 ### 设置弹窗 (`SettingsModal.vue`)
 
@@ -266,7 +273,7 @@ web-vue/src/
 
 | 元素 | 颜色 |
 |------|------|
-| 弹窗底 | `rgba(10,15,26,.97)` |
+| 弹窗底 | `rgba(10,15,26,.97)` 纯色（fixed，禁 blur） |
 | 弹窗边框 | `rgba(168,85,247,0.2)` |
 | 搜索框底 | `#1a1028` 60%透明 |
 | 搜索框 focus | `#a855f7` + 紫发光 |
@@ -279,7 +286,7 @@ web-vue/src/
 
 ### `backdrop-filter` + `position: fixed` 导致固定定位失效
 
-**症状**：顶栏 `position: fixed` 不生效，跟随页面滚动。
+**症状**：`position: fixed` 元素不生效，跟随页面滚动。
 
 **排查过程**：
 1. 怀疑 `overflow-x: hidden` 破坏 sticky → 去掉无效
@@ -292,10 +299,25 @@ web-vue/src/
 **根因**：`backdrop-filter: blur()` 在 `position: fixed` 元素上会创建新的渲染层，导致 fixed 定位相对于该层而非视口。
 
 **规则**：
-- `position: fixed` 元素：**禁止** `backdrop-filter`，用半透明纯色 `rgba(11, 17, 32, 0.92)` 替代
+- `position: fixed` 元素：**禁止** `backdrop-filter`，用半透明纯色替代（如 `rgba(10,15,26,.97)` / `rgba(11,17,32,.92)`）
 - 正常文档流 / sticky 元素：可以安全使用 `backdrop-filter`
 
-**影响文件**：`AppTopbar.vue` — 去掉 backdrop-filter，改用 `rgba(...)` 底色
+**影响文件（已修复）**：
+- `AppTopbar.vue` — 去 blur，改 `rgba(11,17,32,.92)`（2026-08-03）
+- `VideoDetailView.vue` `.playlist-panel` — 去 blur(16px)，保留 `rgba(10,15,26,.97)`（2026-08-04）
+- `TagFilterButton.vue` `.tag-popup` — 去 blur(24px)，保留 `rgba(10,15,26,.97)`（2026-08-04）
+
+### 自动播下一集丢失筛选上下文
+
+**症状**：`onVideoEnded` 里 `router.push(\`/video/${next_vid}\`)` 裸字符串，不传 `route.query`，导致自动连播时播放列表/prev/next 上下文丢失。
+
+**修复**（2026-08-04）：改 `router.push({ path: ..., query: route.query })`，与 `goPrev`/`goNext`、播放列表侧边栏、推荐卡片一致。
+
+### 图集详情推荐标题色偏离
+
+**症状**：`AlbumDetailView.vue` `.rec-group h4 { color: var(--text-dim) }`，而定义要求金色 `#e9a040`（视频版正确用了 `var(--mv-font-color, #e9a040)`）。
+
+**修复**（2026-08-04）：改 `color: var(--mv-font-color, #e9a040)`，与视频版一致。
 
 ---
 
@@ -309,7 +331,7 @@ web-vue/src/
 - **背景色**（24 色板 + 取色器）：控制页面底色 + UI 高亮（`--accent` / `--bg` / `--surface`）
 - **卡片颜色**（独立色板 + 取色器 + 亮度 20%~70%）：独立于背景色，控制 `--card`
 - **背景纹理**（纯色/渐变/网点/网格）
-- **字体**：5 款字体 + 字号 12-20px + 7 色
+- **字体**：5 款字体 + 字号 12-20px + 7 色（`--mv-font` / `--mv-font-size` / `--mv-font-color`）
 - **播放**：自动播放下一集开关
 
 ### 踩过的坑
@@ -322,17 +344,20 @@ web-vue/src/
 
 ## 路由
 
+`createWebHistory('/')`，base=**/**（无 `/app/` 前缀）。守卫：`localStorage['mv_authed'] === '1'`，未登录跳 `/login`。
+
 | 路径 | 页面 |
 |------|------|
-| `/app/` | 首页 |
-| `/app/login` | 登录 |
-| `/app/video` | 视频列表 |
-| `/app/video/{vid}` | 视频详情+播放 |
-| `/app/image` | 图集列表 |
-| `/app/image/{aid}` | 图集详情 |
-| `/app/image/{aid}/gallery` | 画廊 |
-| `/app/series` | 系列列表 |
-| `/app/series/:name` | 系列播放页 — 全屏播放+右侧选集面板 |
+| `/` | 首页 |
+| `/login` | 登录 |
+| `/video` | 视频列表 |
+| `/video/{vid}` | 视频详情+播放 |
+| `/image` | 图集列表 |
+| `/image/{aid}` | 图集详情 |
+| `/image/{aid}/gallery` | 画廊 |
+| `/series` | 系列列表 |
+| `/series/{name}` | 系列详情 |
+| `/:pathMatch(.*)*` | 404 |
 
 ---
 
@@ -370,12 +395,12 @@ const vrIsOU = computed(() => tags.value.includes('3D-OU'))
 
 ## 构建优化
 
-`vite.config.ts` manualChunks:
-- `hls.js` 522KB → 仅视频详情加载
+`vite.config.ts` manualChunks（base=`/`，target es2020）:
+- `hls` 522KB → 仅视频详情加载
 - `plyr` 113KB → 仅视频详情加载
 - `photoswipe` 60KB → 仅图集详情加载
 - `three` 506KB → 仅 VR 视频详情加载
-- `vue-vendor` 97KB → 全站缓存
+- `vue-vendor` 107KB → 全站缓存
 
 ## 后端 API 依赖
 
@@ -392,18 +417,19 @@ const vrIsOU = computed(() => tags.value.includes('3D-OU'))
 
 ## nginx
 
-必须通过 nginx 代理（:80 → :8000）。关键：`proxy_buffering off`、`proxy_http_version 1.1`、`/hls` 路径。
+必须通过 nginx 代理（:80 → :8000）。关键：`proxy_buffering off`、`proxy_http_version 1.1`、`/hls` 路径。桌面端启动器设置 `MV_NGINX=1` 时启用 X-Accel sendfile（`/protected/C:/` 盘符前缀匹配）；开发直跑 uvicorn 不设 → FileResponse。
 
 ## 注意事项
 
 1. 标签颜色走 `tagsStore.hydrate(tags)` → `tagsStore.getColor(name)`
-2. **每次改完必须 `cd web-vue && npx vite build`**，构建到 `dist/`（跳过 vue-tsc，直接用 vite）
+2. **每次改完必须 `cd web && npx vite build`**，构建到 `web/dist/`（跳过 vue-tsc，直接用 vite）
 3. 改后端 `.py` 文件必须重启 FastAPI
 4. 详情页 `watch(vid/aid)` 必须加 `if (!newVal) return`
 5. 旧版 CSS（`web/templates/`）是验证过的配色，不要随意改色值
 6. 新组件优先复用，同功能不同页面用同一组件
 7. 构建跳过 `vue-tsc`（有预存 TS 错误）
+8. **`position: fixed` 元素禁止 `backdrop-filter`**（见关键 Bug 记录），用半透明纯色替代
 
 ## 自我维护
 
-每次改 `web-vue/` 后检查本文件是否需要更新。
+每次改 `web/` 后检查本文件是否需要更新。

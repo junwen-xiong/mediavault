@@ -9,7 +9,7 @@
 import os
 from PySide6.QtWidgets import (
     QDialog, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
-    QFileDialog, QMessageBox, QFrame,
+    QMessageBox, QFrame,
 )
 from PySide6.QtCore import Qt
 from ui.styles import C
@@ -135,10 +135,10 @@ class StartupDialog(QDialog):
             self._activate(f"已创建: {cur['name']}（{cur['path']}）")
 
     def _on_open(self):
+        from components.config import pick_dir
         from components.library import DATA_DIR, save_data_dir
 
-        path = QFileDialog.getExistingDirectory(
-            self, "选择数据存储目录（需包含 dbN 子目录）", DATA_DIR)
+        path = pick_dir("选择数据存储目录（需包含 dbN 子目录）", default=DATA_DIR)
         if not path:
             return
 

@@ -108,6 +108,7 @@ def list_all() -> list[dict]:
 # ═══════════════════════════════════════ 内部路径 ═══
 
 def _next_id() -> str:
+    """分配下一个库目录编号（dbN），取现有最大编号 + 1。"""
     max_n = 0
     if os.path.isdir(DATA_DIR):
         for fn in os.listdir(DATA_DIR):
@@ -120,6 +121,7 @@ def _next_id() -> str:
 
 
 def _lib_dir() -> str:
+    """返回当前库的 SSD 数据目录（DATA_DIR/dbN）。"""
     return os.path.join(DATA_DIR, _current["id"])
 
 
@@ -135,6 +137,7 @@ def _db_path(lib_type: str = "") -> str:
 
 
 def _cfg_path() -> str:
+    """返回当前库 config.json 的路径（含库名/媒体目录/创建时间）。"""
     return os.path.join(_lib_dir(), "config.json")
 
 
@@ -439,6 +442,7 @@ def switch_type(lib_type: str):
 
 
 def current() -> dict:
+    """返回当前库信息副本 {id, name, path, type}。"""
     return dict(_current)
 
 
@@ -502,6 +506,7 @@ def recycling_dir(lib_path: str = "") -> str:
 # ═══════════════════════════════════════ 自动加载 ═══
 
 def _ensure_loaded():
+    """模块加载时自动恢复上次打开的库（prefs.json 记录），失败时静默回退。"""
     if _current["id"]:
         return
     last_id = ""

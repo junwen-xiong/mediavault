@@ -47,17 +47,21 @@ ui/
 ## 图集入库流程 ingest_albums()
 
 ```
-1. 指纹 → album_fingerprint() 查重
-2. 逐张扫描 → ImageFile 记录 (hash/宽高/方向)
-3. 缩略图 → WebP 480px → {SSD}/thumbs/image/{桶}/{aid}/{sort_order}.webp
-4. 分桶 → assign_bucket() 分配桶号
-5. 移动 → 文件夹移到 {库}/image/{桶}/
-6. 入库 → add_one() + add_images_batch()
+1. 名称校验 → 非法字符 #?&% 跳过 (invalid)
+2. 扫描 → scan_album_images() 逐张 hash/宽高/方向 + album_fingerprint()
+3. 展平子目录 → 子目录图片移到最外层（重名加目录前缀）
+4. 指纹查重 → get_by_fingerprint(fp) → 命中报 dup 跳过（不靠 DB UNIQUE 兜底）
+5. 逐张查重 → find_duplicate_hashes() 分离库中已有的重复图
+6. 分桶 → assign_bucket() 分配桶号
+7. 移动 → 文件夹移到 {库}/image/{桶}/（先移动，后落库，与视频流程一致）
+8. 入库 → add_one() + add_images_batch()（落库失败回移文件夹，不留脏数据）
+9. 封面缩略图 → 首张 WebP 480px 80% → {SSD}/thumbs/image/{桶}/{aid}/{sort_order}.webp
+10. 标签 + 备份 image.json
 ```
 
 ## 截图规则
 
-**禁止 cv2/OpenCV。** 只用 ffmpeg：
+**只用 ffmpeg**（cv2/OpenCV 与 timeout_wrapper 已在 Phase 1 删除，勿回归引入）：
 
 ```python
 capture_thumb(video_path, thumb_path, width=1080)
@@ -94,7 +98,7 @@ assign_bucket(base_dir) → str
 
 1. 视频走 video.db，图集走 image.db — `get_session("video")` / `get_session("image")`
 2. components/ 不 import ui/ 或 PySide6/FastAPI
-3. 截图用 ffmpeg，**禁止 cv2**
+3. 截图用 ffmpeg，**禁止 cv2**（Phase 1 已删除，勿回归）
 4. 入库用 BatchWorker(QThreadPool)，长任务用 LongWorker(QThread)
 5. 图集缩略图用 WebP 格式，480px 宽，80% 质量
 6. 原文件放在 HDD 桶目录，缩略图放在 SSD `{DATA_DIR}/dbN/thumbs/`

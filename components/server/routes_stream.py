@@ -1,5 +1,5 @@
 """流 + 缩略图路由"""
-import os, subprocess, threading
+import os, threading
 from fastapi import APIRouter, Request
 from fastapi.responses import Response, FileResponse, RedirectResponse
 from fastapi import HTTPException
@@ -8,7 +8,6 @@ from components import library
 from components.database.video import get_one
 
 from components.server.config import _slog, IMAGE_MIME
-from components.server.auth import _check_auth
 from components.server.helpers import _get_media, _serve_file, _guess_mime
 
 router = APIRouter()
@@ -58,6 +57,9 @@ async def stream_video(vid: str, request: Request):
 
 @router.get("/hls/{vid}/{file}")
 async def hls_segment(vid: str, file: str):
+    # 路径穿越防护: file 只能是 HLS 目录内的分片/播放列表文件名
+    if ".." in file or file.startswith("/") or file.startswith("\\"):
+        raise HTTPException(status_code=400, detail="Invalid file path")
     from components.transcode import hls_dir
     r = _get_media(vid)
     video_path = r["path"] if r else ""
@@ -110,24 +112,9 @@ async def stream_transcode(vid: str, request: Request):
 
 
 @router.get("/stream_ios/{vid}")
-async def stream_video_ios(vid: str, request: Request):
-    r = _get_media(vid)
-    if not r or not os.path.exists(r["path"]):
-        raise HTTPException(status_code=404)
-
-    cached = r.get("cache_path", "") or ""
-    if cached and os.path.exists(cached) and os.path.getsize(cached) > 0:
-        _slog(f"[ios] cache hit vid={vid}")
-        return _serve_file(cached, "video/mp4")
-
-    from components.transcode import cache_path
-    cached = cache_path(vid, video_path=r["path"])
-    if os.path.exists(cached) and os.path.getsize(cached) > 0:
-        _slog(f"[ios] cache hit (calc) vid={vid}")
-        return _serve_file(cached, "video/mp4")
-
-    _slog(f"[ios] 无缓存，转码 vid={vid}")
-    return RedirectResponse(f"/stream_transcode/{vid}", status_code=302)
+async def stream_video_ios(vid: str):
+    """Deprecated: HLS 全平台统一后不再需要 UA 分流，直接走 /stream/{vid}"""
+    return RedirectResponse(f"/stream/{vid}", status_code=302)
 
 
 @router.get("/raw/{vid}")

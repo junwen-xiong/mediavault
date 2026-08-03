@@ -41,7 +41,7 @@ main_all.py                    ← PyInstaller 入口
 
 ### 2. console 模式
 - `console=False` — Windows GUI 模式（无黑窗口）
-- GUI 模式下 `sys.stderr` 为 `None`，需特殊处理日志（见下方问题 #2）
+- GUI 模式下 `sys.stdout`/`sys.stderr` 为 `None`，需特殊处理日志（见问题 #1、#8）
 
 ### 3. data files（打进 exe 的文件）
 ```
@@ -51,6 +51,7 @@ data/passwords.json ← 密码模板
 ```
 - `web/dist/` 通过 `npx vite build` 生成
 - 旧 Jinja2 模板已废弃，不再打包
+- **spec datas 必须同时包含 prefs.json 和 passwords.json**（2026-08-04 曾漏打包 passwords.json，导致 frozen 下自动匹配密码静默失效——`ui/preprocess/archive.py` 从 `sys._MEIPASS/data/passwords.json` 读取）
 
 ### 4. hiddenimports
 关键模块必须显式声明（PyInstaller 无法自动检测）:
@@ -151,6 +152,18 @@ if not getattr(sys, 'frozen', False) or sys.stderr:
 **原因**: FastAPI 监听 `0.0.0.0:8000`，Windows 检测到新程序监听端口。
 
 **解决**: 正常现象，点"允许"即可。无法代码绕过。
+
+### 问题 #8: `components/server/config.py` 日志 frozen 崩溃 + 日志不持久
+
+**症状**:
+1. exe 中每条日志抛 `AttributeError`（StreamHandler 写入 `None` stdout）
+2. 服务日志写进 `sys._MEIPASS/web/server.log`（解压临时目录），重启即丢
+
+**原因**: `console=False` 下 `sys.stdout` 为 `None`；frozen 下 `ROOT = sys._MEIPASS` 是临时目录。
+
+**解决**（`components/server/config.py` L15-23）:
+1. handlers 动态构建——仅当 `sys.stdout` 非空才追加 `StreamHandler`。注意不能用 `... if sys.stdout else None` 表达式：`basicConfig` 会对列表里每个 handler 调 `setFormatter`，None 直接崩
+2. FileHandler 路径改为 `_SLOG_PATH`（`DATA_DIR/logs/server.log`，持久化，与 `_slog` 一致）；`DATA_DIR/logs` 创建失败时 fallback 到 `ROOT/web/server.log`（开发环境）
 
 ## 构建缓存
 

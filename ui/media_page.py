@@ -24,7 +24,7 @@ from ui.widgets.page_nav import PageNav
 from ui.widgets.tag_picker import TagPicker
 from ui.widgets.controls import StyledComboBox
 from ui.widgets.selection_bar import CheckManager, SelectionBar, CheckCell
-from components.utils import safe_startfile as _safe_startfile, extract_episode
+from ui.widgets.utils import safe_startfile as _safe_startfile, extract_episode
 from ui.widgets.series_dialog import SeriesDialog, _AppendConfirmDialog
 
 PAGE_SIZE = 100

@@ -543,7 +543,6 @@ def album_stats() -> dict:
 def repair_record(aid: str, on_step=None) -> dict:
     """逐项检测并修复一条图集记录（ImageFile 版）。"""
     from components.image.scanner import scan_album_images
-    from components.app.image_repair import _sync_image_files, _fix_cover
 
     result = {"ok": False, "fixed": [], "errors": []}
 
@@ -592,9 +591,9 @@ def repair_record(aid: str, on_step=None) -> dict:
 
             # 同步 image_file + 补缩略图 + 补封面
             _step("⑤ 同步图片明细")
-            new_cnt, miss_cnt, thumb_ok = _sync_image_files(
+            new_cnt, miss_cnt, thumb_ok = sync_image_files(
                 aid, fp_path, info["images"])
-            _fix_cover(aid, fp_path, info["images"])
+            fix_cover(aid, fp_path, info["images"])
             result["fixed"].append(
                 f"image_file: +{new_cnt}新 -{miss_cnt}缺 {thumb_ok}缩略图")
 
@@ -616,6 +615,68 @@ def _find_first_image_local(folder: str) -> str:
     except OSError:
         pass
     return ""
+
+
+def sync_image_files(album_id: str, folder: str, scanned_images: list[dict],
+                     do_sync: bool = True, do_thumb: bool = True) -> tuple[int, int, int]:
+    """同步 image_file: 缺啥补啥。返回 (新增图片数, 缺失标记数, 缩略图成功数)。"""
+    db_images = get_album_images(album_id)
+    db_by_fn = {img["filename"]: img for img in db_images}
+    scanned_by_fn = {img["filename"]: img for img in scanned_images}
+
+    new_cnt = miss_cnt = 0
+
+    if do_sync:
+        # 1. 新增
+        new_images = []
+        for fn, s in scanned_by_fn.items():
+            if fn not in db_by_fn:
+                s["sort_order"] = len(db_by_fn) + len(new_images)
+                new_images.append(s)
+        if new_images:
+            add_images_batch(album_id, new_images)
+        new_cnt = len(new_images)
+
+        # 2. 标记缺失
+        for fn, db_img in db_by_fn.items():
+            if fn not in scanned_by_fn:
+                update_image_status(db_img["id"], 1)
+                miss_cnt += 1
+
+    # 3. 补缩略图
+    thumb_ok = 0
+    if do_thumb:
+        from components.image.scanner import image_thumb_path, generate_webp_thumb
+        all_imgs = get_album_images(album_id)
+        for img in all_imgs:
+            if img["thumb_status"] == 1 and img["thumb_path"] and os.path.exists(img["thumb_path"]):
+                thumb_ok += 1
+                continue
+            thumb_path = image_thumb_path(album_id, img["sort_order"])
+            if os.path.exists(thumb_path):
+                update_thumb(img["id"], thumb_path, 1)
+                thumb_ok += 1
+            else:
+                src = os.path.join(folder, img["filename"])
+                if os.path.exists(src) and generate_webp_thumb(src, thumb_path):
+                    update_thumb(img["id"], thumb_path, 1)
+                    thumb_ok += 1
+                elif not img["file_hash"]:
+                    update_thumb(img["id"], "", -1)
+
+    return new_cnt, miss_cnt, thumb_ok
+
+
+def fix_cover(album_id: str, folder: str, images: list[dict]):
+    """补封面: 取第一张有缩略图的 image_file.id 设为 cover_image_id。"""
+    db_images = get_album_images(album_id)
+    if not images or not db_images:
+        return
+    first_fn = images[0]["filename"]
+    for db_img in db_images:
+        if db_img["filename"] == first_fn and db_img["thumb_status"] == 1:
+            update_one(album_id, cover_image_id=db_img["id"])
+            return
 
 
 def repair_all_records(on_progress=None) -> dict:
@@ -722,6 +783,25 @@ def find_dup_details(hashes: list[str]) -> list[dict]:
             "album_id": album.id, "album_name": album.name,
             "album_path": album.path,
         } for img, album in rows]
+
+
+def get_covers_by_ids(cover_ids: list[int]) -> dict[int, str]:
+    """批量查询封面缩略图路径（image_file.id → thumb_path），一次 DB 往返。
+
+    Args:
+        cover_ids: image_file.id 列表（albums.cover_image_id）
+
+    Returns:
+        {image_file_id: thumb_path}，不存在或为空时对应值返回空字符串
+    """
+    if not cover_ids:
+        return {}
+    with get_session("image") as session:
+        rows = session.exec(
+            select(ImageFile.id, ImageFile.thumb_path)
+            .where(ImageFile.id.in_(cover_ids))
+        ).all()
+        return {r[0]: r[1] or "" for r in rows}
 
 
 def update_thumb(file_id: int, thumb_path: str, status: int = 1):

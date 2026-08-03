@@ -193,12 +193,14 @@ def _serve_file(path: str, media_type: str = "application/octet-stream",
     if _BEHIND_NGINX:
         from urllib.parse import quote
         npath = quote(path.replace("\\", "/"), safe="/:")
-        resp = Response(status_code=200, media_type=media_type)
-        resp.headers["X-Accel-Redirect"] = f"/protected/{npath}"
-        if filename:
-            resp.headers["Content-Disposition"] = (
-                f'inline; filename="{filename}"')
-        return resp
+        # nginx 按盘符前缀匹配 /protected/{盘符}:/，非 "盘符:/" 开头（如 UNC/相对路径）回退 FileResponse
+        if len(npath) >= 3 and npath[0].isalpha() and npath[1] == ":" and npath[2] == "/":
+            resp = Response(status_code=200, media_type=media_type)
+            resp.headers["X-Accel-Redirect"] = f"/protected/{npath}"
+            if filename:
+                resp.headers["Content-Disposition"] = (
+                    f'inline; filename="{filename}"')
+            return resp
     return FileResponse(path, media_type=media_type, filename=filename)
 
 

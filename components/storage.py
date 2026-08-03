@@ -33,8 +33,6 @@ def assign_bucket(base_dir: str) -> str:
                     if n > max_n:
                         max_n = n
                         last_count = sum(1 for f in os.listdir(p) if os.path.isfile(os.path.join(p, f)))
-                    elif n == max_n:
-                        last_count = sum(1 for f in os.listdir(p) if os.path.isfile(os.path.join(p, f)))
         _bucket_state[key] = [max_n, last_count]
 
     current_num, current_count = _bucket_state[key]
@@ -59,14 +57,3 @@ def thumb_bucket_dir(data_dir: str, lid: str, media_type: str,
     """
     base = os.path.join(data_dir, lid, "thumbs", media_type)
     return assign_bucket(base)
-
-
-def file_bucket(base_dir: str) -> str:
-    """返回当前活跃桶的编号（字符串）。"""
-    return os.path.basename(assign_bucket(base_dir).rstrip("\\/"))
-
-
-def reset_bucket_state():
-    """重置桶缓存（切换库时调用）。"""
-    global _bucket_state
-    _bucket_state.clear()

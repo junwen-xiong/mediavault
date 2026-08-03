@@ -10,16 +10,25 @@ from components import library
 # ── 日志 ──
 _SLOG_DIR = os.path.join(library.DATA_DIR, "logs")
 _SLOG_PATH = os.path.join(_SLOG_DIR, "server.log")
-os.makedirs(_SLOG_DIR, exist_ok=True)
+
+# frozen 下 ROOT 是 sys._MEIPASS 临时目录，日志必须写到 DATA_DIR 持久化（与 _slog 一致）；
+# 若 DATA_DIR 不可用则 fallback 到项目 web/ 目录（开发环境）
+try:
+    os.makedirs(_SLOG_DIR, exist_ok=True)
+    _FILE_LOG_PATH = _SLOG_PATH
+except Exception:
+    _FILE_LOG_PATH = os.path.join(ROOT, "web", "server.log")
+
+_handlers = []
+if sys.stdout:  # console=False 时 stdout 为 None，跳过 StreamHandler
+    _handlers.append(logging.StreamHandler(sys.stdout))
+_handlers.append(logging.FileHandler(_FILE_LOG_PATH, encoding="utf-8"))
 
 logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s [%(levelname)s] %(message)s",
     datefmt="%H:%M:%S",
-    handlers=[
-        logging.StreamHandler(sys.stdout),
-        logging.FileHandler(os.path.join(ROOT, "web", "server.log"), encoding="utf-8"),
-    ],
+    handlers=_handlers,
 )
 log = logging.getLogger("MediaVault")
 
@@ -50,7 +59,9 @@ IMAGE_MIME = {
     ".tiff": "image/tiff", ".ico": "image/x-icon",
 }
 
-_BEHIND_NGINX = False  # nginx alias 在 Windows 上路径解析异常（盘符重复），直接用 FileResponse
+# nginx 已改用每盘符前缀匹配（/protected/C:/ → alias C:/），X-Accel sendfile 生效
+# 桌面端启动器设置 MV_NGINX=1（ui/server_page.py），开发直跑 uvicorn 时不设 → FileResponse
+_BEHIND_NGINX = os.environ.get("MV_NGINX") == "1"
 
 _spa_dir = os.path.join(ROOT, "web", "dist")
 

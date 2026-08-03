@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (
 )
 from PySide6.QtCore import Qt
 from ui.styles import C
+from components.fileops import rename_file
 
 
 class RenameFileDialog(QDialog):
@@ -74,9 +75,9 @@ class RenameFileDialog(QDialog):
         if os.path.exists(new_path):
             QMessageBox.warning(self, "错误", "目标文件已存在!")
             return
-        try:
-            os.rename(self._old_path, new_path)
+        # 走 fileops.rename_file（目标已存在 / 文件被占用等失败返回 False）
+        if rename_file(self._old_path, new_path):
             self._on_rename(new_path)
             self.accept()
-        except Exception as ex:
-            QMessageBox.critical(self, "失败", str(ex))
+        else:
+            QMessageBox.critical(self, "失败", "重命名失败（目标已存在或文件被占用）")

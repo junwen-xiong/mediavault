@@ -76,7 +76,7 @@ function goNext() {
 function onVideoEnded() {
   if (settings.autoPlayNext && video.value?.next_vid) {
     autoplay.value = true
-    router.push(`/video/${video.value.next_vid}`)
+    router.push({ path: `/video/${video.value.next_vid}`, query: route.query })
   }
 }
 
@@ -271,7 +271,6 @@ watch(vid, (newVid) => {
   position: fixed; top: 0; right: -340px; width: 340px; height: 100vh; z-index: 300;
   background: rgba(10,15,26,.97); border-left: 1px solid var(--border);
   display: flex; flex-direction: column; transition: right .25s;
-  backdrop-filter: blur(16px);
 }
 .playlist-panel.open { right: 0; }
 .pl-header {

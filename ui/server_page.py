@@ -3,7 +3,7 @@
 import os, sys, subprocess, shutil, threading, json, time
 from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout,
                                 QLabel, QPushButton, QFrame,
-                                QFileDialog, QMessageBox,
+                                QMessageBox,
                                 QGraphicsDropShadowEffect, QListWidget, QListWidgetItem)
 from PySide6.QtCore import Qt, QTimer, QUrl
 from PySide6.QtGui import QColor
@@ -299,11 +299,12 @@ class ServerPage(QWidget):
             save_pref("web_bg_opacity", _opts[idx])
 
     def _pick_bg_image(self):
-        fp, _ = QFileDialog.getOpenFileName(
-            self, "选择背景图片", "",
-            "图片 (*.jpg *.jpeg *.png *.webp *.bmp *.gif)")
-        if not fp:
+        from components.config import pick_files
+        files = pick_files("选择背景图片",
+                           filter_str="图片 (*.jpg *.jpeg *.png *.webp *.bmp *.gif)")
+        if not files:
             return
+        fp = files[0]
 
         size_mb = os.path.getsize(fp) / (1024 * 1024)
         warnings = []

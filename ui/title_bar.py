@@ -1,5 +1,7 @@
 """自定义标题栏 — 无边框窗口专用，虹彩渐变 Logo"""
 
+from typing import Optional
+
 from PySide6.QtWidgets import QWidget, QHBoxLayout, QLabel, QPushButton
 from PySide6.QtCore import Qt, Signal, QTimer, QPoint, QRect, QSize
 from PySide6.QtGui import QPainter, QLinearGradient, QColor, QFont, QPixmap, QPen
@@ -83,7 +85,7 @@ class TitleBar(QWidget):
     max_clicked = Signal()
     close_clicked = Signal()
 
-    def __init__(self, parent=None):
+    def __init__(self, parent: Optional[QWidget] = None):
         super().__init__(parent)
         self._is_maximized = False
 

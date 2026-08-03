@@ -103,7 +103,6 @@ onUnmounted(() => document.removeEventListener('click', onClick))
   background: rgba(10,15,26,.97); border: 1px solid rgba(168,85,247,0.2);
   border-radius: 12px; padding: 14px;
   box-shadow: 0 8px 32px rgba(0,0,0,.5);
-  backdrop-filter: blur(24px); -webkit-backdrop-filter: blur(24px);
 }
 .tag-popup-search {
   width: 100%; margin-bottom: 10px;

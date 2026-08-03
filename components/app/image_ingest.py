@@ -5,16 +5,16 @@
   ① 文件夹名校验
   ② 扫描 → 逐张 hash + 宽高 + EXIF方向
   ③ 展平子目录
-  ④ 全局查重 (image_file.file_hash)
-  ⑤ 先落库: INSERT album + INSERT image_file × N（事务）
-  ⑥ 移动文件夹到 HDD 桶目录
-  ⑦ 生成封面 + 逐张 WebP 缩略图 → SSD
-  ⑧ 写入标签
-  ⑨ 备份 image.json
+  ④ 指纹查重 (get_by_fingerprint) → 重复报 dup
+  ⑤ 全局查重 (image_file.file_hash)
+  ⑥ 移动文件夹到 HDD 桶目录（先移动，后落库）
+  ⑦ 落库: INSERT album + INSERT image_file × N
+  ⑧ 生成封面 + 逐张 WebP 缩略图 → SSD
+  ⑨ 写入标签
+  ⑩ 备份 image.json
 """
 
 import os, shutil, logging
-from datetime import datetime
 
 _log = logging.getLogger("album_ingest")
 
@@ -26,11 +26,8 @@ from components.backup import dump_image
 from components.database.image import (
     add_one as album_add,
     add_images_batch, find_duplicate_hashes, find_dup_details,
-    update_thumb, get_album_images,
+    get_by_fingerprint, update_one, update_thumb, get_album_images,
 )
-from components.database.session import get_session
-from components.models import Album
-from sqlmodel import select
 
 
 def ingest_albums(albums: list[dict], on_album=None) -> dict:
@@ -93,7 +90,17 @@ def ingest_albums(albums: list[dict], on_album=None) -> dict:
         images = info2["images"]
         images.sort(key=lambda x: x["filename"])
 
-        # ── ⑤ 全局查重（按 file_hash）──
+        # ── ⑤ 指纹查重（整本图集去重，避免靠 DB UNIQUE 兜底报 error）──
+        existing = get_by_fingerprint(fingerprint)
+        if existing:
+            dup += 1
+            if on_album:
+                on_album(done, total, {"status": "dup", "name": name,
+                         "match": existing.get("name", ""),
+                         "error": "与库中已有图集内容相同（指纹一致）"})
+            continue
+
+        # ── ⑥ 全局查重（按 file_hash）──
         dup_details = []
         hashes = [img["file_hash"] for img in images if img["file_hash"]]
         if hashes:
@@ -122,22 +129,7 @@ def ingest_albums(albums: list[dict], on_album=None) -> dict:
                          "dup_details": dup_details})
             continue
 
-        # ── ⑥ 先落库: INSERT album + image_file 批量 ──
-        aid = album_add(
-            path=folder_path, name=name, fingerprint=fingerprint,
-            image_count=image_count, file_size=total_size,
-            cover="",
-        )
-        if aid is None:
-            error += 1
-            if on_album:
-                on_album(done, total, {"status": "error", "name": name,
-                         "match": None, "error": "图集写入失败"})
-            continue
-
-        add_images_batch(aid, images)
-
-        # ── ⑦ 移动文件夹到 HDD 桶目录 ──
+        # ── ⑦ 移动文件夹到 HDD 桶目录（先移动，后落库）──
         image_base = os.path.join(library_root, "image") if library_root else ""
         bucket_dir = assign_bucket(image_base) if image_base else library_root
         new_path = os.path.join(bucket_dir, name)
@@ -159,11 +151,30 @@ def ingest_albums(albums: list[dict], on_album=None) -> dict:
                          "match": None, "error": f"移动失败: {e}"})
             continue
 
-        # 更新 path
-        from components.database.image import update_one
-        update_one(aid, path=new_path)
+        # ── ⑧ 落库: INSERT album + image_file 批量 ──
+        aid = album_add(
+            path=new_path, name=name, fingerprint=fingerprint,
+            image_count=image_count, file_size=total_size,
+            cover="",
+        )
+        if aid is None:
+            # 指纹预查重已挡掉绝大多数重复；此处仅剩极低概率竞态
+            # → 回移文件夹到原位置，避免移动成功但库中无记录的脏数据
+            try:
+                if (os.path.normpath(new_path) != os.path.normpath(folder_path)
+                        and os.path.exists(new_path)):
+                    shutil.move(new_path, folder_path)
+            except OSError as e2:
+                _log.error("图集落库失败后回移文件夹失败: %s", e2)
+            error += 1
+            if on_album:
+                on_album(done, total, {"status": "error", "name": name,
+                         "match": None, "error": "图集写入失败"})
+            continue
 
-        # ── ⑧ 封面缩略图（仅生成第一张，其余标记待生成）──
+        add_images_batch(aid, images)
+
+        # ── ⑨ 封面缩略图（仅生成第一张，其余标记待生成）──
         album_images = get_album_images(aid)
         cover_id = None
 
@@ -185,7 +196,7 @@ def ingest_albums(albums: list[dict], on_album=None) -> dict:
         if cover_id:
             update_one(aid, cover_image_id=cover_id)
 
-        # ── ⑨ 标签 ──
+        # ── ⑩ 标签 ──
         if tags:
             set_tags_for_album(fingerprint, tags)
 
@@ -204,7 +215,7 @@ def ingest_albums(albums: list[dict], on_album=None) -> dict:
                 msg["match"] = f"跳过{len(dup_details)}张重复"
             on_album(done, total, msg)
 
-    # ── ⑨ 备份 ──
+    # ── ⑪ 备份 ──
     try:
         dump_image(lid)
     except Exception as e:

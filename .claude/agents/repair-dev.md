@@ -108,7 +108,8 @@ repair_library(on_progress, resume=True, options={
 不兼容 (HEVC/mpegts) → pre_transcode(GPU) → generate_hls → os.remove(mp4)
 ```
 
-磁盘上最终只留 HLS 目录，不存多余的 mp4。
+- 兼容判断**必传 `probe_info["format_name"]`**（第4参数）——否则 mpegts 伪装 .mp4 会被误判兼容
+- 磁盘上最终只留 HLS 目录，不存多余的 mp4
 
 ## 缓存路径 — 桶号跟随视频
 
@@ -151,6 +152,10 @@ pre_transcode(vid, filepath, vcodec, acodec, width, height,
 # Semaphore(2) 并发限制
 # wait=True 同步阻塞，wait=False 后台线程
 ```
+
+`has_nvenc()`（内部 `_check_nvenc`）会校验驱动版本：用一次最小 lavfi 编码探测，
+从 `-v verbose` 日志提取 "Loaded NvEncodeAPI version X.Y"。NvEncodeAPI < 13.1
+（驱动 <610.74）或版本无法确认 → 回退 CPU。
 
 ## 流端点
 
@@ -200,8 +205,8 @@ fix_container(filepath) → str | None
 1. 修复走 `get_session("video")` / `get_session("image")`
 2. components/ 不 import ui/ 或 PySide6/FastAPI
 3. HLS 全平台统一，不做 User-Agent 检测
-4. GPU 转码需驱动 ≥610.74 (NVENC API 13.1)
-5. 兼容判断必传 format_name，检测 mpegts 伪装
+4. GPU 转码需驱动 ≥610.74 (NVENC API 13.1)——`_check_nvenc` 已强制校验，不达标回退 CPU
+5. 兼容判断必传 format_name，检测 mpegts 伪装——`ensure_hls` 已传 `probe_info["format_name"]`
 6. 转码用 background thread + Semaphore(2)
 7. 缓存路径桶号直接取自视频路径，不用 assign_bucket
 8. 切片完删 mp4，磁盘只留 HLS 目录

@@ -1,13 +1,15 @@
 """
-图集库修复 — 扫描桶目录，校验图集 + 逐张图片（ImageFile 版），支持断点续扫。
+图集库修复 — 以 DB 为准，遍历已有 albums 表逐图集校验 + 逐张图片（ImageFile 版），支持断点续扫。
 
 流程:
   1. 删除 DB 中文件夹已不存在的图集（级联删 image_file）
   2. 清理库内重复 fingerprint
-  3. 扫描 HDD 桶目录 → 逐个图集校验
-  4. 按 fingerprint 匹配 → 更新 path / 同步 image_file
+  3. 以 DB 为准：遍历 albums 表（不扫描发现新图集，inserted 恒为 0）
+  4. 按图集目录同步 image_file（新增图片 / 标记缺失）
   5. 逐张检查: 原图存在→刷新元数据 / 缺失→标记 / 缩略图→补生成
-  6. 发现新图集 → 入库 + image_file
+  6. 补封面图（cover_image_id）
+
+注: 新图集走正常入库流程，此处只修复已有记录。
 
 断点: .repair_checkpoint.json 记录上次扫描位置，中断后可从断点继续。
 """
@@ -75,7 +77,8 @@ def repair_library(on_progress=None, resume: bool = True, options: dict = None) 
     )
     from components.database.image import (
         update_one as album_update,
-        get_album_images,
+        sync_image_files,
+        fix_cover,
     )
 
     library = current_path()
@@ -229,13 +232,13 @@ def repair_library(on_progress=None, resume: bool = True, options: dict = None) 
             # 图片明细同步 + 缩略图
             new_cnt = miss_cnt = thumb_ok = 0
             if do_image_sync or do_thumb:
-                new_cnt, miss_cnt, thumb_ok = _sync_image_files(
+                new_cnt, miss_cnt, thumb_ok = sync_image_files(
                     album_id, folder, info["images"],
                     do_sync=do_image_sync, do_thumb=do_thumb)
 
             # 封面图
             if do_cover:
-                _fix_cover(album_id, folder, info["images"])
+                fix_cover(album_id, folder, info["images"])
 
             _log.info("[%d/%d] %s | %d张 新增%d 缺失%d 缩略图%d",
                       i + 1, total, name,
@@ -260,70 +263,3 @@ def repair_library(on_progress=None, resume: bool = True, options: dict = None) 
               "deleted": deleted, "dup_deleted": dup_deleted, "errors": errors}
     _progress(100, f"完成: 更新{updated} 删除{deleted} 去重{dup_deleted} 错误{errors}")
     return result
-
-
-def _sync_image_files(album_id: str, folder: str, scanned_images: list[dict],
-                      do_sync: bool = True, do_thumb: bool = True) -> tuple[int, int, int]:
-    """同步 image_file: 缺啥补啥。返回 (新增图片数, 缺失标记数, 缩略图成功数)。"""
-    from components.database.image import (
-        get_album_images, add_images_batch, update_thumb, update_image_status,
-    )
-
-    db_images = get_album_images(album_id)
-    db_by_fn = {img["filename"]: img for img in db_images}
-    scanned_by_fn = {img["filename"]: img for img in scanned_images}
-
-    new_cnt = miss_cnt = 0
-
-    if do_sync:
-        # 1. 新增
-        new_images = []
-        for fn, s in scanned_by_fn.items():
-            if fn not in db_by_fn:
-                s["sort_order"] = len(db_by_fn) + len(new_images)
-                new_images.append(s)
-        if new_images:
-            add_images_batch(album_id, new_images)
-        new_cnt = len(new_images)
-
-        # 2. 标记缺失
-        for fn, db_img in db_by_fn.items():
-            if fn not in scanned_by_fn:
-                update_image_status(db_img["id"], 1)
-                miss_cnt += 1
-
-    # 3. 补缩略图
-    thumb_ok = 0
-    if do_thumb:
-        from components.image.scanner import image_thumb_path, generate_webp_thumb
-        all_imgs = get_album_images(album_id)
-        for img in all_imgs:
-            if img["thumb_status"] == 1 and img["thumb_path"] and os.path.exists(img["thumb_path"]):
-                thumb_ok += 1
-                continue
-            thumb_path = image_thumb_path(album_id, img["sort_order"])
-            if os.path.exists(thumb_path):
-                update_thumb(img["id"], thumb_path, 1)
-                thumb_ok += 1
-            else:
-                src = os.path.join(folder, img["filename"])
-                if os.path.exists(src) and generate_webp_thumb(src, thumb_path):
-                    update_thumb(img["id"], thumb_path, 1)
-                    thumb_ok += 1
-                elif not img["file_hash"]:
-                    update_thumb(img["id"], "", -1)
-
-    return new_cnt, miss_cnt, thumb_ok
-
-
-def _fix_cover(album_id: str, folder: str, images: list[dict]):
-    """补封面: 取第一张有缩略图的 image_file.id 设为 cover_image_id。"""
-    from components.database.image import get_album_images, update_one
-    db_images = get_album_images(album_id)
-    if not images or not db_images:
-        return
-    first_fn = images[0]["filename"]
-    for db_img in db_images:
-        if db_img["filename"] == first_fn and db_img["thumb_status"] == 1:
-            update_one(album_id, cover_image_id=db_img["id"])
-            return

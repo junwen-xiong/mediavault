@@ -48,7 +48,6 @@ web-vue/
     │   ├── AppTopbar.vue
     │   ├── ParticleBg.vue
     │   ├── TagChip.vue
-    │   ├── TagEditor.vue
     │   ├── VideoPlayer.vue
     │   └── AlbumCard.vue
     └── views/            ← 页面视图

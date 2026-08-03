@@ -1,29 +1,23 @@
-"""视频扫描 — 文件扫描/截图/时长"""
+"""视频扫描 — 文件扫描/截图/时长（ffmpeg/ffprobe，不依赖 cv2）"""
 import os, re, tempfile, shutil, logging
 _log = logging.getLogger("video_scanner")
 from components.config import VIDEO_EXT
 from components.hashing import file_hash, quick_hash, HASH_CHUNK, QUICK_SIZE
-
-# 延迟导入，避免 multiprocessing 在 Windows 下过早初始化（PySide6 + multiprocessing 冲突）
-_call_with_timeout = None
-_TimeoutError = None
-
-def _get_timeout():
-    global _call_with_timeout, _TimeoutError
-    if _call_with_timeout is None:
-        from components.video.timeout_wrapper import call_with_timeout as c, TimeoutError as t
-        _call_with_timeout = c
-        _TimeoutError = t
-    return _call_with_timeout, _TimeoutError
+from components.transcode import probe
 
 
 def extract_pattern(fn: str) -> str:
+    """提取文件名模式：小写去扩展名，数字归一化为 #（截断 50 字符）。
+
+    用于重命名/整理时按"模式"分组比对（同一系列不同集数归一为同一模式）。
+    """
     name = os.path.splitext(fn.lower())[0]
     if len(name) > 50: name = name[:50]
     return re.sub(r'\d+', '#', name)
 
 
 def scan_videos(root: str) -> list[str]:
+    """递归扫描 root 下所有视频文件（按 VIDEO_EXT 扩展名过滤），返回绝对路径列表。"""
     result = []
     for dp, _, fns in os.walk(root):
         for fn in fns:
@@ -49,61 +43,35 @@ def thumb_path_for(md5: str, filename: str, video_path: str = "") -> str:
 
 
 def _get_video_resolution_inner(video_path: str) -> tuple[int, int]:
-    """获取视频分辨率 (width, height)。失败返回 (0, 0)。"""
-    try:
-        import cv2
-        cap = cv2.VideoCapture(video_path)
-        if not cap.isOpened():
-            return 0, 0
-        w = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
-        h = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
-        cap.release()
-        return w, h
-    except Exception:
+    """获取视频分辨率 (width, height)。ffprobe 解析失败返回 (0, 0)。"""
+    info = probe(video_path)
+    if info is None:
         return 0, 0
+    return int(info.get("width", 0) or 0), int(info.get("height", 0) or 0)
 
 
 def get_video_resolution(video_path: str) -> tuple[int, int]:
+    """获取视频分辨率 (width, height)，失败返回 (0, 0)。"""
     _log.info("get_video_resolution: %s", os.path.basename(video_path))
-    c, t = _get_timeout()
     try:
-        return c(_get_video_resolution_inner, video_path)
-    except t:
-        _log.warning("get_video_resolution 超时: %s", os.path.basename(video_path))
-        return 0, 0
+        return _get_video_resolution_inner(video_path)
     except Exception as e:
         _log.error("get_video_resolution 异常: %s: %s", os.path.basename(video_path), e)
         return 0, 0
 
 
 def _check_video_valid_inner(video_path: str) -> tuple[bool, str]:
-    import sys, io
-    try:
-        import cv2
-        old_stderr = sys.stderr
-        sys.stderr = buf = io.StringIO()
-        try:
-            cap = cv2.VideoCapture(video_path)
-            if not cap.isOpened():
-                cap.release(); return False, "无法打开视频文件"
-            ret, _ = cap.read()
-            cap.release()
-            if not ret:
-                err = buf.getvalue().strip()
-                return False, f"moov atom 缺失或编码错误" if not err else err[:120]
-            return True, ""
-        finally: sys.stderr = old_stderr
-    except Exception as e: return False, str(e)
+    """校验视频有效性 — ffprobe 能解析出流信息即视为有效。"""
+    if probe(video_path) is None:
+        return False, "ffprobe 解析失败：moov atom 缺失或编码错误"
+    return True, ""
 
 
 def check_video_valid(video_path: str) -> tuple[bool, str]:
+    """校验视频文件是否有效，返回 (是否有效, 错误信息)；失败时错误信息非空。"""
     _log.info("check_video_valid: %s", os.path.basename(video_path))
-    c, t = _get_timeout()
     try:
-        return c(_check_video_valid_inner, video_path)
-    except t:
-        _log.warning("check_video_valid 超时: %s", os.path.basename(video_path))
-        return False, "视频检测超时(可能损坏)"
+        return _check_video_valid_inner(video_path)
     except Exception as e:
         _log.error("check_video_valid 异常: %s: %s", os.path.basename(video_path), e)
         return False, str(e)
@@ -142,31 +110,18 @@ def capture_thumb(video_path: str, thumb_path: str, width: int = 1080) -> bool:
 
 
 def _get_video_duration_inner(video_path: str) -> float:
-    cap = None
-    try:
-        import cv2
-        cap = cv2.VideoCapture(video_path)
-        if cap.isOpened():
-            fps = cap.get(cv2.CAP_PROP_FPS)
-            frames = cap.get(cv2.CAP_PROP_FRAME_COUNT)
-            if fps > 0 and frames > 0:
-                return frames / fps / 60
-    except Exception as e:
-        _log.debug("cv2 时长检测失败: %s: %s", os.path.basename(video_path), e)
-    finally:
-        if cap is not None:
-            cap.release()
-    return 0.0
+    """获取视频时长（分钟）。ffprobe 解析失败返回 0.0。"""
+    info = probe(video_path)
+    if info is None:
+        return 0.0
+    return float(info.get("duration", 0.0) or 0.0) / 60.0
 
 
 def get_video_duration(video_path: str) -> float:
+    """获取视频时长（分钟），失败返回 0.0。"""
     _log.info("get_video_duration: %s", os.path.basename(video_path))
-    c, t = _get_timeout()
     try:
-        return c(_get_video_duration_inner, video_path)
-    except t:
-        _log.warning("get_video_duration 超时: %s", os.path.basename(video_path))
-        return 0.0
+        return _get_video_duration_inner(video_path)
     except Exception as e:
         _log.error("get_video_duration 异常: %s: %s", os.path.basename(video_path), e)
         return 0.0

@@ -22,7 +22,7 @@ from typing import Optional
 from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QPushButton, QCheckBox,
     QComboBox, QLineEdit, QLabel, QScrollArea, QDialog,
-    QFileDialog, QMessageBox, QSizePolicy, QApplication, QTextEdit,
+    QMessageBox, QSizePolicy, QApplication, QTextEdit,
     QTabWidget, QFrame
 )
 from PySide6.QtCore import Qt, QTimer
@@ -35,14 +35,13 @@ from components.tagger import tag_list
 from components.video.scanner import scan_videos
 from components.hashing import file_hash
 from components.app import ingest_files, ingest_albums
-from components.fileops import batch_rename as fb_rename, compute_name
-from components.database.video import hashes_exist
-from components.database.session import get_session
+from components.fileops import batch_rename as fb_rename, compute_name, rename_file
+from components.database.video import hashes_exist, quick_hashes_exist
 
 from ui.worker import BatchWorker, LongWorker
 from ui.widgets.selection_bar import CheckManager, SelectionBar, CheckCell
 from ui.styles import C
-from components.utils import safe_startfile as _safe_startfile
+from ui.widgets.utils import safe_startfile as _safe_startfile
 from ui.widgets.page_nav import PageNav, paginate
 from ui.widgets.confirm_dialog import show_confirm
 from ui.widgets.controls import StyledComboBox
@@ -529,9 +528,7 @@ class ImportPage(QWidget):
         row_layout.setSpacing(10)
 
         # 勾选框
-        cb = QCheckBox()
-        cb.setChecked(self._album_mgr.is_checked(ap))
-        cb.clicked.connect(lambda checked, p=ap: self._album_mgr.toggle(p, checked))
+        cb = CheckCell(self._album_mgr, ap)
         row_layout.addWidget(cb)
 
         # 图标
@@ -672,8 +669,6 @@ class ImportPage(QWidget):
         progress_dlg = ImportProgressDialog(self, total, "图集入库中...")
         progress_dlg._import_active = True
         progress_dlg.show()
-
-        from components.app import ingest_albums
 
         dup_collector = []  # 收集所有跳过的重复图
 
@@ -829,19 +824,7 @@ class ImportPage(QWidget):
             def on_hashes_done(summary):
                 """③ DB 批量查重 → ④ 渲染"""
                 qh_list = [f["qh"] for f in results if f["qh"]]
-                existing_qh = set()
-                if qh_list:
-                    from components.models import Video
-                    from sqlmodel import select
-                    with get_session("video") as session:
-                        # 分批查询，避免超过 SQLite IN 子句 ~32766 变量限制
-                        CHUNK = 500
-                        for i in range(0, len(qh_list), CHUNK):
-                            chunk = qh_list[i:i + CHUNK]
-                            rows = session.exec(
-                                select(Video.quick_hash).where(Video.quick_hash.in_(chunk))
-                            ).all()
-                            existing_qh.update(rows)
+                existing_qh = quick_hashes_exist(qh_list) if qh_list else set()
                 # full MD5 确认
                 md5_list = [f["md5"] for f in results if f["md5"] and f["qh"] in existing_qh]
                 full_existing = hashes_exist(md5_list) if md5_list else set()
@@ -867,7 +850,6 @@ class ImportPage(QWidget):
                 self._batch_picker.setVisible(has_new)
                 self._import_btn.setVisible(has_new)
                 self._video_sel_bar.setVisible(len(self._files) > 0)
-                (len(self._files) > 0)
                 self._scan_busy = False
                 self._scan_btn.setEnabled(True)
                 _log.info("scan done: %d files, %d dup", total, dup_count)
@@ -1046,11 +1028,11 @@ class ImportPage(QWidget):
             toggle_btn.clicked.connect(lambda checked, key=dk: self._toggle_expand(key))
             header_layout.addWidget(toggle_btn)
 
-            # 文件夹全选勾选框
+            # 文件夹全选勾选框（CheckCell 绑定合成组 id，点击语义仍走 _toggle_group）
             all_checked = all(
                 self._video_mgr.is_checked(self._files[i]["path"])
                 for i in indices if not self._files[i]["exists"])
-            group_cb = QCheckBox()
+            group_cb = CheckCell(self._video_mgr, f"__grp__{dk}")
             group_cb.setChecked(all_checked)
             group_cb.setToolTip("全选/取消该文件夹下所有新文件")
             # 用 clicked 信号代替 stateChanged，避免 setChecked 触发
@@ -1130,7 +1112,6 @@ class ImportPage(QWidget):
             rel = dk[len(self._src):].lstrip(os.sep) if self._src and dk.startswith(self._src) else dk
             display = rel.replace(os.sep, '-') or '.'
             group_states[display] = ac
-        _log.info(f"GROUP_CHECKBOXES: {group_states}")
         self._scroll.setVisible(True)
 
     def _build_file_row(self, idx: int) -> QWidget:
@@ -1215,11 +1196,7 @@ class ImportPage(QWidget):
 
         elif f.get("maybe_dup"):
             # 疑似重复文件：橙色
-            cb = QCheckBox()
-            cb.blockSignals(True)
-            cb.setChecked(self._video_mgr.is_checked(fp))
-            cb.blockSignals(False)
-            cb.clicked.connect(lambda checked, p=fp: self._video_mgr.toggle(p, checked))
+            cb = CheckCell(self._video_mgr, fp)
             layout.addWidget(cb)
 
             name_label = QLabel(fn)
@@ -1258,11 +1235,7 @@ class ImportPage(QWidget):
 
         else:
             # 新文件：绿色
-            cb = QCheckBox()
-            cb.blockSignals(True)
-            cb.setChecked(self._video_mgr.is_checked(fp))
-            cb.blockSignals(False)
-            cb.clicked.connect(lambda checked, p=fp: self._video_mgr.toggle(p, checked))
+            cb = CheckCell(self._video_mgr, fp)
             layout.addWidget(cb)
 
             name_label = QLabel(fn)
@@ -1378,14 +1351,10 @@ class ImportPage(QWidget):
                         ok += 1
                         continue
                     new_path = os.path.join(os.path.dirname(fp), new_name)
-                    if os.path.exists(new_path):
-                        fail += 1
-                        continue
-                    try:
-                        os.rename(fp, new_path)
+                    if rename_file(fp, new_path):
                         self._files[i]["path"] = new_path
                         ok += 1
-                    except OSError:
+                    else:
                         fail += 1
                 self._show()
                 self._st.setText(f"重命名: {ok}成功 {fail}失败")
@@ -1768,7 +1737,11 @@ def _make_image_card(img_path: str, label: str, accent: str, tag: str,
 
 
 def _do_delete_file(path: str, row):
-    """删除磁盘文件并隐藏行。"""
+    """删除磁盘文件并隐藏行。
+
+    注: 此场景为永久删除重复源文件（库中已有同 hash 图片），fileops 层
+    只有 safe_delete（走回收站），语义不符且无等价物，故直接 os.remove 豁免。
+    """
     if path and os.path.exists(path):
         try:
             os.remove(path)

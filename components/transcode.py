@@ -12,7 +12,7 @@
   只有 MP4 + H.264 + AAC(or MP3) 直出，其余全部走转码。
   GPU 可用时 NVDEC → deband → unsharp → NVENC，24x 实时。
 
-依赖: ffmpeg (需编译 --enable-cuda --enable-nvenc), NVIDIA 驱动 ≥610
+依赖: ffmpeg (需编译 --enable-cuda --enable-nvenc), NVIDIA 驱动 ≥610.74 (NvEncodeAPI 13.1)
 """
 
 import os, logging, shutil
@@ -45,15 +45,56 @@ _transcode_sem = None  # 延迟初始化，限制并发 ffmpeg 数
 
 
 def _check_nvenc() -> bool:
+    """检测 NVENC 可用性，并校验驱动版本 ≥ 610.74 (NvEncodeAPI ≥ 13.1)。
+
+    两步检测:
+      1. ffmpeg 二进制是否编译了 h264_nvenc encoder
+      2. 用一次最小 lavfi 编码探测 NvEncodeAPI 版本（-v verbose 日志含
+         "Loaded NvEncodeAPI version X.Y"）。版本过低或无法确认 → 回退 CPU。
+    """
     import subprocess
+    import re
     try:
         r = subprocess.run(
             ["ffmpeg", "-hide_banner", "-encoders"],
             capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=10,
         )
-        return "h264_nvenc" in r.stdout
+        if "h264_nvenc" not in r.stdout:
+            return False
     except Exception:
         return False
+
+    # 驱动版本校验: NVENC 需要 NVIDIA 驱动 ≥ 610.74 (NvEncodeAPI 13.1)。
+    # 跑一次最小编码，真实调用 nvenc，从 verbose 日志提取 API 版本号。
+    try:
+        r = subprocess.run(
+            ["ffmpeg", "-hide_banner", "-v", "verbose",
+             "-f", "lavfi", "-i", "color=black:s=64x64:d=0.1",
+             "-c:v", "h264_nvenc", "-frames:v", "1", "-f", "null", "-"],
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30,
+        )
+    except Exception:
+        return False
+
+    if r.returncode == 0:
+        # 实际编码成功 → NVENC 可用，驱动版本必然满足要求
+        return True
+
+    m = re.search(r"Loaded NvEncodeAPI version (\d+)\.(\d+)", r.stderr)
+    if m:
+        api = (int(m.group(1)), int(m.group(2)))
+        if api < (13, 1):
+            _log.warning(
+                "NVENC: NvEncodeAPI %d.%d 过低，需 NVIDIA 驱动 ≥610.74 (NvEncodeAPI 13.1)",
+                *api)
+            return False
+        # 版本达标但编码会话失败 → 其他硬件/驱动问题，回退 CPU
+        _log.warning("NVENC: 编码探测失败 (NvEncodeAPI %d.%d)，回退 CPU", *api)
+        return False
+
+    # 日志中没有版本行（驱动过旧连 API 实例都建不起来）→ 保险回退 CPU
+    _log.warning("NVENC: 无法确认驱动版本，回退 CPU（需 NVIDIA 驱动 ≥610.74）")
+    return False
 
 
 def has_nvenc() -> bool:

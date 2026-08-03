@@ -285,19 +285,33 @@ image_repair 阶段1:
     └─ session.delete(a)
 ```
 
+### 图集修复辅助函数 (`database/image.py`)
+
+`sync_image_files()` / `fix_cover()` 是修复工作流共用的图片明细同步函数，**下沉在 database 层**（app 层可向下 import，反向禁止）：
+
+```python
+sync_image_files(album_id, folder, scanned_images,
+                 do_sync=True, do_thumb=True) -> (new_cnt, miss_cnt, thumb_ok)
+fix_cover(album_id, folder, images)   # 第一张有缩略图的 image_file 设为 cover_image_id
+```
+
+调用方: `repair_record()`（database/image.py 内部）、`image_repair.py::repair_library()`。
+架构规则: `components/database/*` 不得 import `components/app/*`。
+
 ### 备份恢复中的清表 (`backup.py`)
 
 ```
 restore_video(lid):
-  DELETE FROM video_tag → DELETE FROM videos → DELETE FROM tag
+  DELETE FROM series_item → video_tag → videos → tag
   → INSERT INTO tag / videos / video_tag (从 JSON 恢复)
 
 restore_image(lid):
-  DELETE FROM album_tag → DELETE FROM image_file → DELETE FROM albums → DELETE FROM tag
-  → INSERT INTO tag / albums / image_file / album_tag (从 JSON 恢复)
+  DELETE FROM series_item → album_tag → image_file → albums → tag
+  → INSERT INTO tag / albums / album_tag / image_file (从 JSON 恢复)
 ```
 - 恢复前全表清空，不涉及文件操作
-- 删除顺序：先子表后父表（满足 FK 约束）
+- 删除顺序：先子表后父表（满足 FK 约束）；**series_item 必须先清**，否则删 videos/albums 时 FK 崩溃
+- 每条视频/图集独立 `begin_nested()` savepoint，单条失败不影响其他；关联/图片行只恢复父记录成功者（防 FK）
 
 ---
 
@@ -305,9 +319,11 @@ restore_image(lid):
 
 ```python
 from components.backup import dump_video, dump_image, restore_video, restore_image
-dump_video(lid)     # → video.json (含 videos 所有字段)
-dump_image(lid)     # → image.json (含 albums + image_file)
+dump_video(lid)     # → video.json {videos(含 quick_hash/cache_path/hls_path), tags, video_tags}
+dump_image(lid)     # → image.json {albums, image_files, tags, album_tags}
 ```
+- **tags 层**：tag 表全字段含 id/tag_type，恢复时保留原 id 供关联表直接引用
+- **video_tags/album_tags 层**：关联映射（video_md5→tag_id / album_fingerprint→tag_id），恢复时不再按名称查询
 
 ## 新字段检查清单
 

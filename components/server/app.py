@@ -2,7 +2,7 @@
 import os, sys, traceback, time as _time
 
 from fastapi import FastAPI, Request
-from fastapi.responses import HTMLResponse, FileResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, FileResponse, RedirectResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from components.server.config import (
@@ -24,9 +24,32 @@ class LogMiddleware(BaseHTTPMiddleware):
             log.error(f"{request.method} {request.url.path} → ERROR ({dt:.0f}ms)\n{traceback.format_exc()}")
             raise
 
+# ── 鉴权中间件 ──
+from components.server.auth import _check_auth
+
+# 白名单: 登录/健康检查 + SPA 静态资源（页面登录由前端路由守卫处理）
+_AUTH_WHITELIST_EXACT = {"/api/login", "/api/ping", "/", "/login", "/index.html"}
+_AUTH_WHITELIST_PREFIX = ("/static/", "/app/", "/assets/", "/models/")
+
+class AuthMiddleware(BaseHTTPMiddleware):
+    """统一鉴权 — 设了密码后所有路由必须携带有效 session，白名单除外。"""
+    async def dispatch(self, request: Request, call_next):
+        path = request.url.path
+        if (
+            path in _AUTH_WHITELIST_EXACT
+            or path.startswith(_AUTH_WHITELIST_PREFIX)
+        ):
+            return await call_next(request)
+        if _check_auth(request):  # 未设密码时恒为 True
+            return await call_next(request)
+        if path.startswith("/api"):
+            return JSONResponse({"ok": False, "error": "未登录"}, status_code=401)
+        return RedirectResponse("/login", status_code=302)
+
 # ── 创建 app ──
 app = FastAPI(title="MediaVault Web", version="3.0")
 app.add_middleware(LogMiddleware)
+app.add_middleware(AuthMiddleware)
 
 # ── 静态文件 ──
 _static_dir = os.path.join(ROOT, "web", "static")
@@ -40,12 +63,14 @@ from components.server.routes_stream import router as stream_router
 from components.server.routes_album import router as album_router
 from components.server.routes_api import router as api_router
 from components.server.routes_series import router as series_router
+from components.server.auth import router as auth_router
 
 app.include_router(home_router)
 app.include_router(stream_router)
 app.include_router(album_router)
 app.include_router(api_router)
 app.include_router(series_router)
+app.include_router(auth_router)
 
 # ── 异常处理 ──
 from components.database.session import NoLibraryError
@@ -61,13 +86,20 @@ async def server_error(request: Request, exc: Exception):
     log.error(f"500 @ {request.url.path}\n{tb}")
     return HTMLResponse(f"500 — Internal Server Error<pre>{tb}</pre>", status_code=500)
 
+# 媒体文件路径 — 404 必须是真实 404，不能回退 SPA index.html(200)（视频流/分片/图片加载依赖状态码）
+_MEDIA_PATH_PREFIXES = (
+    "/stream/", "/hls/", "/stream_transcode/", "/stream_ios/",
+    "/raw/", "/download/", "/thumb/",
+    "/album_img/", "/album_thumb/",
+)
+
 @app.exception_handler(404)
 async def not_found(request: Request, exc):
-    # API 请求返回 JSON
-    if request.url.path.startswith("/api"):
-        from fastapi.responses import JSONResponse
+    # API / 媒体文件请求返回 404 JSON
+    path = request.url.path
+    if path.startswith("/api") or path.startswith(_MEDIA_PATH_PREFIXES):
         return JSONResponse({"ok": False, "error": "not found"}, status_code=404)
-    # 其他请求返回 SPA index.html
+    # 其他路径是 SPA 客户端路由（/video /image 等页面），返回 index.html
     index_html = os.path.join(_spa_dir, "index.html")
     if os.path.exists(index_html):
         return FileResponse(index_html)

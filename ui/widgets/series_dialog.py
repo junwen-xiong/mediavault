@@ -17,7 +17,7 @@ from PySide6.QtWidgets import (
 from PySide6.QtCore import Qt
 
 from ui.styles import C
-from components.utils import hex_to_rgba, extract_episode
+from ui.widgets.utils import hex_to_rgba, extract_episode
 
 
 # ═══════════════════════════════════════════════════════════

@@ -14,7 +14,7 @@ from PySide6.QtWidgets import (QHBoxLayout, QVBoxLayout, QWidget, QPushButton,
                                 QDialog, QGridLayout, QSizePolicy, QApplication)
 from PySide6.QtCore import Signal, Qt, QPoint, QTimer
 from ui.styles import C
-from components.utils import hex_to_rgba
+from ui.widgets.utils import hex_to_rgba
 
 
 class TagPicker(QWidget):
@@ -26,7 +26,7 @@ class TagPicker(QWidget):
 
     tag_changed = Signal()
 
-    def __init__(self, selected: list = None, tree: dict = None,
+    def __init__(self, selected: list[str] | None = None, tree: dict | None = None,
                  levels: int = 0, parent=None):
         super().__init__(parent)
         self._selected: list[str] = list(selected) if selected else []

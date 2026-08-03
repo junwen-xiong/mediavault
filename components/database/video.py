@@ -11,6 +11,7 @@ from typing import Optional
 
 from sqlmodel import Session, select, func, or_
 
+from components.hashing import file_hash, quick_hash
 from components.models import Video, VideoTag, VideoTagLink, video_metadata
 from components.database.session import get_session, get_engine, ensure_tables
 
@@ -159,6 +160,30 @@ def hashes_exist(md5_values: list[str]) -> set[str]:
         stmt = select(Video.md5).where(Video.md5.in_(md5_values))
         rows = session.exec(stmt).all()
         return set(rows)
+
+
+def quick_hashes_exist(quick_hash_values: list[str]) -> set[str]:
+    """检查哪些 quick_hash（前4KB MD5）已在库中，用于扫描阶段快速查重。
+
+    Args:
+        quick_hash_values: 待检查的 quick_hash 列表
+
+    Returns:
+        库中已存在的 quick_hash 集合
+    """
+    if not quick_hash_values:
+        return set()
+    existing: set[str] = set()
+    with get_session("video") as session:
+        # 分批查询，避免超过 SQLite IN 子句 ~32766 变量限制
+        CHUNK = 500
+        for i in range(0, len(quick_hash_values), CHUNK):
+            chunk = quick_hash_values[i:i + CHUNK]
+            rows = session.exec(
+                select(Video.quick_hash).where(Video.quick_hash.in_(chunk))
+            ).all()
+            existing.update(rows)
+    return existing
 
 
 def find(page: int = 1, limit: int = 100, search: str = "",
@@ -716,7 +741,8 @@ def ensure_hls(vid: str, fp: str, probe_info: dict = None, on_step=None) -> dict
     ac = probe_info.get("acodec", "")
     ext = os.path.splitext(fp)[1]
 
-    if is_browser_compatible(vc, ac, ext):
+    # 容器校验: mpegts 伪装 .mp4 会被 is_browser_compatible 误判，必须传 format_name
+    if is_browser_compatible(vc, ac, ext, probe_info.get("format_name", "")):
         _step("⑤ HLS切片")
         pl = generate_hls(vid, fp)
         if pl:
@@ -845,7 +871,7 @@ def check_all_records(on_progress=None) -> dict:
     from components.library import current_path
 
     library_root = current_path()
-    video_dir = os.path.join(library_root, "视频") if library_root else ""
+    video_dir = os.path.join(library_root, "video") if library_root else ""
 
     with get_session("video") as session:
         rows = session.exec(

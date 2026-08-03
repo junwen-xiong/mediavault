@@ -48,7 +48,6 @@ def scan_album_images(folder: str, name: str = "",
     from components.hashing import file_hash
 
     image_count = 0; total_size = 0
-    entries = []   # for fingerprint
     images = []    # for ImageFile rows
 
     try:
@@ -61,8 +60,6 @@ def scan_album_images(folder: str, name: str = "",
                 try:
                     sz = os.path.getsize(fp)
                     total_size += sz; image_count += 1
-                    rel = os.path.relpath(fp, folder).replace("\\", "/")
-                    entries.append(f"{rel}:{sz}")
 
                     # 逐张元数据
                     img_meta = {"filename": fn, "path": fp,
@@ -96,20 +93,17 @@ def scan_album_images(folder: str, name: str = "",
     if image_count == 0:
         return None
 
-    entries.sort()
-    payload = f"{image_count}|{'|'.join(entries)}"
-    import hashlib
-    fingerprint = hashlib.md5(payload.encode("utf-8")).hexdigest()
-
     return {
         "name": name or os.path.basename(folder), "path": folder,
-        "fingerprint": fingerprint, "image_count": image_count,
+        # 统一走 hashing.album_fingerprint()，保证与入库查重/修复的指纹格式一致
+        "fingerprint": album_fingerprint(folder),
+        "image_count": image_count,
         "total_size": total_size, "images": images,
     }
 
 
 def _scan_single_album(folder: str, name: str) -> dict | None:
-    image_count = 0; total_size = 0; entries = []
+    image_count = 0; total_size = 0
     try:
         for rp, _, fns in os.walk(folder):
             for fn in fns:
@@ -118,16 +112,11 @@ def _scan_single_album(folder: str, name: str) -> dict | None:
                 try:
                     sz = os.path.getsize(fp)
                     total_size += sz; image_count += 1
-                    rel = os.path.relpath(fp, folder).replace("\\", "/")
-                    entries.append(f"{rel}:{sz}")
                 except OSError: pass
     except OSError: return None
     if image_count == 0: return None
-    entries.sort()
-    payload = f"{image_count}|{'|'.join(entries)}"
-    import hashlib
-    fingerprint = hashlib.md5(payload.encode("utf-8")).hexdigest()
-    return {"name": name, "path": folder, "fingerprint": fingerprint,
+    return {"name": name, "path": folder,
+            "fingerprint": album_fingerprint(folder),
             "image_count": image_count, "total_size": total_size}
 
 
@@ -169,18 +158,6 @@ def _open_image_safe(path: str) -> Image.Image | None:
     except Exception:
         _log.warning("无法打开图片: %s", path)
         return None
-
-
-def album_thumb_path(album_path: str, fingerprint: str) -> str:
-    """缩略图路径：桶目录下以图集名.jpg 命名。
-
-    Returns: D:/ProgramData/MediaVault/db1/thumbs/image/0082/图集名.jpg
-    """
-    from components.library import DATA_DIR, current_id
-    from components.storage import thumb_bucket_dir
-    name = os.path.basename(album_path)
-    base = thumb_bucket_dir(DATA_DIR, current_id(), "image", fingerprint)
-    return os.path.join(base, f"{name}.jpg")
 
 
 def image_thumb_path(album_id: str, sort_order: int) -> str:
@@ -253,57 +230,3 @@ def generate_webp_thumb(src: str, dst: str, width: int = 480, quality: int = 80)
         if img:
             try: img.close()
             except Exception: pass
-
-
-def generate_album_thumb(first_image: str, thumb_dst: str, width: int = 300) -> bool:
-    try:
-        img = _open_image_safe(first_image)
-        if img is None:
-            return False
-        w, h = img.size
-        if w <= 0 or h <= 0:
-            _log.warning("封面缩略图生成失败(尺寸异常 w=%d h=%d): %s", w, h, first_image)
-            return False
-        # thumbnail() 原地等比缩放，比 resize() 省内存
-        img.thumbnail((width, 99999), Image.LANCZOS)
-        if img.mode in ("RGBA", "P"):
-            img = img.convert("RGB")
-        elif img.mode not in ("RGB", "L"):
-            img = img.convert("RGB")
-        os.makedirs(os.path.dirname(thumb_dst), exist_ok=True)
-        img.save(thumb_dst, "JPEG", quality=70)
-        img.close()
-        return True
-    except Exception as e:
-        _log.warning("封面缩略图生成失败: %s — %s: %s", first_image, type(e).__name__, e)
-        return False
-
-
-def generate_album_thumbs(album_path: str, width: int = 480) -> tuple[int, str]:
-    thumb_dir = os.path.join(album_path, ".thumbs")
-    os.makedirs(thumb_dir, exist_ok=True)
-    ok = 0
-    for fn in sorted(os.listdir(album_path)):
-        if os.path.splitext(fn)[1].lower() not in IMAGE_EXT: continue
-        src = os.path.join(album_path, fn)
-        dst = os.path.join(thumb_dir, os.path.splitext(fn)[0] + ".jpg")
-        if os.path.exists(dst): ok += 1; continue
-        try:
-            img = _open_image_safe(src)
-            if img is None:
-                continue
-            w, h = img.size
-            if w <= 0 or h <= 0:
-                _log.warning("图集缩略图生成失败(尺寸异常 w=%d h=%d): %s", w, h, src)
-                continue
-            img.thumbnail((width, 99999), Image.LANCZOS)
-            if img.mode in ("RGBA", "P"):
-                img = img.convert("RGB")
-            elif img.mode not in ("RGB", "L"):
-                img = img.convert("RGB")
-            img.save(dst, "JPEG", quality=70)
-            img.close()
-            ok += 1
-        except Exception as e:
-            _log.warning("图集缩略图生成失败: %s — %s: %s", src, type(e).__name__, e)
-    return ok, thumb_dir

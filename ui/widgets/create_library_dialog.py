@@ -6,7 +6,7 @@
 import os
 from PySide6.QtWidgets import (
     QDialog, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
-    QFileDialog, QInputDialog, QMessageBox,
+    QInputDialog, QMessageBox,
 )
 from PySide6.QtCore import Qt
 from ui.styles import C
@@ -56,18 +56,17 @@ class CreateLibraryDialog(QDialog):
 
     def _do_create(self):
         """执行三步向导，成功则 accept()。"""
+        from components.config import pick_dir
         from components.library import DATA_DIR, save_data_dir
 
         # 第1步
-        media_dir = QFileDialog.getExistingDirectory(
-            self, "第1步：选择媒体存放目录（HDD，原始文件存储位置）")
+        media_dir = pick_dir("第1步：选择媒体存放目录（HDD，原始文件存储位置）")
         if not media_dir:
             return
 
         # 第2步
-        data_dir = QFileDialog.getExistingDirectory(
-            self, "第2步：选择数据库存放目录（SSD，用于.db/缩略图/日志）",
-            DATA_DIR)
+        data_dir = pick_dir("第2步：选择数据库存放目录（SSD，用于.db/缩略图/日志）",
+                            default=DATA_DIR)
         if not data_dir:
             return
 

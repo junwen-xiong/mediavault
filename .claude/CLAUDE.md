@@ -90,7 +90,7 @@ database/                             ├── page_nav        分页导航
   series.py    系列兼容适配层           ├── controls        StyledComboBox/outline_button
 fileops/       文件操作                ├── labels          统一Label工厂
   __init__.py  safe_move/folder       ├── dialog_helpers  对话框辅助(setup/按钮行)
-  rename.py    rename_media           ├── utils            SearchDebouncer+重导出
+  rename.py    rename_media           ├── utils            重导出
 video/scanner.py 扫描/截图/时长/分辨率  ├── batch_rename_dialog  批量重命名弹窗
 image/scanner.py 扫描/指纹/WebP缩略图  ├── rename_file_dialog   单文件重命名弹窗
 app/                  ← 应用层编排      └── repair_options_dialog 修复选项弹窗
@@ -274,33 +274,20 @@ worker.start()
 - `BatchWorker` 是 `BatchRunner` 的别名，兼容旧代码
 - `LongWorker.signals` 在 `__init__` 创建，`start()` 前可连接
 
-### restart_worker — 安全替换旧 Worker
-```python
-from ui.worker import restart_worker
-
-restart_worker(holder=self, attr="_worker", task_fn=task,
-               on_progress=cb1, on_finished=cb2, on_error=cb3)
-# 自动: 断开旧worker信号 → quit+wait → 创建LongWorker → 连接信号 → QTimer延迟启动
-```
-替代 import_page / db_page 中 6+ 处重复的 worker 重启样板代码。
-
 ### components/utils.py — 跨层纯逻辑工具
 ```python
 from components.utils import safe_startfile, hex_to_rgba, extract_episode, paginate
 
 safe_startfile(path)              # 安全打开文件/文件夹，OSError 静默忽略
 hex_to_rgba("#60a5fa", 0.5)       # "#RRGGBB" → "rgba(r, g, b, alpha)"
-extract_episode(name)              # "第03集-开场.mp4" → (3, "-开场.mp4")  支持中文数字
+extract_episode(name)              # "第03集-开场.mp4" → (3, "开场.mp4")  strip掉分隔符  支持中文数字
 paginate(items, page, page_size)   # 分页切片 → (sliced, total_pages)
 ```
 
-### ui/widgets/utils.py — Qt 工具 + 重导出
+### ui/widgets/utils.py — 重导出 components.utils
 ```python
-from ui.widgets.utils import SearchDebouncer
-
-debouncer = SearchDebouncer(callback, delay=200, parent=self)
-search_field.textChanged.connect(lambda: self._debouncer.trigger())
-# 替代 2 处重复的 QTimer + setSingleShot + setInterval 搜索防抖
+from ui.widgets.utils import safe_startfile, hex_to_rgba, extract_episode, paginate
+# ui/ 层统一从这里 import 纯逻辑，无需同时 import components.utils
 ```
 
 ### ui/widgets/labels.py — 统一 Label 工厂
@@ -337,7 +324,7 @@ icon_text_button("▶", "预览")                           # emoji+文字 透�
 ```
 ui/
 ├── styles.py              # C 色板 + QSS 全局样式表
-├── worker.py              # BatchRunner / LongWorker / restart_worker
+├── worker.py              # BatchRunner / LongWorker
 ├── title_bar.py           # 自定义标题栏 (Logo/标题/─/□/✕)
 ├── main_window.py         # MainWindow (侧边栏 + QStackedWidget + 窗口样式)
 ├── import_page.py         # 入库 (扫描→预览截图→标签→重命名→入库)
@@ -354,7 +341,7 @@ ui/
 │   ├── controls.py            # StyledComboBox / outline_button / icon_text_button
 │   ├── labels.py              # 统一 Label 工厂 (page_title / status_label 等)
 │   ├── dialog_helpers.py      # 对话框辅助 (setup_dialog / dialog_button_row)
-│   ├── utils.py               # SearchDebouncer + 重导出 components.utils
+│   ├── utils.py               # 重导出 components.utils
 │   ├── batch_rename_dialog.py # 批量重命名弹窗 (从 import_page 抽离)
 │   ├── rename_file_dialog.py  # 单文件重命名弹窗 (从 import_page 抽离)
 │   └── repair_options_dialog.py # 修复选项弹窗 (从 db_page 抽离)

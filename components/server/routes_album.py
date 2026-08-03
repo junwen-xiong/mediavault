@@ -1,6 +1,6 @@
 """图集详情 + 图片 + 缩略图路由"""
-import os, traceback
-from fastapi import APIRouter, Request, Query
+import os
+from fastapi import APIRouter, Query
 from fastapi.responses import HTMLResponse, RedirectResponse, JSONResponse
 from fastapi import HTTPException
 
@@ -11,7 +11,6 @@ from sqlmodel import select, func
 from components.models import Album, ImageTag, AlbumTagLink, ImageFile
 
 from components.server.config import IMAGE_MIME, log
-from components.server.auth import _check_auth
 from components.server.helpers import _is_fav, _user_tags, _get_tag_info, _serve_file
 
 router = APIRouter()

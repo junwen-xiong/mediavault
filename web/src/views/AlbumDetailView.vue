@@ -379,7 +379,7 @@ onUnmounted(() => {
 .path { font-size: 11px; word-break: break-all; }
 
 .rec-group { margin-bottom: 18px; }
-.rec-group h4 { font-size: 12px; color: var(--text-dim); margin-bottom: 8px; }
+.rec-group h4 { font-size: 12px; color: var(--mv-font-color, #e9a040); margin-bottom: 8px; }
 .rec-row { display: flex; gap: 8px; overflow-x: auto; }
 .rec-card {
   flex: 0 0 120px; background: var(--card); border: 1px solid var(--border);

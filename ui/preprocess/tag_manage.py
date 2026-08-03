@@ -201,7 +201,8 @@ class TagManagePage(QWidget):
             edit_btn.setFixedSize(28, 24)
             edit_btn.setToolTip("编辑")
             edit_btn.setStyleSheet(self._icon_btn())
-            edit_btn.clicked.connect(lambda checked, tag=t: self._edit_tag(tag))
+            # 细胞按钮用 pressed 信号（clicked 在 setCellWidget 内有信号重载 bug）
+            edit_btn.pressed.connect(lambda tag=t: self._edit_tag(tag))
             btn_layout.addWidget(edit_btn)
 
             in_use = (v_cnt + a_cnt) > 0
@@ -212,7 +213,7 @@ class TagManagePage(QWidget):
             del_btn.setStyleSheet(self._icon_btn_danger() if not in_use else
                 "QPushButton { background: transparent; border: none; color: #e17055; font-size: 14px; font-weight: bold; }"
                 "QPushButton:hover { color: #ff4444; }")
-            del_btn.clicked.connect(lambda checked, tag=t: self._delete_tag(tag))
+            del_btn.pressed.connect(lambda tag=t: self._delete_tag(tag))
             btn_layout.addWidget(del_btn)
 
             btn_layout.addStretch()

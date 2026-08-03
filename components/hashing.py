@@ -49,7 +49,7 @@ def dir_fingerprint(dp: str) -> str:
     return "EMPTY"
 
 
-def album_fingerprint(folder: str, image_ext: set = None) -> str:
+def album_fingerprint(folder: str, image_ext: set[str] = None) -> str:
     """图集内容指纹：文件名+大小+数量 → MD5。空文件夹返回 'EMPTY_ALBUM'。
 
     不包含外层文件夹名——同一批图改名导入指纹不变。

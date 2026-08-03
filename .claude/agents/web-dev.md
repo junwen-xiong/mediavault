@@ -33,11 +33,10 @@ API:   FastAPI + APIRouter (模块化)
 components/server/            ← FastAPI 服务端（模块化）
 ├── __init__.py               ← 重导出 app, main
 ├── config.py                 ← 日志/常量/偏好/_slog/_theme_vars/ROOT
-├── auth.py                   ← session/登录/登出/鉴权
+├── auth.py                   ← session/登录/登出/鉴权 + router(/logout)
 ├── helpers.py                ← 收藏DB + _enrich_media + _serve_file + 标签辅助
-├── app.py                    ← FastAPI 组装 + 中间件 + 异常处理 + mount + main
+├── app.py                    ← FastAPI 组装 + AuthMiddleware + 异常处理 + mount + main
 ├── routes_home.py            ← GET /　　 /api/home /api/ping
-├── routes_media.py           ← GET /video /image /video/{vid} (Jinja2)
 ├── routes_series.py          ← GET /series /video/series /image/series
 ├── routes_stream.py          ← /stream /hls /stream_transcode /raw /thumb /download
 ├── routes_album.py           ← /image/{aid} /album_img /album_thumb /api/next_album
@@ -46,7 +45,6 @@ components/server/            ← FastAPI 服务端（模块化）
 server.py                     ← 薄入口，from components.server import app
 
 web-vue/                      ← Vue3 SPA (独立项目)
-web/templates/                ← Jinja2 模板
 web/static/                   ← 静态文件
 
 nginx/                        ← nginx 完整包
@@ -68,7 +66,18 @@ nginx/                        ← nginx 完整包
 3. `generate_hls()` 临时生成 → 返 m3u8
 4. fallback: 兼容直出或转码
 
-**HLS 分片** `/hls/{vid}/{file}` → nginx sendfile 直出 TS/M3U8
+**HLS 分片** `/hls/{vid}/{file}` → nginx sendfile 直出 TS/M3U8（file 参数有路径穿越防护：`..`/`/`/`\` 开头 → 400）
+
+## 统一鉴权（2026-08-03）
+
+`app.py::AuthMiddleware`（BaseHTTPMiddleware）统一拦截所有路由，路由内不再散落手写 `_check_auth`（保留自检作纵深防御）。
+
+- 白名单: `/api/login` `/api/ping` `/` `/login` `/index.html` + `/static/` `/app/` `/assets/` `/models/` 前缀（SPA 页面登录由前端路由守卫处理）
+- 未登录: `/api/*` → 401 JSON；其他 → 302 `/login`
+- 未设密码时 `_check_auth` 恒 True，中间件全部放行
+- `/logout` 注册在 `auth.py::router`（模块顶层），app.py include_router 挂载
+
+## API 路由（全部 JSON）
 
 ## API 路由（全部 JSON）
 
@@ -96,19 +105,28 @@ nginx/                        ← nginx 完整包
 | `/stream_transcode/{vid}` | 实时转码兜底 |
 | `/thumb/{vid}` | 视频缩略图 |
 | `/album_img/{aid}/{idx}` | 图集单张图 |
+| `/stream_ios/{vid}` | deprecated → 302 到 `/stream/{vid}`（HLS 全平台统一，2026-08-03 弃用） |
 
 **所有流端点走 nginx X-Accel sendfile**，大文件不过 Python。
 
 ## nginx X-Accel 路径
 
 ```nginx
-location ~ ^/protected/([a-zA-Z]):/(.*)$ {
-    internal;
-    alias $1:/$2;
-}
+# Windows 正则 alias 拼接盘符会出双重盘符(D:/F:/)，改用每盘符前缀匹配
+location /protected/C:/ { internal; alias C:/; }
+location /protected/D:/ { internal; alias D:/; }
+# ... E:/~H:/ 同
 ```
 
-FastAPI `_serve_file()` 生成 `X-Accel-Redirect: /protected/{盘符}:/{路径}`。URL 编码处理中文文件名。
+FastAPI `_serve_file()` 生成 `X-Accel-Redirect: /protected/{盘符}:/{路径}`（URL 编码处理中文文件名），与上述前缀匹配一致。
+
+**开关**: `config.py::_BEHIND_NGINX = os.environ.get("MV_NGINX") == "1"` — 桌面启动器已设 `MV_NGINX=1`（ui/server_page.py），开发直跑 uvicorn 自动回退 FileResponse。`_serve_file` 对非 `盘符:/` 开头路径（UNC 等）同样回退 FileResponse。
+
+## 404 处理（2026-08-04）
+
+`app.py::not_found` 区分三类路径：
+- `/api/*` + 媒体文件路径（`/stream/` `/hls/` `/stream_transcode/` `/stream_ios/` `/raw/` `/download/` `/thumb/` `/album_img/` `/album_thumb/`）→ **404 JSON**（媒体加载依赖状态码，不能回退 SPA）
+- 其余路径（SPA 客户端路由 /video /image 等页面）→ `index.html`
 
 ## 部署
 

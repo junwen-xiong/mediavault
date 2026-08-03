@@ -223,11 +223,11 @@ class SettingsDialog(QDialog):
 
     def _change_data_dir(self, label: QLabel):
         """更改数据库存储目录（需重启生效）。"""
-        from PySide6.QtWidgets import QFileDialog, QMessageBox
+        from PySide6.QtWidgets import QMessageBox
+        from components.config import pick_dir
         from components.library import DATA_DIR, save_data_dir
 
-        path = QFileDialog.getExistingDirectory(
-            self, "选择数据存储目录", DATA_DIR)
+        path = pick_dir("选择数据存储目录", default=DATA_DIR)
         if not path:
             return
 
@@ -246,12 +246,12 @@ class SettingsDialog(QDialog):
 
     def _switch_data_dir(self):
         """切换数据库存放目录——用于打开旧库或迁移数据。"""
-        from PySide6.QtWidgets import QFileDialog, QMessageBox
+        from PySide6.QtWidgets import QMessageBox
+        from components.config import pick_dir
         from components.library import DATA_DIR, save_data_dir
         from ui.widgets.app_startup import check_data_dir
 
-        path = QFileDialog.getExistingDirectory(
-            self, "选择数据存储目录（需包含 dbN 子目录）", DATA_DIR)
+        path = pick_dir("选择数据存储目录（需包含 dbN 子目录）", default=DATA_DIR)
         if not path:
             return
 
