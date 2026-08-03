@@ -1,40 +1,37 @@
 ---
 name: main-window-white-flash
-description: 主窗口白闪 bug——WA_TranslucentBackground 让 Windows 先画白底，DWM 玻璃层与 Qt 不同步导致每次子控件更新闪白
+description: 主窗口白闪——WM_NCCALCSIZE 拦截破坏了 Windows 默认客户区计算
 metadata:
   type: project
 ---
 
-# 主窗口白闪 Bug（2026-08-01）
+# 主窗口白闪 Bug（2026-08-03 修复）
 
 ## 症状
-任何子控件更新（选标签、打开浏览器、列表刷新）都会触发主窗口短暂白闪：
-- 边框变白
-- 主窗口区域"先画白窗口再画主窗口"
-- 白窗一闪而过
+选标签、打开浏览器等操作时主窗口边框白闪，顶部有白线。
 
 ## 根因
-**`WA_TranslucentBackground`** 让主窗口背景透明。去掉 `WS_CAPTION` 后，Windows 用默认白底刷窗口背景（`WM_ERASEBKGND`），Qt 暗色 QSS 绘制有延迟→两层叠加→先看到白底。
+**`nativeEvent` 拦截了 `WM_NCCALCSIZE` 返回 `True`**，阻止了 Windows 对 DWM 扩展后的客户区边界进行默认计算→边界错位→白边→`WM_NCACTIVATE` 时边框白闪。
 
-同时 `DwmExtendFrameIntoClientArea(top=32)` 创建的 32px 玻璃层由 DWM 独立渲染，与 Qt 绘制管线不同步→视觉上"下面画了一个新窗口"。
+## 错误方向（全部废弃）
+以下分析全部错误，与根因无关：
+- ❌ `WA_TranslucentBackground` 透明→白底
+- ❌ DWM 玻璃层与 Qt 不同步
+- ❌ `WM_ERASEBKGND` 白底刷
+- ❌ `paintEvent` 暗色填充
+- ❌ `DWMWA_BORDER_COLOR`/`DWMWA_CAPTION_COLOR`
+- ❌ `setAutoFillBackground`/暗色调色板
+- ❌ `FramelessWindowHint` 替代方案
 
-## 修复（`ui/main_window.py`）
+## 正确修复
+**删掉 `WM_NCCALCSIZE` 拦截**。标准方案保留：
+- `Qt.Window` + `WA_TranslucentBackground`
+- 去 `WS_CAPTION`，保留 `WS_THICKFRAME`
+- `DwmExtendFrameIntoClientArea(top=32)`
+- `DWMWA_USE_IMMERSIVE_DARK_MODE`
+- `WM_NCHITTEST` 只处理标题栏拖拽（`HTCAPTION`）
 
-1. **去掉 `WA_TranslucentBackground`**——不再让窗口透明
-2. **DWM 玻璃扩展 margin 全设 0**——不用 DWM 渲染任何东西
-3. **`WM_ERASEBKGND` 拦截**——用暗色画刷 `CreateSolidBrush(0x00170E0A)` + `FillRect` 代替 Windows 默认白底
-4. **`DWMWA_USE_IMMERSIVE_DARK_MODE = 20`**——Win10+ 沉浸深色模式
-5. **主窗口/outer/body/sidebar `autoFillBackground(True)` + 暗色调色板**——Qt 自己就用暗色填充
+Windows 自己算客户区边界，不需要我们干预。
 
-## 关键代码位置
-- `ui/main_window.py:167-177` — `__init__` 窗口属性设置
-- `ui/main_window.py:210-212` — `paintEvent` 暗色填充
-- `ui/main_window.py:237-260` — `_fix_to_frameless` DWM 深色模式 + 暗色边框
-- `ui/main_window.py:272-280` — `nativeEvent` WM_ERASEBKGND 拦截
-
-## 验证方法
-`python tests/test_mainwindow.py` — 4 变体窗口对比。但该测试文件未同步最新修复，仅作参考。
-
-## 相关
-- `ui/styles.py` — `C["bg"]` = `#0a0e17`
-- `ui/title_bar.py` — 自定义 TitleBar 控件
+## 教训
+**遮盖思路天生不稳。** 遇到 Windows 原生渲染问题，先想"是不是我们拦了 Windows 的默认行为"，而不是"怎么盖住它"。

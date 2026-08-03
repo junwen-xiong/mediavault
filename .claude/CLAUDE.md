@@ -450,7 +450,7 @@ ffmpeg -i src -c:v libx264 -preset ultrafast -crf 23 -c:a aac -b:a 128k -movflag
 | `_render_index` 重复 key | `"media_type"` 出现两次，第二次覆盖 | 删冗余硬编码 |
 | 首页重复音乐卡 | 模板复制粘贴 | 删一份 |
 | `.tag-mini` CSS 孤立属性 | 历史遗留 bad merge | 清理 |
-| 主窗口白闪（2026-08-01） | `WA_TranslucentBackground` 让 Windows 先画白底，`_fix_to_frameless` 去标题栏后 DWM 玻璃层与 Qt 绘制不同步 | ①去掉 `WA_TranslucentBackground` + DWM 玻璃扩展(top=0) ②`WM_ERASEBKGND` 用暗色画刷 `FillRect` ③`DWMWA_USE_IMMERSIVE_DARK_MODE` 深色模式 ④主窗口/body/sidebar `autoFillBackground`+暗色调色板 |
+| 主窗口白边+白闪（2026-08-03） | `nativeEvent` 拦截了 `WM_NCCALCSIZE` 返回 `True`，阻止了 Windows 对 DWM 扩展后的客户区边界进行默认计算，导致边界错位→白边→`WM_NCACTIVATE` 时边框白闪。遮盖思路（`WM_ERASEBKGND`/`paintEvent`/`DWMWA_BORDER_COLOR`）都治标不治本 | **删掉** `WM_NCCALCSIZE` 拦截，让 Windows 自己算客户区。保留标准方案：`Qt.Window`→去`WS_CAPTION`→`DwmExtendFrameIntoClientArea(top=32)`→`DWMWA_USE_IMMERSIVE_DARK_MODE`。`WM_NCHITTEST` 只处理标题栏拖拽 |
 
 ## 注意事项
 1. **SQLModel session 用 get_session()** — 每次操作独立 session，不共享跨线程
