@@ -26,7 +26,7 @@ log/*.log
 nginx/logs/
 .thumbs/
 
-test/
+/test/
 
 # Vue3 前端
 web/node_modules/
