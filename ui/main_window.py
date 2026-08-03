@@ -170,9 +170,10 @@ class MainWindow(QMainWindow):
         self.resize(1240, 800)
         self.setMinimumSize(980, 640)
 
-        # 原生窗口 → 贴靠生效；create() 后去掉 WS_CAPTION → 无标题栏
-        self.setWindowFlags(Qt.Window)
-        self.setAttribute(Qt.WA_TranslucentBackground)  # 让顶部边框透明
+        # FramelessWindowHint — Qt6 原生支持贴靠 + startSystemMove/resize
+        self.setWindowFlags(Qt.FramelessWindowHint)
+        # 加上边框用于 resize(边缘6px)
+        self.setAttribute(Qt.WA_TranslucentBackground)
 
         self._pages = {}
         self._nav_widgets = {}
@@ -190,10 +191,9 @@ class MainWindow(QMainWindow):
             self._loading.setText("加载中...")
             QTimer.singleShot(100, self._reload_all_pages)
 
-        # ── Windows 无边框处理 ──
-        import sys as _sys
-        if _sys.platform == 'win32':
-            self._fix_to_frameless()
+        # FramelessWindowHint 不需要 Win32 hack
+        # 窗口拖拽: TitleBar.startSystemMove() 已实现
+        # 窗口缩放: nativeEvent 里用 startSystemResize() 处理边缘
 
     def closeEvent(self, event):
         """关闭窗口时停止后台服务，确保进程完全退出。"""
