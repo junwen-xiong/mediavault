@@ -170,9 +170,8 @@ class MainWindow(QMainWindow):
         self.resize(1240, 800)
         self.setMinimumSize(980, 640)
 
-        # FramelessWindowHint: 无边框无白边
-        # DWM 1px四边扩展: 恢复贴靠支持(Windows用这1px做snap hit-test)
-        self.setWindowFlags(Qt.FramelessWindowHint)
+        self.setWindowFlags(Qt.Window)
+        self.setAttribute(Qt.WA_TranslucentBackground)
 
         self._pages = {}
         self._nav_widgets = {}
@@ -207,16 +206,23 @@ class MainWindow(QMainWindow):
         event.accept()
 
     def _fix_to_frameless(self):
-        """FramelessWindowHint + DWM 1px四边扩展→恢复贴靠,无白边"""
+        """标准方案: 去WS_CAPTION + DWM扩展 + 深色模式, 不拦WM_NCCALCSIZE"""
         import ctypes
         self.create()
         hwnd = int(self.winId())
 
-        # DWM 四边各1px扩展: Windows用这1px做snap hit-test
+        # Qt.Window→WS_OVERLAPPEDWINDOW→去掉WS_CAPTION(隐藏原生标题栏)
+        style = ctypes.windll.user32.GetWindowLongW(hwnd, -16)
+        style &= 0xFFFFFFFF
+        style &= ~0x00C00000   # 去掉 WS_CAPTION
+        ctypes.windll.user32.SetWindowLongW(hwnd, -16, style & 0xFFFFFFFF)
+        ctypes.windll.user32.SetWindowPos(hwnd, 0, 0, 0, 0, 0, 0x0002 | 0x0004 | 0x0020)
+
+        # DWM 顶部扩展32px——盖掉去掉WS_CAPTION后露出的边框线
         class MARGINS(ctypes.Structure):
             _fields_ = [("cxLeft", ctypes.c_int), ("cxRight", ctypes.c_int),
                         ("cyTop", ctypes.c_int), ("cyBottom", ctypes.c_int)]
-        m = MARGINS(1, 1, 1, 1)
+        m = MARGINS(0, 0, self._title_bar_h, 0)
         ctypes.windll.dwmapi.DwmExtendFrameIntoClientArea(hwnd, ctypes.byref(m))
 
         # DWM 深色模式
