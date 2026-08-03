@@ -14,14 +14,7 @@ from PySide6.QtWidgets import (QHBoxLayout, QVBoxLayout, QWidget, QPushButton,
                                 QDialog, QGridLayout, QSizePolicy, QApplication)
 from PySide6.QtCore import Signal, Qt, QPoint, QTimer
 from ui.styles import C
-
-
-def _rgb(hex_color: str) -> str:
-    """#e17055 → 225, 112, 85"""
-    c = hex_color.lstrip("#")
-    if len(c) == 6:
-        return f"{int(c[0:2],16)}, {int(c[2:4],16)}, {int(c[4:6],16)}"
-    return "255, 255, 255"
+from components.utils import hex_to_rgba
 
 
 class TagPicker(QWidget):
@@ -234,16 +227,16 @@ class _TagPopup(QFrame):
             return f"""
                 QPushButton {{
                     background: qlineargradient(x1:0,y1:0,x2:0,y2:1,
-                        stop:0 rgba({_rgb(color)}, 0.35),
-                        stop:1 rgba({_rgb(color)}, 0.15));
+                        stop:0 {hex_to_rgba(color, 0.35)},
+                        stop:1 {hex_to_rgba(color, 0.15)});
                     color: #ffffff; font-size: 13px; font-weight: 700;
-                    border: 1px solid rgba({_rgb(color)}, 0.5);
+                    border: 1px solid {hex_to_rgba(color, 0.5)};
                     border-radius: 8px; padding: 6px 14px;
                 }}
                 QPushButton:hover {{
                     background: qlineargradient(x1:0,y1:0,x2:0,y2:1,
-                        stop:0 rgba({_rgb(color)}, 0.5),
-                        stop:1 rgba({_rgb(color)}, 0.25));
+                        stop:0 {hex_to_rgba(color, 0.5)},
+                        stop:1 {hex_to_rgba(color, 0.25)});
                 }}
             """
         else:
@@ -256,7 +249,7 @@ class _TagPopup(QFrame):
                 }}
                 QPushButton:hover {{
                     background: rgba(255,255,255,0.06);
-                    border-color: rgba({_rgb(color)}, 0.25);
+                    border-color: {hex_to_rgba(color, 0.25)};
                     color: {color};
                 }}
             """

@@ -1,4 +1,9 @@
-"""管理页面 — Qt6 (PySide6) 实现，替代 ui/manage_page.py (Flet)
+"""DEPRECATED — 已被 ui/media_page.py 替代，仅供 main.py（旧 Flet 入口）使用。
+
+新代码请使用:
+    from ui.media_page import MediaPage
+
+管理页面 — Qt6 (PySide6) 实现，替代 ui/manage_page.py (Flet)
 
 功能概述:
   1. 显示媒体库中所有记录的列表（分页，每页 100 条）

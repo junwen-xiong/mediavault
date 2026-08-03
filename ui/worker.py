@@ -187,3 +187,61 @@ class BatchWorker(BatchRunner):
     def __init__(self, tasks: list, parent=None):
         super().__init__(tasks, parent)
         self.signals = self  # 兼容: worker.signals.progress == worker.progress
+
+
+# ═══════════════════════════════════════════════════════════════
+# restart_worker — 安全替换旧 Worker 并启动新 Worker
+# ═══════════════════════════════════════════════════════════════
+
+def restart_worker(holder, attr: str, task_fn,
+                   on_progress, on_finished, on_error=None,
+                   start_delay: int = 100) -> LongWorker:
+    """断开旧 worker 的所有信号 → 创建新 LongWorker → 延迟启动。
+
+    替代 import_page / db_page / organizer 中 6+ 处重复的:
+        old = getattr(self, '_worker', None)
+        if old is not None and old.isRunning():
+            old.signals.progress.disconnect()
+            old.signals.finished.disconnect()
+            old.quit(); old.wait(1000)
+        worker = LongWorker(task)
+        worker.signals.progress.connect(on_progress)
+        worker.signals.finished.connect(on_finished)
+        QTimer.singleShot(100, worker.start)
+
+    Args:
+        holder: 持有 worker 的对象（通常是 self）
+        attr: worker 属性名（如 '_worker'）
+        task_fn: 传入 LongWorker 的任务函数
+        on_progress: progress 信号回调
+        on_finished: finished 信号回调
+        on_error: error 信号回调（可选）
+        start_delay: 延迟启动毫秒数
+
+    Returns:
+        新创建的 LongWorker（信号已连接，已调度启动）
+    """
+    from PySide6.QtCore import QTimer
+
+    old = getattr(holder, attr, None)
+    if old is not None and old.isRunning():
+        try:
+            old.signals.progress.disconnect()
+            old.signals.finished.disconnect()
+            if on_error:
+                old.signals.error.disconnect()
+        except (TypeError, RuntimeError):
+            pass
+        old.quit()
+        old.wait(1000)
+
+    worker = LongWorker(task_fn)
+    worker.signals.progress.connect(on_progress)
+    worker.signals.finished.connect(on_finished)
+    if on_error:
+        worker.signals.error.connect(on_error)
+    worker.finished.connect(worker.deleteLater)
+
+    QTimer.singleShot(start_delay, worker.start)
+    setattr(holder, attr, worker)
+    return worker

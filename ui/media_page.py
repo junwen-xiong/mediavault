@@ -24,18 +24,10 @@ from ui.widgets.page_nav import PageNav
 from ui.widgets.tag_picker import TagPicker
 from ui.widgets.controls import StyledComboBox
 from ui.widgets.selection_bar import CheckManager, SelectionBar, CheckCell
-from ui.widgets.series_dialog import SeriesDialog, extract_episode, _AppendConfirmDialog
+from components.utils import safe_startfile as _safe_startfile, extract_episode
+from ui.widgets.series_dialog import SeriesDialog, _AppendConfirmDialog
 
 PAGE_SIZE = 100
-
-
-def _safe_startfile(path: str):
-    """安全打开文件/文件夹，失败时静默忽略（文件可能已被移动或删除）。"""
-    try:
-        os.startfile(path)
-    except OSError:
-        pass
-
 
 
 class MediaPage(QWidget):

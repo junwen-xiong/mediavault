@@ -10,6 +10,8 @@ from ui.widgets.page_nav import PageNav, paginate
 from ui.widgets.confirm_dialog import show_confirm
 from ui.widgets.progress_dialog import ProgressDialog
 from ui.widgets.selection_bar import CheckManager, SelectionBar, CheckCell
+from ui.widgets.controls import styled_button, StyledComboBox
+from ui.widgets.labels import page_title, status_label
 from ui.worker import LongWorker
 
 _log = logging.getLogger("db_mgr")
@@ -17,119 +19,7 @@ _log = logging.getLogger("db_mgr")
 PAGE_SIZE = 100
 
 
-class RepairOptionsDialog(QDialog):
-    """修复选项弹窗 — 勾选需要修复的项目。"""
-
-    def __init__(self, parent, media_type: str, saved: dict = None):
-        super().__init__(parent)
-        self._media_type = media_type
-        self._saved = saved or {}
-        self._options = {}
-        self._build()
-
-    def options(self) -> dict:
-        return dict(self._options)
-
-    def _val(self, key: str, default: bool = True) -> bool:
-        return self._saved.get(key, default)
-
-    def _cb(self, text, key: str, default: bool = True):
-        cb = QCheckBox(text)
-        cb.setChecked(self._val(key, default))
-        return cb
-
-    def _hint(self, text):
-        h = QLabel(text)
-        h.setStyleSheet(f"color: {C['muted']}; font-size: 11px; padding: 0 0 0 26px;")
-        return h
-
-    def _sep(self, text):
-        s = QLabel(f"─ {text} ─")
-        s.setStyleSheet(f"color: {C['muted']}; font-size: 11px; padding: 6px 0 0 0;")
-        s.setAlignment(Qt.AlignCenter)
-        return s
-
-    def _build(self):
-        self.setWindowTitle("修复选项")
-        self.setMinimumWidth(380)
-        self.setStyleSheet(f"""
-            QDialog {{ background-color: {C['bg']}; }}
-            QCheckBox {{ color: {C['text']}; font-size: 13px; spacing: 8px; }}
-            QCheckBox::indicator {{ width: 18px; height: 18px; }}
-        """)
-
-        layout = QVBoxLayout(self)
-        layout.setSpacing(6)
-        layout.setContentsMargins(24, 20, 24, 16)
-
-        if self._media_type == "video":
-            self._cb_path = self._cb("文件路径（移动后同步新路径）", "path")
-            layout.addWidget(self._cb_path)
-            self._cb_hash = self._cb("MD5 / 文件大小 / 时长", "hash")
-            layout.addWidget(self._cb_hash)
-
-            self._cb_codec = self._cb("编码信息（vcodec / acodec / 分辨率 / 码率）", "codec")
-            layout.addWidget(self._cb_codec)
-            self._cb_tags = self._cb("技术标签（h264 / 1080p / 横竖屏 / 无音频…）", "tags")
-            layout.addWidget(self._cb_tags)
-            layout.addWidget(self._hint("基于 probe 结果自动追加编码/分辨率/特征标签"))
-
-            self._cb_thumb = self._cb("截图封面", "thumb")
-            layout.addWidget(self._cb_thumb)
-
-            layout.addWidget(self._sep("耗时"))
-            self._cb_hls = self._cb("HLS切片 + GPU转码", "hls", default=False)
-            layout.addWidget(self._cb_hls)
-            layout.addWidget(self._hint("不兼容编码先GPU转码再切片，处理一个视频数秒~数分钟"))
-        else:
-            self._cb_album = self._cb("图集名称 / 张数 / 大小", "album_info")
-            layout.addWidget(self._cb_album)
-            self._cb_sync = self._cb("图片明细同步（新增 / 标记缺失）", "image_sync")
-            layout.addWidget(self._cb_sync)
-            self._cb_cover = self._cb("封面图", "cover")
-            layout.addWidget(self._cb_cover)
-
-            layout.addWidget(self._sep("耗时"))
-            self._cb_thumb = self._cb("缩略图（WebP）", "thumb")
-            layout.addWidget(self._cb_thumb)
-            layout.addWidget(self._hint("逐张解码+编码 WebP，大图集耗时较长"))
-
-        layout.addSpacing(8)
-
-        # 按钮
-        btn_layout = QHBoxLayout()
-        btn_layout.addStretch()
-        cancel_btn = QPushButton("取消")
-        cancel_btn.clicked.connect(self.reject)
-        btn_layout.addWidget(cancel_btn)
-        start_btn = QPushButton("确定")
-        start_btn.setStyleSheet(
-            f"QPushButton {{ background-color: {C['accent']}; color: #fff; "
-            f"border: none; border-radius: 6px; padding: 8px 20px; font-size: 13px; }}"
-            f"QPushButton:hover {{ background-color: #7ab8fd; }}"
-        )
-        start_btn.clicked.connect(self._on_start)
-        btn_layout.addWidget(start_btn)
-        layout.addLayout(btn_layout)
-
-    def _on_start(self):
-        if self._media_type == "video":
-            self._options = {
-                "path": self._cb_path.isChecked(),
-                "hash": self._cb_hash.isChecked(),
-                "codec": self._cb_codec.isChecked(),
-                "tags": self._cb_tags.isChecked(),
-                "thumb": self._cb_thumb.isChecked(),
-                "hls": self._cb_hls.isChecked(),
-            }
-        else:
-            self._options = {
-                "album_info": self._cb_album.isChecked(),
-                "image_sync": self._cb_sync.isChecked(),
-                "cover": self._cb_cover.isChecked(),
-                "thumb": self._cb_thumb.isChecked(),
-            }
-        self.accept()
+from ui.widgets.repair_options_dialog import RepairOptionsDialog
 
 
 class DbPage(QWidget):
@@ -164,12 +54,9 @@ class DbPage(QWidget):
 
         # ── 标题行 + 媒体类型切换 ──
         header = QHBoxLayout()
-        title = QLabel("数据库管理")
-        title.setStyleSheet(f"font-size: 22px; font-weight: bold; color: {C['scene_video']};")
-        header.addWidget(title)
+        header.addWidget(page_title("数据库管理", C["scene_video"]))
         header.addStretch()
 
-        from ui.widgets.controls import StyledComboBox
         self._type_switcher = StyledComboBox()
         self._type_switcher.addItems(["视频数据库", "图集数据库"])
         self._type_switcher.setFixedWidth(140)
@@ -191,15 +78,11 @@ class DbPage(QWidget):
         self._sel_bar.selection_changed.connect(self._show)
         toolbar.addWidget(self._sel_bar)
 
-        batch_fix_btn = QPushButton("批量修复")
-        batch_fix_btn.setStyleSheet(
-            f"QPushButton {{ background-color: {C['accent']}; color: #fff; border: none; border-radius: 6px; padding: 6px 14px; }}")
+        batch_fix_btn = styled_button("批量修复", accent=True)
         batch_fix_btn.clicked.connect(self._repair_all)
         toolbar.addWidget(batch_fix_btn)
 
-        check_btn = QPushButton("检查无效")
-        check_btn.setStyleSheet(
-            f"QPushButton {{ background-color: {C['warn']}; color: #fff; border: none; border-radius: 6px; padding: 6px 14px; }}")
+        check_btn = styled_button("检查无效", warn=True)
         check_btn.clicked.connect(self._check_all)
         toolbar.addWidget(check_btn)
 
@@ -207,21 +90,15 @@ class DbPage(QWidget):
         manual_btn.clicked.connect(self._manual_add)
         toolbar.addWidget(manual_btn)
 
-        repair_btn = QPushButton("修复库")
-        repair_btn.setStyleSheet(
-            f"QPushButton {{ background-color: {C['warn']}; color: #fff; border: none; border-radius: 6px; padding: 6px 14px; }}")
+        repair_btn = styled_button("修复库", warn=True)
         repair_btn.clicked.connect(self._repair)
         toolbar.addWidget(repair_btn)
 
-        opts_btn = QPushButton("修复选项")
-        opts_btn.setStyleSheet(
-            f"QPushButton {{ background-color: {C['accent']}; color: #fff; border: none; border-radius: 6px; padding: 6px 14px; }}")
+        opts_btn = styled_button("修复选项", accent=True)
         opts_btn.clicked.connect(self._repair_options)
         toolbar.addWidget(opts_btn)
 
-        delete_btn = QPushButton("删除勾选")
-        delete_btn.setStyleSheet(
-            f"QPushButton {{ background-color: {C['danger']}; color: #fff; border: none; border-radius: 6px; padding: 6px 14px; }}")
+        delete_btn = styled_button("删除勾选", danger=True)
         delete_btn.clicked.connect(self._del_checked)
         toolbar.addWidget(delete_btn)
 
@@ -246,8 +123,7 @@ class DbPage(QWidget):
         self._page_nav = PageNav()
         self._page_nav.page_changed.connect(self._go)
         bottom.addWidget(self._page_nav)
-        self._st = QLabel("")
-        self._st.setStyleSheet(f"color: {C['muted']}; font-size: 12px;")
+        self._st = status_label()
         bottom.addWidget(self._st)
         bottom.addStretch()
         layout.addLayout(bottom)

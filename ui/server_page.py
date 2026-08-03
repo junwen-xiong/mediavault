@@ -9,6 +9,7 @@ from PySide6.QtCore import Qt, QTimer, QUrl
 from PySide6.QtGui import QColor
 from PySide6.QtNetwork import QNetworkAccessManager, QNetworkRequest, QNetworkReply
 from ui.widgets.controls import StyledComboBox, styled_button, GlassFrame
+from ui.widgets.labels import page_title, muted_label
 from ui.styles import C, RGBA
 from ui.icons import get_icon
 from components.config import load_prefs, save_pref
@@ -40,9 +41,7 @@ class ServerPage(QWidget):
         title_icon.setStyleSheet("background: transparent;")
         title_row.addWidget(title_icon)
 
-        title = QLabel("Web 服务")
-        title.setStyleSheet(f"font-size: 22px; font-weight: bold; color: {C['scene_video']}; background: transparent;")
-        title_row.addWidget(title)
+        title_row.addWidget(page_title("Web 服务", C["scene_video"]))
         title_row.addStretch()
         layout.addLayout(title_row)
 

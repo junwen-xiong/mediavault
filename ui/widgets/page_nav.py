@@ -2,16 +2,8 @@
 
 from PySide6.QtWidgets import QWidget, QHBoxLayout, QPushButton, QLabel, QLineEdit
 from PySide6.QtCore import Signal
-from components.config import PAGE_SIZE
 from ui.styles import C, RGBA
-
-
-def paginate(items: list, page: int) -> tuple:
-    """分页切片"""
-    total_pages = max(1, (len(items) + PAGE_SIZE - 1) // PAGE_SIZE)
-    page = max(0, min(page, total_pages - 1))
-    start = page * PAGE_SIZE
-    return items[start:start + PAGE_SIZE], total_pages
+from components.utils import paginate  # 重导出，兼容旧 import 路径
 
 
 class PageNav(QWidget):

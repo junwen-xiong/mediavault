@@ -82,24 +82,25 @@ hashing.py     MD5/fingerprint         settings_dialog    设置弹窗
 storage.py     分桶分配                preprocess/        预处理工具
 transcode.py   ffmpeg封装+编码探测     widgets/            共享组件
 backup.py      JSON备份               ├── selection_bar   勾选模块(全选/CheckCell)
-database/                             ├── series_dialog   系列管理弹窗
-  session.py   双engine+get_session    ├── page_nav        分页导航
-  video.py     视频+系列CRUD           ├── tag_picker      标签选择器
-  image.py     图集+系列CRUD           ├── confirm_dialog  确认弹窗
-  series.py    系列兼容适配层           ├── progress_dialog 进度弹窗
-fileops/       文件操作                └── controls        StyledComboBox等
-  __init__.py  safe_move/folder       worker.py          QThread线程池
-  rename.py    rename_media           styles.py          色板+QSS
-video/scanner.py 扫描/截图/时长/分辨率  title_bar.py       自定义标题栏
-image/scanner.py 扫描/指纹/WebP缩略图
-app/                  ← 应用层编排
-  video_ingest.py    视频入库工作流
-  image_ingest.py    图集入库工作流（ImageFile明细）
-  video_repair.py    视频修复（断点续扫）
+utils.py       纯逻辑工具(跨层复用)     ├── series_dialog   系列管理弹窗
+database/                             ├── page_nav        分页导航
+  session.py   双engine+get_session    ├── tag_picker      标签选择器
+  video.py     视频+系列CRUD           ├── confirm_dialog  确认弹窗
+  image.py     图集+系列CRUD           ├── progress_dialog 进度弹窗
+  series.py    系列兼容适配层           ├── controls        StyledComboBox/outline_button
+fileops/       文件操作                ├── labels          统一Label工厂
+  __init__.py  safe_move/folder       ├── dialog_helpers  对话框辅助(setup/按钮行)
+  rename.py    rename_media           ├── utils            SearchDebouncer+重导出
+video/scanner.py 扫描/截图/时长/分辨率  ├── batch_rename_dialog  批量重命名弹窗
+image/scanner.py 扫描/指纹/WebP缩略图  ├── rename_file_dialog   单文件重命名弹窗
+app/                  ← 应用层编排      └── repair_options_dialog 修复选项弹窗
+  video_ingest.py    视频入库工作流    worker.py          QThread线程池
+  image_ingest.py    图集入库工作流    styles.py          色板+QSS
+  video_repair.py    视频修复（断点续扫） title_bar.py       自定义标题栏
   image_repair.py    图集修复（断点续扫，以DB为准）
 
 入口: main_qt.py    Web服务: server.py (FastAPI + Jinja2 + SQLModel)
-[旧] manage_page.py / album_manage_page.py / series_page.py — 已被 media_page 替代
+[旧] manage_page.py — 已被 media_page 替代，仅供 main.py (旧 Flet 入口) 使用
 ```
 
 ## 设计原则
@@ -116,6 +117,8 @@ app/                  ← 应用层编排
 11. **UI分页查询**: 列表页必须用 `find(page, limit=100, search=kw)` SQL分页，禁止 `limit=999999` 全量加载
 12. **回收站策略**: 删除操作移原文件到 `recycling_station/`，附属文件(缩略图/HLS/缓存)直接删
 13. **系列管理**: 视频和图集各自独立的 series 表，FK 约束，删除前手动清子表
+14. **Widget 抽离**: 弹窗/工厂函数/工具类超过 2 处重复即抽到 `ui/widgets/`，纯逻辑放 `components/utils.py`
+15. **import 规范**: `ui/` 层统一从 `ui.widgets.utils` import 纯逻辑（它重导出 `components.utils`），无需同时 import 两个模块
 
 ## 窗口与贴靠（Windows Snap）
 - 使用 `Qt.Window`（原生窗口），**不用** `FramelessWindowHint`
@@ -271,12 +274,70 @@ worker.start()
 - `BatchWorker` 是 `BatchRunner` 的别名，兼容旧代码
 - `LongWorker.signals` 在 `__init__` 创建，`start()` 前可连接
 
+### restart_worker — 安全替换旧 Worker
+```python
+from ui.worker import restart_worker
+
+restart_worker(holder=self, attr="_worker", task_fn=task,
+               on_progress=cb1, on_finished=cb2, on_error=cb3)
+# 自动: 断开旧worker信号 → quit+wait → 创建LongWorker → 连接信号 → QTimer延迟启动
+```
+替代 import_page / db_page 中 6+ 处重复的 worker 重启样板代码。
+
+### components/utils.py — 跨层纯逻辑工具
+```python
+from components.utils import safe_startfile, hex_to_rgba, extract_episode, paginate
+
+safe_startfile(path)              # 安全打开文件/文件夹，OSError 静默忽略
+hex_to_rgba("#60a5fa", 0.5)       # "#RRGGBB" → "rgba(r, g, b, alpha)"
+extract_episode(name)              # "第03集-开场.mp4" → (3, "-开场.mp4")  支持中文数字
+paginate(items, page, page_size)   # 分页切片 → (sliced, total_pages)
+```
+
+### ui/widgets/utils.py — Qt 工具 + 重导出
+```python
+from ui.widgets.utils import SearchDebouncer
+
+debouncer = SearchDebouncer(callback, delay=200, parent=self)
+search_field.textChanged.connect(lambda: self._debouncer.trigger())
+# 替代 2 处重复的 QTimer + setSingleShot + setInterval 搜索防抖
+```
+
+### ui/widgets/labels.py — 统一 Label 工厂
+```python
+from ui.widgets.labels import page_title, section_title, status_label, muted_label, section_header
+
+page_title("媒体管理", C["scene_video"])   # 22px bold 场景色标题
+section_title("入库选项")                  # 15px bold 分组标题
+status_label("就绪")                       # 12px muted 状态文字
+muted_label("提示信息")                    # 12px 次要说明
+section_header("── 或使用规则 ──")          # 居中分隔文字
+```
+
+### ui/widgets/dialog_helpers.py — 对话框辅助
+```python
+from ui.widgets.dialog_helpers import setup_dialog, dialog_button_row
+
+setup_dialog(dlg, "批量重命名", 640)  # 标题+背景色+去问号按钮
+btn_row = dialog_button_row(cancel_text="取消", confirm_text="确定",
+                            confirm_danger=True, on_confirm=lambda: dlg.accept())
+```
+
+### ui/widgets/controls.py — 新增按钮工厂
+```python
+from ui.widgets.controls import outline_button, icon_text_button
+
+outline_button("播放", accent_color=C["scene_video"])   # 透明边框紧凑按钮
+outline_button("改", small=True)                        # 更紧凑版(3px 8px)
+icon_text_button("▶", "预览")                           # emoji+文字 透明按钮
+```
+
 ## ui/ 文件结构
 
 ```
 ui/
 ├── styles.py              # C 色板 + QSS 全局样式表
-├── worker.py              # BatchRunner / LongWorker 线程模型
+├── worker.py              # BatchRunner / LongWorker / restart_worker
 ├── title_bar.py           # 自定义标题栏 (Logo/标题/─/□/✕)
 ├── main_window.py         # MainWindow (侧边栏 + QStackedWidget + 窗口样式)
 ├── import_page.py         # 入库 (扫描→预览截图→标签→重命名→入库)
@@ -285,11 +346,18 @@ ui/
 ├── server_page.py         # Web 服务 (启停 FastAPI)
 ├── settings_dialog.py     # 设置弹窗 (库管理 + 时长阈值 + 服务密码)
 ├── widgets/
-│   ├── page_nav.py        # 分页导航 (◀上一页 第1/10页 下一页▶ 跳转 GO)
-│   ├── confirm_dialog.py  # 确认弹窗 (show_confirm)
-│   ├── tag_picker.py      # 三级级联标签选择器
-│   ├── progress_dialog.py # 进度弹窗
-│   └── log_viewer.py      # 日志查看器 (筛选 + 自动刷新)
+│   ├── page_nav.py            # 分页导航 (◀上一页 第1/10页 下一页▶ 跳转 GO)
+│   ├── confirm_dialog.py      # 确认弹窗 (show_confirm)
+│   ├── tag_picker.py          # 三级级联标签选择器
+│   ├── progress_dialog.py     # 进度弹窗
+│   ├── log_viewer.py          # 日志查看器 (筛选 + 自动刷新)
+│   ├── controls.py            # StyledComboBox / outline_button / icon_text_button
+│   ├── labels.py              # 统一 Label 工厂 (page_title / status_label 等)
+│   ├── dialog_helpers.py      # 对话框辅助 (setup_dialog / dialog_button_row)
+│   ├── utils.py               # SearchDebouncer + 重导出 components.utils
+│   ├── batch_rename_dialog.py # 批量重命名弹窗 (从 import_page 抽离)
+│   ├── rename_file_dialog.py  # 单文件重命名弹窗 (从 import_page 抽离)
+│   └── repair_options_dialog.py # 修复选项弹窗 (从 db_page 抽离)
 └── preprocess/
     ├── password.py         # 密码管理 (CRUD, 持久化到 passwords.json)
     ├── archive.py          # 批量解压 (7z/Bandizip/WinRAR 子进程调用)

@@ -7,7 +7,7 @@
     self._refresh_series_filter()
 """
 
-import os, re
+import os
 from PySide6.QtWidgets import (
     QDialog, QVBoxLayout, QHBoxLayout, QWidget, QSplitter,
     QListWidget, QListWidgetItem, QTableWidget, QTableWidgetItem,
@@ -17,67 +17,7 @@ from PySide6.QtWidgets import (
 from PySide6.QtCore import Qt
 
 from ui.styles import C
-
-
-def _parse_color(hex_color: str) -> str:
-    """#RRGGBB → rgba(r,g,b,{}) 模板"""
-    h = hex_color.lstrip("#")
-    r, g, b = int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16)
-    return f"rgba({r}, {g}, {b}, {{}})"
-
-
-# ── episode extract ──
-
-_CN_NUM = {
-    '零': 0, '一': 1, '二': 2, '三': 3, '四': 4, '五': 5,
-    '六': 6, '七': 7, '八': 8, '九': 9, '十': 10,
-    '百': 100, '千': 1000, '万': 10000,
-}
-_CN_EP = re.compile(r'第\s*([一二三四五六七八九十百千万零]+)\s*[集话卷章节回]')
-_EP_PATTERNS = [
-    re.compile(r'第\s*(\d+)\s*[集话卷章节回]'),
-    re.compile(r'[Ee][Pp]?\s*(\d+)'),
-    re.compile(r'[\[\(（](\d+)[\]\)）]'),
-    re.compile(r'^(\d+)[\.\-\s_]'),
-    re.compile(r'[\.\-\s_](\d+)$'),
-]
-
-
-def _cn_to_int(cn: str) -> int:
-    total = unit = 0
-    for ch in cn:
-        n = _CN_NUM.get(ch)
-        if n is None:
-            continue
-        if n >= 10:
-            unit = max(unit or 1, 1) * n
-            total += unit
-            unit = 0
-        else:
-            unit = n
-    return total + unit
-
-
-def extract_episode(name: str) -> tuple[int, str]:
-    """从文件名抽取序号。支持阿拉伯数字 + 中文数字。"""
-    base, ext = name, ""
-    dot = name.rfind(".")
-    if dot > 0 and dot > name.rfind("/") and dot > name.rfind("\\"):
-        base, ext = name[:dot], name[dot:]
-
-    m = _CN_EP.search(base)
-    if m:
-        num = _cn_to_int(m.group(1))
-        title = _CN_EP.sub("", base).strip(" .-_（）()[]") + ext
-        return num, title
-
-    for pat in _EP_PATTERNS:
-        m = pat.search(base)
-        if m:
-            num = int(m.group(1))
-            title = pat.sub("", base).strip(" .-_（）()[]") + ext
-            return num, title
-    return 0, name
+from components.utils import hex_to_rgba, extract_episode
 
 
 # ═══════════════════════════════════════════════════════════
@@ -555,12 +495,11 @@ class SeriesDialog(QDialog):
             QLineEdit:focus {{ border-color:{C['scene_image']}; }}"""
 
     def _list_style(self):
-        a = _parse_color(C["scene_image"])
         return f"""QListWidget {{ background:{C['card']}; border:1px solid {C['border']};
             border-radius:8px; color:{C['text']}; font-size:13px; outline:none; }}
             QListWidget::item {{ padding:8px 12px; border-radius:4px; }}
-            QListWidget::item:selected {{ background:{a.format(0.2)}; color:{C['text']}; }}
-            QListWidget::item:hover {{ background:{a.format(0.05)}; }}"""
+            QListWidget::item:selected {{ background:{hex_to_rgba(C['scene_image'], 0.2)}; color:{C['text']}; }}
+            QListWidget::item:hover {{ background:{hex_to_rgba(C['scene_image'], 0.05)}; }}"""
 
     def _table_style(self):
         return f"""QTableWidget {{ background:{C['card']}; border:1px solid {C['border']};
@@ -570,17 +509,15 @@ class SeriesDialog(QDialog):
             border-bottom:1px solid {C['border']}; padding:6px 8px; font-weight:bold; font-size:12px; }}"""
 
     def _btn_style(self, accent=C["accent"]):
-        a = _parse_color(accent)
-        return f"""QPushButton {{ background:{a.format(0.15)}; border:1px solid {a.format(0.3)};
+        return f"""QPushButton {{ background:{hex_to_rgba(accent, 0.15)}; border:1px solid {hex_to_rgba(accent, 0.3)};
             border-radius:6px; padding:6px 14px; color:{accent}; font-size:13px; font-weight:bold; }}
-            QPushButton:hover {{ background:{a.format(0.25)}; }}
-            QPushButton:disabled {{ background:{a.format(0.05)}; border-color:{a.format(0.1)}; color:{C['text_dim']}; }}"""
+            QPushButton:hover {{ background:{hex_to_rgba(accent, 0.25)}; }}
+            QPushButton:disabled {{ background:{hex_to_rgba(accent, 0.05)}; border-color:{hex_to_rgba(accent, 0.1)}; color:{C['text_dim']}; }}"""
 
     def _small_btn_style(self, accent=C["text_dim"]):
-        a = _parse_color(accent)
-        return f"""QPushButton {{ background:transparent; border:1px solid {a.format(0.2)};
+        return f"""QPushButton {{ background:transparent; border:1px solid {hex_to_rgba(accent, 0.2)};
             border-radius:4px; color:{accent}; font-size:11px; padding:0; }}
-            QPushButton:hover {{ background:{a.format(0.15)}; }}"""
+            QPushButton:hover {{ background:{hex_to_rgba(accent, 0.15)}; }}"""
 
 # ═══════════════════════════════════════════════════════════
 # _AppendDialog — 搜索并追加视频/图集到系列
@@ -644,10 +581,9 @@ class _AppendDialog(QDialog):
         cancel_btn.clicked.connect(self.reject)
         bl.addWidget(cancel_btn)
         next_btn = QPushButton("下一步 →")
-        a = _parse_color(C["scene_image"])
         next_btn.setStyleSheet(
-            f"QPushButton {{ background:{a.format(0.2)}; color:{C['scene_image']}; "
-            f"border:1px solid {a.format(0.4)}; border-radius:6px; padding:6px 20px; "
+            f"QPushButton {{ background:{hex_to_rgba(C['scene_image'], 0.2)}; color:{C['scene_image']}; "
+            f"border:1px solid {hex_to_rgba(C['scene_image'], 0.4)}; border-radius:6px; padding:6px 20px; "
             f"font-weight:bold; }}")
         next_btn.clicked.connect(self._on_next)
         bl.addWidget(next_btn)
@@ -787,10 +723,9 @@ class _AppendConfirmDialog(QDialog):
         cancel_btn.clicked.connect(self.reject)
         bl.addWidget(cancel_btn)
         confirm_btn = QPushButton("确认追加")
-        a = _parse_color(C["scene_image"])
         confirm_btn.setStyleSheet(
-            f"QPushButton {{ background:{a.format(0.2)}; color:{C['scene_image']}; "
-            f"border:1px solid {a.format(0.4)}; border-radius:6px; padding:6px 20px; "
+            f"QPushButton {{ background:{hex_to_rgba(C['scene_image'], 0.2)}; color:{C['scene_image']}; "
+            f"border:1px solid {hex_to_rgba(C['scene_image'], 0.4)}; border-radius:6px; padding:6px 20px; "
             f"font-weight:bold; }}")
         confirm_btn.clicked.connect(self.accept)
         bl.addWidget(confirm_btn)

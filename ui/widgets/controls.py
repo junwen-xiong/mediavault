@@ -198,3 +198,71 @@ def glow_effect(widget, color: str, radius: int = 10, offset: tuple = (0, 0)):
     glow.setOffset(offset[0], offset[1])
     widget.setGraphicsEffect(glow)
     return glow
+
+
+# ═══════════════════════════════════════════════════════════════
+# outline_button — 列表行中的透明边框按钮（"播放"/"改"等）
+# ═══════════════════════════════════════════════════════════════
+
+def outline_button(text: str, accent_color: str = "",
+                   small: bool = False) -> QPushButton:
+    """透明背景 + 边框按钮，适用于列表行内的紧凑操作按钮。
+
+    替代 media_page / db_page / import_page 中 4+ 处重复的
+    "播放"/"改"/"浏览" 按钮 inline QSS。
+    """
+    ac = accent_color or C["accent"]
+    if small:
+        return _small_outline_btn(text, ac)
+
+    btn = QPushButton(text)
+    btn.setCursor(Qt.PointingHandCursor)
+    btn.setStyleSheet(f"""
+        QPushButton {{
+            background: transparent; color: {C['text_dim']};
+            border: 1px solid {C['border']}; border-radius: 4px;
+            padding: 3px 10px; font-size: 12px;
+        }}
+        QPushButton:hover {{
+            color: {C['white']}; border-color: {ac};
+            background-color: {RGBA['white_04']};
+        }}
+    """)
+    return btn
+
+
+def _small_outline_btn(text: str, accent_color: str) -> QPushButton:
+    """更紧凑的 outline 按钮（3px 8px padding, 11px 字体）"""
+    btn = QPushButton(text)
+    btn.setCursor(Qt.PointingHandCursor)
+    btn.setStyleSheet(f"""
+        QPushButton {{
+            background: transparent; border: 1px solid {C['border']};
+            color: {C['text']}; border-radius: 4px;
+            padding: 3px 8px; font-size: 11px;
+        }}
+        QPushButton:hover {{
+            background: {RGBA['white_06']}; border-color: {accent_color};
+        }}
+    """)
+    return btn
+
+
+def icon_text_button(icon: str, text: str, color: str = "") -> QPushButton:
+    """图标+文字按钮 — 替代 import_page 内 3 处重复的 ▶/🗑/📋 按钮。
+
+    icon: emoji 或 Unicode 字符（如 "▶"、"🗑"）
+    """
+    c = color or C["accent"]
+    btn = QPushButton(f"{icon} {text}")
+    btn.setCursor(Qt.PointingHandCursor)
+    btn.setStyleSheet(f"""
+        QPushButton {{
+            background: transparent; color: {c};
+            border: none; font-size: 13px; padding: 2px 6px;
+        }}
+        QPushButton:hover {{
+            color: {C['white']};
+        }}
+    """)
+    return btn
