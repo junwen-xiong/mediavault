@@ -227,11 +227,11 @@ class MainWindow(QMainWindow):
         ctypes.windll.user32.SetWindowPos(
             hwnd, 0, 0, 0, 0, 0, 0x0002 | 0x0004 | 0x0020)
 
-        # DWM 扩展盖掉上边框——全0=不用玻璃,标题栏我们自绘
+        # DWM 扩展 32px 盖掉 WS_THICKFRAME 顶部白线
         class MARGINS(ctypes.Structure):
             _fields_ = [("cxLeft", ctypes.c_int), ("cxRight", ctypes.c_int),
                         ("cyTop", ctypes.c_int), ("cyBottom", ctypes.c_int)]
-        m = MARGINS(0, 0, 0, 0)
+        m = MARGINS(0, 0, self._title_bar_h, 0)
         ctypes.windll.dwmapi.DwmExtendFrameIntoClientArea(hwnd, ctypes.byref(m))
 
         # DWM 深色模式 + 暗色边框
@@ -272,9 +272,12 @@ class MainWindow(QMainWindow):
         if msg.message == 0x0085:
             return True, 0
 
-        # WM_NCCALCSIZE: 非客户区缩到 0 → 白边消失
-        if msg.message == 0x0083 and msg.wParam:
-            return True, 0
+        # WM_NCCALCSIZE: 客户区铺满整个窗口→去掉所有边框白线
+        if msg.message == 0x0083:
+            if msg.wParam:
+                params = ctypes.cast(msg.lParam, ctypes.POINTER(wintypes.RECT * 3))
+                params.contents[2] = params.contents[0]  # client = window rect
+            return True, 0x0400  # WVR_REDRAW
 
         if msg.message != 0x0084:  # WM_NCHITTEST
             return False, 0
@@ -306,6 +309,9 @@ class MainWindow(QMainWindow):
         outer.setObjectName("outer")
         outer.setStyleSheet(f"background-color: {C['bg']};")
         self.setCentralWidget(outer)
+
+        # QMainWindow 内部布局 margin=0——TitleBar 顶到窗口最上方
+        self.layout().setContentsMargins(0, 0, 0, 0)
 
         outer_layout = QVBoxLayout(outer)
         outer_layout.setContentsMargins(0, 0, 0, 0)
