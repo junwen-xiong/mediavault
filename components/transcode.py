@@ -421,8 +421,11 @@ def generate_hls(vid: str, filepath: str) -> str | None:
     _log.info("HLS切片: %s", os.path.basename(filepath)[:50])
     os.makedirs(d, exist_ok=True)
     try:
+        # -sn: HLS 的字幕只能是 WebVTT，而源多为 mov_text/ass 等内嵌字幕，
+        # 直接 -c copy 会让 hls muxer 写 header 失败（webvtt muxer supports
+        # only codec webvtt）→ 整个切片失败。丢弃字幕流，只切画面+音轨。
         r = subprocess.run([
-            "ffmpeg", "-y", "-i", filepath, "-c", "copy",
+            "ffmpeg", "-y", "-i", filepath, "-c", "copy", "-sn",
             "-hls_time", "6", "-hls_list_size", "0",
             "-hls_segment_filename", os.path.join(d, "seg_%05d.ts"),
             "-hls_base_url", f"/hls/{vid}/",

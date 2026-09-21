@@ -10,7 +10,9 @@
   ⑥ get_video_duration() 时长检测 → tag4 判定
   ⑦ shutil.move() 迁移到 LIBRARY/视频/tag1/tag2/tag3/
   ⑧ add_one() 单条写入数据库
-  ⑨ 回调报告: ✅ 成功 / ⚠ 重复(与xxx) / ❌ 失败(原因)
+  ⑨ probe 编码探测 → 写字段 + 编码/分辨率标签
+  ⑩ ensure_hls() 入库即切片（兼容直接切，不兼容先转码再切）
+  ⑪ 回调报告: ✅ 成功 / ⚠ 重复(与xxx) / ❌ 失败(原因)
 
 用法:
     from components.app import ingest_files
@@ -184,6 +186,7 @@ def ingest_files(
         set_tags_for_video(fh, tags)
 
         # ── ⑧½ 编码探测 → 写字段 + 追加为标签 ──
+        info = None
         try:
             from components.transcode import probe
             from components.database.video import _resolution_tag
@@ -220,14 +223,32 @@ def ingest_files(
         except Exception:
             pass  # ffprobe 不可用也不影响入库
 
+        # ── ⑧¾ HLS 切片（入库即切片，播放不再依赖临时切片）──
+        # 复用上一步的 probe 结果，避免重复探测。
+        # ensure_hls: H.264 兼容 → 直接切片；HEVC 等不兼容 → 转码后切片。
+        hls_ok = False
+        hls_err = ""
+        try:
+            from components.database.video import ensure_hls
+            hls = ensure_hls(vid, new_path, info)
+            hls_ok = bool(hls.get("ok"))
+            if not hls_ok:
+                hls_err = "、".join(hls.get("errors") or ["未知原因"])
+        except Exception as e:
+            hls_err = str(e)
+        if not hls_ok:
+            _log.warning("[%d/%d] HLS切片失败: %s — %s", done, total, fn, hls_err)
+
         # ── ⑨ 成功 ──
         ok += 1
         tag_path = "/".join(tags)
+        if not hls_ok:
+            tag_path += f"  ⚠HLS未切片({hls_err})"
         _log.info("[%d/%d] ✅ %s → %s", done, total, fn, tag_path)
         if on_file:
             on_file(done, total, {"status": "ok", "filename": fn,
                     "match": None, "error": None,
-                    "tags": tag_path})
+                    "tags": tag_path, "hls_ok": hls_ok})
 
     result = {"ok": ok, "dup": dup, "invalid": invalid, "error": error,
               "moved": moved, "total": total}
