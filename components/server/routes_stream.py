@@ -38,15 +38,13 @@ async def stream_video(vid: str, request: Request):
         _slog(f"[stream] HLS vid={vid}")
         return _serve_file(playlist, "application/vnd.apple.mpegurl")
 
-    # 无 HLS → 临时生成
-    if os.path.exists(src):
+    # 无 HLS → 后台生成（不阻塞本次请求），首请求走兜底方案
+    if os.path.exists(src) and not os.path.exists(playlist):
         from components.transcode import generate_hls
-        pl = generate_hls(vid, src)
-        if pl:
-            _slog(f"[stream] HLS(on-the-fly) vid={vid}")
-            return _serve_file(pl, "application/vnd.apple.mpegurl")
+        _slog(f"[stream] HLS(bg) vid={vid}")
+        threading.Thread(target=generate_hls, args=(vid, src), daemon=True).start()
 
-    # 兜底
+    # 兜底 — 浏览器兼容直出，否则转码
     from components.transcode import is_browser_compatible, _probe_format
     ok = is_browser_compatible(vc, ac, ext,
                                 _probe_format(src) if vc and ac else "")
