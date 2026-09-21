@@ -22,44 +22,73 @@
   merge_tags(old_name, new_name)
 """
 
-import os, json, logging, re, hashlib
-from typing import Optional
+import hashlib
+import logging
 from collections import defaultdict
 
-from sqlmodel import select, func, or_
+from sqlmodel import func, or_, select
 
-from components.models import VideoTag, ImageTag, VideoTagLink, AlbumTagLink
 from components.database.session import get_session
+from components.models import AlbumTagLink, ImageTag, VideoTag, VideoTagLink
 
 _log = logging.getLogger("tagger")
 
 
 def _auto_color(name: str) -> str:
     _color_map = {
-        "横屏": "#60a5fa", "竖屏": "#fd79a8",
-        "喜欢": "#00b894", "无感": "#636e72", "不喜欢": "#e17055", "垃圾": "#d63031",
-        "真人": "#60a5fa", "2D": "#a29bfe", "3D": "#fdcb6e",
-        "AI制作": "#e17055", "传统CG": "#00b894", "实拍": "#0984e3",
-        "后期特效": "#6c5ce7", "VAM": "#fd79a8",
-        "漫画": "#e9a040", "写真": "#ff7675", "cosplay": "#a29bfe",
-        "VR": "#c084fc", "360°": "#818cf8", "3D-SBS": "#22d3ee",
-        "3D-OU": "#2dd4bf", "空间视频": "#f472b6",
+        "横屏": "#60a5fa",
+        "竖屏": "#fd79a8",
+        "喜欢": "#00b894",
+        "无感": "#636e72",
+        "不喜欢": "#e17055",
+        "垃圾": "#d63031",
+        "真人": "#60a5fa",
+        "2D": "#a29bfe",
+        "3D": "#fdcb6e",
+        "AI制作": "#e17055",
+        "传统CG": "#00b894",
+        "实拍": "#0984e3",
+        "后期特效": "#6c5ce7",
+        "VAM": "#fd79a8",
+        "漫画": "#e9a040",
+        "写真": "#ff7675",
+        "cosplay": "#a29bfe",
+        "VR": "#c084fc",
+        "360°": "#818cf8",
+        "3D-SBS": "#22d3ee",
+        "3D-OU": "#2dd4bf",
+        "空间视频": "#f472b6",
     }
     if name in _color_map:
         return _color_map[name]
-    h = int(hashlib.md5(name.encode()).hexdigest()[:4], 16) % 360
-    return f"hsl({h}, 60%, 55%)"
+    md5_hex = hashlib.md5(name.encode()).hexdigest()[:6]
+    return f"#{md5_hex}"
 
 
 def _auto_slug(name: str) -> str:
     _builtin = {
-        "喜欢": "like", "无感": "neutral", "不喜欢": "dislike", "垃圾": "trash",
-        "真人": "real", "2D": "2d", "3D": "3d",
-        "AI制作": "ai", "传统CG": "cg", "实拍": "live", "后期特效": "vfx",
-        "VAM": "vam", "漫画": "manga", "写真": "photo", "cosplay": "cosplay",
-        "横屏": "landscape", "竖屏": "portrait",
-        "VR": "vr", "360°": "360", "3D-SBS": "3d-sbs",
-        "3D-OU": "3d-ou", "空间视频": "spatial",
+        "喜欢": "like",
+        "无感": "neutral",
+        "不喜欢": "dislike",
+        "垃圾": "trash",
+        "真人": "real",
+        "2D": "2d",
+        "3D": "3d",
+        "AI制作": "ai",
+        "传统CG": "cg",
+        "实拍": "live",
+        "后期特效": "vfx",
+        "VAM": "vam",
+        "漫画": "manga",
+        "写真": "photo",
+        "cosplay": "cosplay",
+        "横屏": "landscape",
+        "竖屏": "portrait",
+        "VR": "vr",
+        "360°": "360",
+        "3D-SBS": "3d-sbs",
+        "3D-OU": "3d-ou",
+        "空间视频": "spatial",
     }
     slug = _builtin.get(name, "")
     if slug:
@@ -73,18 +102,16 @@ def _auto_slug(name: str) -> str:
 # 标签 CRUD
 # ══════════════════════════════════════════════════════════════
 
-def tag_create(name: str, slug: str = "", color: str = "",
-               icon: str = "", tag_type: str = "user") -> dict:
+
+def tag_create(name: str, slug: str = "", color: str = "", icon: str = "", tag_type: str = "user") -> dict:
     """创建新标签。同时写入 video.db 和 image.db 的 tag 表。"""
     slug = slug or _auto_slug(name)
     color = color or _auto_color(name)
 
     for db_type in ("video", "image"):
-        TagCls = VideoTag if db_type == "video" else ImageTag
+        tag_cls = VideoTag if db_type == "video" else ImageTag
         with get_session(db_type) as session:
-            existing = session.exec(
-                select(TagCls).where(TagCls.name == name)
-            ).first()
+            existing = session.exec(select(tag_cls).where(tag_cls.name == name)).first()
             if existing:
                 # 自动标签可升级已有标签类型
                 if tag_type == "technical" and existing.tag_type != "technical":
@@ -92,8 +119,7 @@ def tag_create(name: str, slug: str = "", color: str = "",
                     session.add(existing)
                     session.commit()
                 continue
-            tag = TagCls(name=name, slug=slug, color=color, icon=icon,
-                         tag_type=tag_type)
+            tag = tag_cls(name=name, slug=slug, color=color, icon=icon, tag_type=tag_type)
             session.add(tag)
             session.commit()
 
@@ -103,18 +129,18 @@ def tag_create(name: str, slug: str = "", color: str = "",
 
 def tag_delete(tag_id: int):
     """删除标签本体（高危操作，仅桌面端）。先清关联再删标签。"""
-    for db_type, TagCls, LinkCls in [
+    for db_type, tag_cls, link_cls in [
         ("video", VideoTag, VideoTagLink),
         ("image", ImageTag, AlbumTagLink),
     ]:
         with get_session(db_type) as session:
             # 先删所有关联
-            links = session.exec(select(LinkCls).where(LinkCls.tag_id == tag_id)).all()
+            links = session.exec(select(link_cls).where(link_cls.tag_id == tag_id)).all()
             for link in links:
                 session.delete(link)
             session.flush()
             # 再删标签本体
-            tag = session.get(TagCls, tag_id)
+            tag = session.get(tag_cls, tag_id)
             if tag:
                 session.delete(tag)
             session.commit()
@@ -129,16 +155,19 @@ def tag_find_or_create(name: str, tag_type: str = "user") -> dict:
     return tag_create(name, tag_type=tag_type)
 
 
-def tag_get(name: str) -> Optional[dict]:
+def tag_get(name: str) -> dict | None:
     """按名称获取标签（从 video.db 的 tag 表查）。"""
     with get_session("video") as session:
-        tag = session.exec(
-            select(VideoTag).where(VideoTag.name == name)
-        ).first()
+        tag = session.exec(select(VideoTag).where(VideoTag.name == name)).first()
         if tag:
-            return {"id": tag.id, "name": tag.name, "slug": tag.slug,
-                    "color": tag.color, "icon": tag.icon,
-                    "tag_type": tag.tag_type}
+            return {
+                "id": tag.id,
+                "name": tag.name,
+                "slug": tag.slug,
+                "color": tag.color,
+                "icon": tag.icon,
+                "tag_type": tag.tag_type,
+            }
     return None
 
 
@@ -151,10 +180,15 @@ def tag_list(exclude_technical: bool = True) -> list[dict]:
             stmt = stmt.where(VideoTag.tag_type != "technical")
         tags = session.exec(stmt).all()
         return [
-            {"id": t.id, "name": t.name, "slug": t.slug,
-             "color": t.color, "icon": t.icon,
-             "tag_type": t.tag_type,
-             "count": stats.get(t.name, {}).get("total", 0)}
+            {
+                "id": t.id,
+                "name": t.name,
+                "slug": t.slug,
+                "color": t.color,
+                "icon": t.icon,
+                "tag_type": t.tag_type,
+                "count": stats.get(t.name, {}).get("total", 0),
+            }
             for t in tags
         ]
 
@@ -163,16 +197,11 @@ def tag_search(query: str) -> list[dict]:
     """模糊搜索标签（按名称或slug）。"""
     with get_session("video") as session:
         tags = session.exec(
-            select(VideoTag).where(
-                or_(VideoTag.name.contains(query),
-                    VideoTag.slug.contains(query))
-            ).order_by(VideoTag.name)
+            select(VideoTag)
+            .where(or_(VideoTag.name.contains(query), VideoTag.slug.contains(query)))
+            .order_by(VideoTag.name)
         ).all()
-        return [
-            {"id": t.id, "name": t.name, "slug": t.slug,
-             "color": t.color, "icon": t.icon}
-            for t in tags
-        ]
+        return [{"id": t.id, "name": t.name, "slug": t.slug, "color": t.color, "icon": t.icon} for t in tags]
 
 
 def tag_update(tag_id: int, **kwargs):
@@ -182,9 +211,9 @@ def tag_update(tag_id: int, **kwargs):
     if not updates:
         return
 
-    for db_type, TagCls in [("video", VideoTag), ("image", ImageTag)]:
+    for db_type, tag_cls in [("video", VideoTag), ("image", ImageTag)]:
         with get_session(db_type) as session:
-            tag = session.get(TagCls, tag_id)
+            tag = session.get(tag_cls, tag_id)
             if tag:
                 for k, v in updates.items():
                     setattr(tag, k, v)
@@ -196,31 +225,35 @@ def tag_update(tag_id: int, **kwargs):
 # 素材-标签关联（委托给 database 模块）
 # ══════════════════════════════════════════════════════════════
 
+
 def get_tags_for_video(md5: str) -> list[dict]:
     from components.database.video import get_tags
+
     return get_tags(md5)
 
 
 def get_tags_for_album(fp_print: str) -> list[dict]:
     from components.database.image import get_tags
+
     return get_tags(fp_print)
 
 
-def set_tags_for_video(md5: str, tag_names: list[str],
-                        tag_type: str = "user"):
+def set_tags_for_video(md5: str, tag_names: list[str], tag_type: str = "user"):
     from components.database.video import set_tags
+
     set_tags(md5, tag_names, tag_type=tag_type)
 
 
-def set_tags_for_album(fp_print: str, tag_names: list[str],
-                        tag_type: str = "user"):
+def set_tags_for_album(fp_print: str, tag_names: list[str], tag_type: str = "user"):
     from components.database.image import set_tags
+
     set_tags(fp_print, tag_names, tag_type=tag_type)
 
 
 # ══════════════════════════════════════════════════════════════
 # 使用统计
 # ══════════════════════════════════════════════════════════════
+
 
 def tag_usage_stats() -> dict:
     """统计每个标签在视频和图集中的使用次数。"""
@@ -259,6 +292,7 @@ def tag_usage_stats() -> dict:
 # 合并标签
 # ══════════════════════════════════════════════════════════════
 
+
 def merge_tags(old_name: str, new_name: str):
     """合并标签：将 old_name 的全部引用替换为 new_name，完成后删除旧标签。"""
     old = tag_get(old_name)
@@ -269,9 +303,7 @@ def merge_tags(old_name: str, new_name: str):
 
     # video.db
     with get_session("video") as session:
-        links = session.exec(
-            select(VideoTagLink).where(VideoTagLink.tag_id == old_id)
-        ).all()
+        links = session.exec(select(VideoTagLink).where(VideoTagLink.tag_id == old_id)).all()
         for link in links:
             # insert new if not exists
             existing = session.get(VideoTagLink, (link.video_md5, new_id))
@@ -285,9 +317,7 @@ def merge_tags(old_name: str, new_name: str):
 
     # image.db
     with get_session("image") as session:
-        links = session.exec(
-            select(AlbumTagLink).where(AlbumTagLink.tag_id == old_id)
-        ).all()
+        links = session.exec(select(AlbumTagLink).where(AlbumTagLink.tag_id == old_id)).all()
         for link in links:
             existing = session.get(AlbumTagLink, (link.album_fingerprint, new_id))
             if not existing:
@@ -299,5 +329,3 @@ def merge_tags(old_name: str, new_name: str):
         session.commit()
 
     _log.info("标签合并完成: %s → %s", old_name, new_name)
-
-

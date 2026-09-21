@@ -11,6 +11,7 @@ from components.utils import extract_episode, hex_to_rgba, paginate, safe_startf
 # extract_episode — 集数抽取
 # ═══════════════════════════════════════════════════════════════
 
+
 def test_extract_episode_arabic():
     """阿拉伯数字集数：'第01集-开场.mp4' → (1, 标题)。分隔符 '-' 被 strip 掉。"""
     num, title = extract_episode("第01集-开场.mp4")
@@ -42,6 +43,7 @@ def test_extract_episode_parenthesized():
 # hex_to_rgba — 颜色转换
 # ═══════════════════════════════════════════════════════════════
 
+
 def test_hex_to_rgba_default_alpha():
     """默认透明度 1.0。"""
     assert hex_to_rgba("#60a5fa") == "rgba(96, 165, 250, 1.0)"
@@ -52,9 +54,20 @@ def test_hex_to_rgba_custom_alpha():
     assert hex_to_rgba("#60a5fa", 0.5) == "rgba(96, 165, 250, 0.5)"
 
 
+def test_hex_to_rgba_handles_hsl():
+    """hsl() 字符串（历史库 tag.color 存量数据）→ rgba。"""
+    assert hex_to_rgba("hsl(120, 60%, 55%)") == "rgba(71, 209, 71, 1.0)"
+
+
+def test_hex_to_rgba_handles_hsla():
+    """hsla() 字符串 → rgba（透明度取参数，忽略字符串内 alpha）。"""
+    assert hex_to_rgba("hsla(240, 100%, 50%, 0.5)", 0.5) == "rgba(0, 0, 255, 0.5)"
+
+
 # ═══════════════════════════════════════════════════════════════
 # paginate — 分页切片（page 为 0 基索引）
 # ═══════════════════════════════════════════════════════════════
+
 
 def test_paginate_first_page():
     """第 1 页（page=0）取前 2 项。"""
@@ -85,6 +98,7 @@ def test_paginate_page_out_of_range_clamped():
 # safe_startfile — 安全打开文件（mock os.startfile）
 # ═══════════════════════════════════════════════════════════════
 
+
 def test_safe_startfile_calls_os(monkeypatch):
     """正常路径：透传路径给 os.startfile。"""
     called = []
@@ -95,6 +109,7 @@ def test_safe_startfile_calls_os(monkeypatch):
 
 def test_safe_startfile_silent_on_oserror(monkeypatch):
     """OSError（文件已不存在）：静默忽略，不抛异常。"""
+
     def _boom(path):
         raise OSError("cannot open")
 

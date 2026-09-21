@@ -17,6 +17,7 @@ from conftest import make_test_file, make_test_video
 # 自动颜色 / slug
 # ═══════════════════════════════════════════════════════════════
 
+
 def test_auto_color_builtin():
     """预设标签有固定颜色。"""
     from components.tagger import _auto_color
@@ -26,14 +27,15 @@ def test_auto_color_builtin():
     assert _auto_color("AI制作") == "#e17055"
 
 
-def test_auto_color_unknown_is_hsl():
-    """非预设标签生成 hsl 颜色且确定性强。"""
+def test_auto_color_unknown_is_hex():
+    """非预设标签生成 #RRGGBB 十六进制颜色且确定性强。"""
     from components.tagger import _auto_color
 
     c1 = _auto_color("自定义标签甲")
     c2 = _auto_color("自定义标签甲")
     assert c1 == c2
-    assert c1.startswith("hsl(")
+    assert len(c1) == 7 and c1.startswith("#")
+    int(c1[1:], 16)  # 合法 6 位 hex，不会抛 ValueError
 
 
 def test_auto_slug_builtin():
@@ -64,6 +66,7 @@ def test_auto_slug_keep_non_ascii():
 # ═══════════════════════════════════════════════════════════════
 # 标签 CRUD
 # ═══════════════════════════════════════════════════════════════
+
 
 def test_tag_create_with_fields(setup_library):
     """tag_create 自定义 slug/color/icon 可读回，双库同步。"""
@@ -166,8 +169,7 @@ def test_tag_list_includes_count(setup_library, media_dir):
     vid = add_one(fp, h)
     set_tags(h, ["__tcount__"])
 
-    entry = [t for t in tag_list(exclude_technical=False)
-             if t["name"] == "__tcount__"][0]
+    entry = [t for t in tag_list(exclude_technical=False) if t["name"] == "__tcount__"][0]
     assert entry["count"] == 1
     delete_one(vid)
     tag_delete(tag_get("__tcount__")["id"])
@@ -258,6 +260,7 @@ def test_tag_delete_clears_links(setup_library, media_dir):
 # 素材-标签关联
 # ═══════════════════════════════════════════════════════════════
 
+
 def test_set_get_tags_for_video(setup_library, media_dir):
     """set_tags_for_video/get_tags_for_video 往返，替换与清空。"""
     from components.database.video import add_one, delete_one
@@ -317,6 +320,7 @@ def test_set_get_tags_for_album(setup_library, media_dir):
 # ═══════════════════════════════════════════════════════════════
 # 统计与合并
 # ═══════════════════════════════════════════════════════════════
+
 
 def test_tag_usage_stats(setup_library, media_dir):
     """tag_usage_stats 统计标签在视频和图集中的使用次数。"""

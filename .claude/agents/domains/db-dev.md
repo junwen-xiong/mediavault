@@ -37,6 +37,8 @@ components/
 │   ├── image.py           ← SQLModel 图集 CRUD + ImageFile CRUD
 │   ├── series.py          ← 兼容适配层（委托给 video.py/image.py）
 ├── tagger.py              ← 标签 CRUD + 时长/张数判定（SQLModel）
+│                              tag.color 统一存 #RRGGBB hex（_auto_color 用 MD5 前6位）
+│                              历史库存量 hsl() 字符串 → 由 utils.hex_to_rgba() 防御性解析
 ├── tag_manager.py         ← 标签管理（SQLModel）
 ├── library.py             ← 库管理 + 列迁移 + 建表
 ├── backup.py              ← JSON 备份/恢复
