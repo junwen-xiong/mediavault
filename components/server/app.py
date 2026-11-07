@@ -63,12 +63,14 @@ from components.server.routes_stream import router as stream_router
 from components.server.routes_album import router as album_router
 from components.server.routes_api import router as api_router
 from components.server.routes_series import router as series_router
+from components.server.routes_we import router as we_router
 from components.server.auth import router as auth_router
 
 app.include_router(home_router)
 app.include_router(stream_router)
 app.include_router(album_router)
 app.include_router(api_router)
+app.include_router(we_router)
 app.include_router(series_router)
 app.include_router(auth_router)
 

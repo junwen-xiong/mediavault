@@ -82,10 +82,30 @@ export const useThemeStore = defineStore('theme', () => {
     root.setAttribute('data-bg', bg.value)
 
     if (bg.value === 'image' && bgImage.value) {
-      const isVideo = bgImage.value.endsWith('.mp4')
-      if (isVideo) {
+      const url = bgImage.value
+      const isVideo = url.endsWith('.mp4')
+      const isWeb = url.startsWith('/api/we/web/')
+      const oldVideo = document.getElementById('mv-bg-video')
+      if (isWeb) {
+        // 网页壁纸：iframe 铺满全屏，pointer-events:none 保证页面仍可操作
+        if (oldVideo) oldVideo.remove()
+        let f = document.getElementById('mv-bg-web') as HTMLIFrameElement | null
+        if (!f) {
+          f = document.createElement('iframe')
+          f.id = 'mv-bg-web'
+          f.tabIndex = -1
+          f.setAttribute('aria-hidden', 'true')
+          f.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;border:0;background:#000;z-index:-1;pointer-events:none;opacity:' + bgOpacity.value
+          document.body.prepend(f)
+        }
+        f.style.opacity = String(bgOpacity.value)
+        if (f.getAttribute('src') !== url) f.src = url
+        root.style.removeProperty('--custom-bg-image')
+      } else if (isVideo) {
         // 视频壁纸：注入 <video> 元素
-        let v = document.getElementById('mv-bg-video') as HTMLVideoElement | null
+        const oldFrame = document.getElementById('mv-bg-web')
+        if (oldFrame) oldFrame.remove()
+        let v = oldVideo as HTMLVideoElement | null
         if (!v) {
           v = document.createElement('video')
           v.id = 'mv-bg-video'
@@ -94,19 +114,22 @@ export const useThemeStore = defineStore('theme', () => {
           document.body.prepend(v)
         }
         v.style.opacity = String(bgOpacity.value)
-        if (v.src !== bgImage.value) v.src = bgImage.value
+        if (v.src !== url) v.src = url
         root.style.removeProperty('--custom-bg-image')
       } else {
-        // 图片壁纸
-        const v = document.getElementById('mv-bg-video')
-        if (v) v.remove()
-        root.style.setProperty('--custom-bg-image', `url(${bgImage.value})`)
+        // 图片壁纸（含工坊 gif 封面）
+        const oldFrame = document.getElementById('mv-bg-web')
+        if (oldFrame) oldFrame.remove()
+        if (oldVideo) oldVideo.remove()
+        root.style.setProperty('--custom-bg-image', `url(${url})`)
         root.style.setProperty('--custom-bg-fit', bgFit.value)
         root.style.setProperty('--custom-bg-opacity', String(bgOpacity.value))
       }
     } else {
-      const v = document.getElementById('mv-bg-video')
-      if (v) v.remove()
+      for (const id of ['mv-bg-video', 'mv-bg-web']) {
+        const el = document.getElementById(id)
+        if (el) el.remove()
+      }
     }
   }
 

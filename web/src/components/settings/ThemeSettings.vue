@@ -1,10 +1,40 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { onMounted, ref } from 'vue'
 import { useThemeStore, PALETTE, type BgName } from '@/stores/theme'
 import ColorPalette from '@/components/ColorPalette.vue'
+import { listWallpapers, itemUrl, isCurrent, KIND_LABEL, type WeItem } from '@/api/we'
 
 const theme = useThemeStore()
 const applied = ref(false)
+
+const items = ref<WeItem[]>([])
+const scanning = ref(false)
+const weError = ref('')
+
+async function loadWallpapers(refresh = false) {
+  scanning.value = true
+  weError.value = ''
+  try {
+    const res = await listWallpapers(refresh)
+    items.value = res.items || []
+    if (!res.available) {
+      weError.value = res.error || '未找到 Wallpaper Engine（需安装并订阅创意工坊壁纸）'
+    }
+  } catch (e: any) {
+    items.value = []
+    weError.value = e?.response?.data?.error || '读取壁纸库失败'
+  } finally {
+    scanning.value = false
+  }
+}
+
+function pick(it: WeItem) {
+  theme.bg = 'image'
+  theme.bgImage = itemUrl(it)
+  theme.commit()
+}
+
+onMounted(() => loadWallpapers())
 
 const fits = [
   { key: 'cover', label: '填充' },
@@ -60,6 +90,27 @@ const bgs: { key: BgName; label: string }[] = [
     </div>
 
     <div class="setting-group">
+      <div class="sg-label">
+        创意工坊壁纸
+        <span class="wp-refresh" @click="loadWallpapers(true)">刷新</span>
+      </div>
+      <div class="sg-desc">读取本机 Wallpaper Engine 库；场景类用封面图代替实时渲染</div>
+      <div v-if="scanning" class="wp-empty">扫描中…</div>
+      <div v-else-if="weError" class="wp-empty">{{ weError }}</div>
+      <div v-else-if="!items.length" class="wp-empty">壁纸库为空</div>
+      <div v-else class="wp-grid">
+        <div v-for="it in items" :key="it.id"
+             :class="['wp-item', { active: isCurrent(theme.bgImage, it) }]"
+             :title="it.title" @click="pick(it)">
+          <img v-if="it.preview" :src="`/api/we/preview/${it.id}`" loading="lazy" alt="" />
+          <div v-else class="wp-ph">{{ KIND_LABEL[it.kind] }}</div>
+          <span class="wp-badge">{{ it.active ? '使用中' : KIND_LABEL[it.kind] }}</span>
+          <span class="wp-name">{{ it.title }}</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="setting-group">
       <div class="sg-label">粒子颜色</div>
       <div class="sg-desc">独立于背景色</div>
       <ColorPalette v-model="theme.particleColor" :colors="['auto', ...PALETTE]" />
@@ -100,7 +151,7 @@ const bgs: { key: BgName; label: string }[] = [
   color: var(--text); padding: 6px 10px; border-radius: 6px; font-size: 12px; outline: none;
 }
 .url-input:focus { border-color: var(--accent-color, var(--accent)); }
-.wp-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; max-height: 240px; overflow-y: auto; }
+.wp-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; max-height: 260px; overflow-y: auto; }
 .wp-item {
   cursor: pointer; border-radius: 6px; overflow: hidden;
   border: 2px solid transparent; transition: all .15s;
@@ -112,4 +163,8 @@ const bgs: { key: BgName; label: string }[] = [
 .wp-item img { width: 100%; height: 56px; object-fit: cover; display: block; }
 .wp-badge { position: absolute; top: 4px; right: 4px; background: rgba(0,0,0,.7); color: #fff; font-size: 10px; padding: 1px 5px; border-radius: 3px; }
 .wp-name { font-size: 9px; color: var(--text-dim); padding: 3px 4px; display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wp-refresh { float: right; font-size: 11px; font-weight: 400; color: var(--text-dim); cursor: pointer; }
+.wp-refresh:hover { color: var(--accent-color, var(--accent)); }
+.wp-empty { font-size: 11px; color: var(--text-muted); padding: 4px 0; }
+.wp-ph { height: 56px; display: flex; align-items: center; justify-content: center; font-size: 10px; color: var(--text-muted); }
 </style>
