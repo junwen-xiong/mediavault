@@ -15,6 +15,23 @@ from ui.icons import get_icon
 from components.config import load_prefs, save_pref
 
 
+def _nginx_running() -> bool:
+    """检测 nginx 是否在运行。
+
+    后端只在 MV_NGINX=1 时走 X-Accel-Redirect，把实际文件交给 nginx 发送（sendfile 加速）。
+    如果 nginx 没跑却设了这个标志，/thumb /album_thumb /stream 等接口会返回 200 + 空响应体，
+    浏览器里所有缩略图和视频都变成破图（方块）。所以必须按实际情况判断。
+    """
+    try:
+        out = subprocess.run(
+            ["tasklist", "/FI", "IMAGENAME eq nginx.exe", "/NH"],
+            capture_output=True, text=True, timeout=3,
+        ).stdout
+        return "nginx.exe" in out.lower()
+    except Exception:
+        return False
+
+
 class ServerPage(QWidget):
     """Web 服务管理面板 — 启停 FastAPI 服务器"""
 
@@ -462,7 +479,12 @@ class ServerPage(QWidget):
             log_file = os.path.join(DATA_DIR, "logs", "server.log")
             os.makedirs(os.path.dirname(log_file), exist_ok=True)
             log_fh = open(log_file, "a", encoding="utf-8")
-            env = os.environ.copy(); env["MV_NGINX"] = "1"
+            env = os.environ.copy()
+            # 仅当 nginx 真正在运行时才启用 X-Accel；否则文件接口会返回空 body（破图方块）
+            if _nginx_running():
+                env["MV_NGINX"] = "1"
+            else:
+                env.pop("MV_NGINX", None)
             self._server = subprocess.Popen(
                 [sys.executable, server_py],
                 stdout=log_fh, stderr=log_fh, env=env)
