@@ -1,11 +1,20 @@
 <script setup lang="ts">
-import { ref, computed } from 'vue'
+import { ref, computed, onUnmounted } from 'vue'
 import { useSettingsStore, FONT_COLORS } from '@/stores/settings'
 import ColorPalette from '@/components/ColorPalette.vue'
 
 const settings = useSettingsStore()
 const fontApplied = ref(false)
 const fontPalette = computed(() => FONT_COLORS.map(c => c.color))
+
+let appliedTimer: number | undefined
+function applyFont() {
+  fontApplied.value = true
+  settings.commitFont()
+  window.clearTimeout(appliedTimer)
+  appliedTimer = window.setTimeout(() => { fontApplied.value = false }, 1500)
+}
+onUnmounted(() => window.clearTimeout(appliedTimer))
 </script>
 
 <template>
@@ -37,7 +46,7 @@ const fontPalette = computed(() => FONT_COLORS.map(c => c.color))
       <ColorPalette v-model="settings.fontColor" :colors="fontPalette" />
     </div>
 
-    <button class="apply-btn" :style="{ background: 'var(--accent-color, var(--accent))', color: '#000' }" @click="fontApplied = true; settings.commitFont(); setTimeout(() => fontApplied = false, 1500)">{{ fontApplied ? '已应用 ✓' : '应用' }}</button>
+    <button class="apply-btn" :style="{ background: 'var(--accent-color, var(--accent))', color: '#000' }" @click="applyFont">{{ fontApplied ? '已应用 ✓' : '应用' }}</button>
   </div>
 </template>
 

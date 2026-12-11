@@ -1,11 +1,20 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { onMounted, onUnmounted, ref } from 'vue'
 import { useThemeStore, PALETTE, type BgName } from '@/stores/theme'
 import ColorPalette from '@/components/ColorPalette.vue'
 import { listWallpapers, itemUrl, isCurrent, KIND_LABEL, type WeItem } from '@/api/we'
 
 const theme = useThemeStore()
 const applied = ref(false)
+
+let appliedTimer: number | undefined
+function applyTheme() {
+  applied.value = true
+  theme.commit()
+  window.clearTimeout(appliedTimer)
+  appliedTimer = window.setTimeout(() => { applied.value = false }, 1500)
+}
+onUnmounted(() => window.clearTimeout(appliedTimer))
 
 const items = ref<WeItem[]>([])
 const scanning = ref(false)
@@ -127,7 +136,7 @@ const bgs: { key: BgName; label: string }[] = [
       </div>
     </div>
 
-    <button class="apply-btn" :style="{ background: theme.accent, color: '#000' }" @click="applied = true; theme.commit(); setTimeout(() => applied = false, 1500)">{{ applied ? '已应用 ✓' : '应用' }}</button>
+    <button class="apply-btn" :style="{ background: theme.accent, color: '#000' }" @click="applyTheme">{{ applied ? '已应用 ✓' : '应用' }}</button>
   </div>
 </template>
 

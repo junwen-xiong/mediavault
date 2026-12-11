@@ -5,7 +5,7 @@ import { toggleFavorite } from '@/api/tag'
 export const useFavStore = defineStore('fav', () => {
   const favHashes = ref<Set<string>>(new Set())
 
-  function loadFromItems(items: { hash?: string; fingerprint?: string }[]) {
+  function loadFromItems(items: { hash?: string; fingerprint?: string; is_fav?: boolean }[]) {
     for (const item of items) {
       const h = item.hash || item.fingerprint
       if (h && item.is_fav) favHashes.value.add(h)

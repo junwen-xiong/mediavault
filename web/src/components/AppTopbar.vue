@@ -10,8 +10,8 @@ onUnmounted(() => { document.body.style.paddingTop = '' })
 
 function handleLogout() {
   localStorage.removeItem('mv_authed')
-  document.cookie = 'mv_token=; Max-Age=0; path=/'
-  window.location.href = '/login'
+  // mv_token 是 httponly cookie，JS 删不掉；必须先打服务端 /logout 让 session 失效
+  window.location.href = '/logout'
 }
 </script>
 
