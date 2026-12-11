@@ -6,7 +6,7 @@ import { fetchTags, type TagInfo } from '@/api/tag'
 import { useFavStore } from '@/stores/fav'
 import { useTagsStore } from '@/stores/tags'
 import TagFilterButton from '@/components/TagFilterButton.vue'
-import ErrorState from '@/components/ErrorState.vue'
+import ErrorState from '@ui/components/ErrorState.vue'
 
 const route = useRoute()
 const router = useRouter()

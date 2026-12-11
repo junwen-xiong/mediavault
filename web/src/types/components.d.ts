@@ -20,7 +20,6 @@ declare module 'vue' {
     ElOption: typeof import('element-plus/es')['ElOption']
     ElPagination: typeof import('element-plus/es')['ElPagination']
     ElSelect: typeof import('element-plus/es')['ElSelect']
-    ErrorState: typeof import('./../components/ErrorState.vue')['default']
     FontSettings: typeof import('./../components/settings/FontSettings.vue')['default']
     ParticleBg: typeof import('./../components/ParticleBg.vue')['default']
     PlaybackSettings: typeof import('./../components/settings/PlaybackSettings.vue')['default']

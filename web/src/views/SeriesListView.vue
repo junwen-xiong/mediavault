@@ -2,7 +2,7 @@
 import { ref, watch, onMounted } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
 import { fetchSeries, type SeriesInfo } from '@/api/series'
-import ErrorState from '@/components/ErrorState.vue'
+import ErrorState from '@ui/components/ErrorState.vue'
 
 const route = useRoute()
 const series = ref<SeriesInfo[]>([])

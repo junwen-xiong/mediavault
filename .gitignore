@@ -47,3 +47,4 @@ third_party/*
 
 # 本地临时目录（构建/测试用）
 .tmp/
+tmp_build/
