@@ -79,6 +79,8 @@ export const useThemeStore = defineStore('theme', () => {
     root.style.setProperty('--card', mixColor('#000000', cardColor.value, cardAlpha.value))
 
     root.setAttribute('data-theme', 'dark')
+    // Element Plus 的暗色变量挂在 html.dark 上
+    root.classList.add('dark')
     root.setAttribute('data-bg', bg.value)
 
     if (bg.value === 'image' && bgImage.value) {

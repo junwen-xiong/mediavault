@@ -37,3 +37,13 @@ web/*.tsbuildinfo
 /node_modules/
 /package.json
 /package-lock.json
+
+# 第三方库源码：只读参考，不入库（保留 README 说明来源与版本）
+third_party/*
+!third_party/README.md
+
+# npm 缓存（沙箱内本地安装用）
+.npm-cache/
+
+# 本地临时目录（构建/测试用）
+.tmp/
