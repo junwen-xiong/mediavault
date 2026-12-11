@@ -6,6 +6,7 @@ import { fetchTags, type TagInfo } from '@/api/tag'
 import { useFavStore } from '@/stores/fav'
 import { useTagsStore } from '@/stores/tags'
 import TagFilterButton from '@/components/TagFilterButton.vue'
+import ErrorState from '@/components/ErrorState.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -24,6 +25,7 @@ const totalPages = ref(1)
 const items = ref<VideoItem[]>([])
 const allTags = ref<TagInfo[]>([])
 const loading = ref(false)
+const loadError = ref('')
 
 function buildParams(extra: Record<string, any> = {}) {
   const params: Record<string, any> = { page: page.value, limit: 50, search: search.value, sort: sort.value, ...extra }
@@ -42,7 +44,11 @@ async function load() {
     total.value = res.total; items.value = res.items
     totalPages.value = Math.max(1, Math.ceil(res.total / res.page_size))
     favStore.loadFromItems(res.items)
-  } catch { /* ignore */ }
+    loadError.value = ''
+  } catch {
+    // 静默失败会让用户看到"共 0 个视频"的空列表，误以为库是空的
+    loadError.value = '视频列表加载失败，请检查后端服务或网络'
+  }
   finally { loading.value = false }
 }
 
@@ -158,6 +164,8 @@ onMounted(() => {
     <div class="results">
       <div class="results-header">共 {{ total }} 个视频</div>
       <div v-if="loading" class="loading">加载中...</div>
+      <ErrorState v-else-if="loadError" :message="loadError" @retry="load" />
+      <div v-else-if="!items.length" class="loading">没有匹配的视频</div>
       <div v-else class="video-grid">
         <RouterLink v-for="(v, i) in items" :key="v.id" :to="{ path: `/video/${v.id}`, query: route.query }" class="video-card" :style="{ animationDelay: `${Math.min(i, 5) * 0.03}s` }">
           <div class="vc-thumb">

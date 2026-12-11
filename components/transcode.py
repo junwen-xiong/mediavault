@@ -156,6 +156,93 @@ def clear_cache() -> int:
     return count
 
 
+# 缓存上限：转码/HLS 产物只增不减迟早把 SSD 写满（一部 1GB 的视频转完可能 600MB）。
+# 超过上限就按最后访问时间淘汰最旧的条目。
+CACHE_MAX_BYTES = 20 * 1024 ** 3
+_EVICT_MIN_INTERVAL = 600  # 秒，避免每次转码都全量扫盘
+_last_evict = 0.0
+
+
+def _entry_size(path: str) -> int:
+    if os.path.isfile(path):
+        try:
+            return os.path.getsize(path)
+        except OSError:
+            return 0
+    total = 0
+    for root, _dirs, files in os.walk(path):
+        for fn in files:
+            try:
+                total += os.path.getsize(os.path.join(root, fn))
+            except OSError:
+                pass
+    return total
+
+
+def cache_size() -> int:
+    """当前转码缓存占用字节数。"""
+    base = _cache_dir()
+    if not os.path.isdir(base):
+        return 0
+    total = 0
+    for bucket in os.listdir(base):
+        bd = os.path.join(base, bucket)
+        if not os.path.isdir(bd):
+            continue
+        for fn in os.listdir(bd):
+            total += _entry_size(os.path.join(bd, fn))
+    return total
+
+
+def evict_cache(max_bytes: int = CACHE_MAX_BYTES, force: bool = False) -> int:
+    """LRU 淘汰转码缓存，返回删除的条目数。"""
+    global _last_evict
+    import shutil
+    import time as _time
+
+    now = _time.time()
+    if not force and now - _last_evict < _EVICT_MIN_INTERVAL:
+        return 0
+    _last_evict = now
+
+    base = _cache_dir()
+    if not os.path.isdir(base):
+        return 0
+
+    entries = []
+    for bucket in os.listdir(base):
+        bd = os.path.join(base, bucket)
+        if not os.path.isdir(bd):
+            continue
+        for fn in os.listdir(bd):
+            fp = os.path.join(bd, fn)
+            try:
+                mtime = os.path.getmtime(fp)
+            except OSError:
+                continue
+            entries.append((mtime, fp, _entry_size(fp)))
+
+    total = sum(sz for _m, _p, sz in entries)
+    if total <= max_bytes:
+        return 0
+
+    removed = 0
+    for _mtime, fp, sz in sorted(entries, key=lambda e: e[0]):  # 最旧优先
+        if total <= max_bytes:
+            break
+        try:
+            if os.path.isdir(fp):
+                shutil.rmtree(fp)
+            else:
+                os.remove(fp)
+            total -= sz
+            removed += 1
+            _log.info("cache evict: %s (%.1fMB)", fp, sz / 1024 / 1024)
+        except OSError:
+            pass
+    return removed
+
+
 def cleanup_orphan_cache() -> int:
     """清理孤立缓存 — DB 中不存在的 vid 对应的 HLS/转码文件。"""
     from components.database.video import get_one
@@ -444,6 +531,10 @@ def generate_hls(vid: str, filepath: str) -> str | None:
                 update_one(vid, hls_path=playlist)
             except Exception as e:
                 _log.warning("HLS完成后写入DB失败 vid=%s: %s", vid, e)
+            try:
+                evict_cache()
+            except Exception as e:
+                _log.warning("HLS 缓存淘汰失败: %s", e)
             return playlist
         _log.warning("HLS失败: %s", os.path.basename(filepath)[:50])
     except Exception as e:

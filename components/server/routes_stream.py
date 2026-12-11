@@ -102,6 +102,11 @@ async def stream_transcode(vid: str, request: Request):
                 os.makedirs(os.path.dirname(dst), exist_ok=True)
                 os.replace(tmp, dst)
                 _slog(f"[transcode] done vid={vid} {os.path.getsize(dst)//1024//1024}MB")
+                try:
+                    from components.transcode import evict_cache
+                    evict_cache()
+                except Exception as _e:
+                    _slog(f"[transcode] evict failed: {_e}")
         except Exception as e:
             _slog(f"[transcode] FAIL vid={vid}: {e}")
 

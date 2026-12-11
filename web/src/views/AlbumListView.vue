@@ -7,6 +7,7 @@ import { useFavStore } from '@/stores/fav'
 import { useTagsStore } from '@/stores/tags'
 import TagFilterButton from '@/components/TagFilterButton.vue'
 import AlbumCard from '@/components/AlbumCard.vue'
+import ErrorState from '@/components/ErrorState.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -22,6 +23,7 @@ const totalPages = ref(1)
 const items = ref<AlbumItem[]>([])
 const allTags = ref<TagInfo[]>([])
 const loading = ref(false)
+const loadError = ref('')
 
 async function load() {
   loading.value = true
@@ -33,7 +35,10 @@ async function load() {
     total.value = res.total; items.value = res.items
     totalPages.value = Math.max(1, Math.ceil(res.total / res.page_size))
     favStore.loadFromItems(res.items)
-  } catch { /* ignore */ }
+    loadError.value = ''
+  } catch {
+    loadError.value = '图集列表加载失败，请检查后端服务或网络'
+  }
   finally { loading.value = false }
 }
 
@@ -117,6 +122,8 @@ onMounted(() => {
     <div class="results">
       <div class="results-header">共 {{ total }} 个图集</div>
       <div v-if="loading" class="loading">加载中...</div>
+      <ErrorState v-else-if="loadError" :message="loadError" @retry="load" />
+      <div v-else-if="!items.length" class="loading">没有匹配的图集</div>
       <div v-else class="album-grid">
         <AlbumCard v-for="(a, i) in items" :key="a.id" :album="a" :index="i" />
       </div>

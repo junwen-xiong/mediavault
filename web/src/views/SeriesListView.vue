@@ -2,18 +2,23 @@
 import { ref, watch, onMounted } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
 import { fetchSeries, type SeriesInfo } from '@/api/series'
+import ErrorState from '@/components/ErrorState.vue'
 
 const route = useRoute()
 const series = ref<SeriesInfo[]>([])
 const tab = ref<'all' | 'video' | 'image'>('all')
 const loading = ref(false)
+const loadError = ref('')
 
 async function load() {
   loading.value = true
   try {
     const type = tab.value === 'all' ? undefined : tab.value
     series.value = await fetchSeries(type)
-  } catch { /* ignore */ }
+    loadError.value = ''
+  } catch {
+    loadError.value = '系列列表加载失败，请检查后端服务或网络'
+  }
   finally { loading.value = false }
 }
 
@@ -35,6 +40,7 @@ watch(tab, () => load())
     </div>
 
     <div v-if="loading" class="loading">加载中...</div>
+    <ErrorState v-else-if="loadError" :message="loadError" @retry="load" />
     <div v-else class="series-grid">
       <RouterLink
         v-for="s in series" :key="s.name"
