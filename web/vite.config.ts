@@ -46,6 +46,8 @@ export default defineConfig({
     cssMinify: true,
     rollupOptions: {
       output: {
+        // 只给体量最大的几个库手动分组；Element Plus 交给 Vite 自动按页共享，
+        // 否则强制成组会把整包拉进来（实测 924 kB）
         manualChunks: {
           'hls': ['hls.js'],
           'plyr': ['plyr'],

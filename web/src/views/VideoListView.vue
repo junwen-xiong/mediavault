@@ -72,6 +72,17 @@ function toggleVrFilter() {
   applyFilters()
 }
 
+function resetFilters() {
+  search.value = ''
+  selectedTags.value = []
+  sort.value = 'newest'
+  favOnly.value = false
+  durMin.value = ''
+  durMax.value = ''
+  page.value = 1
+  load()
+}
+
 function syncQuery() {
   const query: Record<string, string> = {}
   if (search.value) query.search = search.value
@@ -137,35 +148,51 @@ onMounted(() => {
 <template>
   <div class="main">
     <div class="filter-bar">
-      <form @submit.prevent="applyFilters">
-        <input v-model="search" type="text" placeholder="搜索文件名..." />
+      <div class="filter-row">
+        <el-input
+          v-model="search"
+          class="f-search"
+          placeholder="搜索文件名..."
+          clearable
+          @keyup.enter="applyFilters"
+          @clear="applyFilters"
+        />
         <TagFilterButton v-model="selectedTags" :allTags="allTags" />
-        <select v-model="sort">
-          <option value="newest">🕐 最新</option>
-          <option value="oldest">📅 最早</option>
-          <option value="name">📝 名称</option>
-          <option value="duration">⏱ 时长</option>
-          <option value="size">📦 大小</option>
-        </select>
-        <button type="submit" class="filter-btn">筛选</button>
-        <button type="button" :class="['vr-btn', { on: vrOnly }]" @click="toggleVrFilter">🔮 VR</button>
-        <button type="button" :class="['fav-btn', { on: favOnly }]" @click="toggleFavFilter">❤️ 收藏</button>
-        <RouterLink to="/series?tab=video" class="series-btn">📺 系列</RouterLink>
-      </form>
+        <el-select v-model="sort" class="f-sort" @change="applyFilters">
+          <el-option label="最新" value="newest" />
+          <el-option label="最早" value="oldest" />
+          <el-option label="名称" value="name" />
+          <el-option label="时长" value="duration" />
+          <el-option label="大小" value="size" />
+        </el-select>
+        <el-button type="primary" @click="applyFilters">筛选</el-button>
+        <el-button :type="vrOnly ? 'primary' : 'default'" @click="toggleVrFilter">VR</el-button>
+        <el-button :type="favOnly ? 'primary' : 'default'" @click="toggleFavFilter">收藏</el-button>
+        <el-button @click="router.push('/series?tab=video')">系列</el-button>
+      </div>
 
       <!-- 时长 -->
       <div class="dur-row">
-        <input v-model="durMin" type="number" placeholder="最短(分)" min="0" step="1" />
-        <span>—</span>
-        <input v-model="durMax" type="number" placeholder="最长(分)" min="0" step="1" />
+        <span class="dur-label">时长</span>
+        <el-input v-model="durMin" class="f-dur" type="number" placeholder="最短(分)" />
+        <span class="dur-sep">—</span>
+        <el-input v-model="durMax" class="f-dur" type="number" placeholder="最长(分)" />
       </div>
     </div>
 
     <div class="results">
       <div class="results-header">共 {{ total }} 个视频</div>
-      <div v-if="loading" class="loading">加载中...</div>
+      <div v-if="loading" class="skeleton-grid" aria-hidden="true">
+        <div v-for="n in 8" :key="n" class="sk-card">
+          <div class="sk-thumb"></div>
+          <div class="sk-line"></div>
+          <div class="sk-line short"></div>
+        </div>
+      </div>
       <ErrorState v-else-if="loadError" :message="loadError" @retry="load" />
-      <div v-else-if="!items.length" class="loading">没有匹配的视频</div>
+      <el-empty v-else-if="!items.length" description="没有匹配的视频">
+        <el-button @click="resetFilters">清空筛选</el-button>
+      </el-empty>
       <div v-else class="video-grid">
         <RouterLink v-for="(v, i) in items" :key="v.id" :to="{ path: `/video/${v.id}`, query: route.query }" class="video-card" :style="{ animationDelay: `${Math.min(i, 5) * 0.03}s` }">
           <div class="vc-thumb">
@@ -196,13 +223,16 @@ onMounted(() => {
         </RouterLink>
       </div>
 
-      <div v-if="totalPages > 1" class="pagination">
-        <button :disabled="page <= 1" @click="goPage(page - 1)">◀ 上一页</button>
-        <span class="page-info">第 {{ page }}/{{ totalPages }} 页</span>
-        <button :disabled="page >= totalPages" @click="goPage(page + 1)">下一页 ▶</button>
-        <input v-model.number="page" type="number" :min="1" :max="totalPages" @keyup.enter="goPage(page)" />
-        <button @click="goPage(page)">GO</button>
-      </div>
+      <el-pagination
+        v-if="totalPages > 1"
+        v-model:current-page="page"
+        class="pager"
+        background
+        layout="prev, pager, next, jumper"
+        :total="total"
+        :page-size="50"
+        @current-change="goPage"
+      />
     </div>
   </div>
 </template>
@@ -211,98 +241,39 @@ onMounted(() => {
 .main { position: relative; z-index: 1; max-width: 1360px; margin: 0 auto; padding: 20px; }
 
 .filter-bar {
-  padding: 16px 0 18px;
+  padding: 12px 0;
   position: sticky; top: 64px; z-index: 40;
-  background: rgba(11, 17, 32, 0.92);
-  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  background: color-mix(in srgb, var(--bg) 92%, transparent);
+  backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
+  border-bottom: 1px solid var(--border);
 }
-.filter-bar form { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
-.filter-bar input[type=text] {
-  background: color-mix(in srgb, #0a1628 70%, transparent);
-  border: 1px solid rgba(96,165,250,0.25); color: #bfdbfe;
-  padding: 10px 16px; border-radius: 8px; font-size: 13px;
-  outline: none; min-width: 160px; flex: 1; max-width: 260px;
-  transition: all .25s;
-}
-.filter-bar input[type=text]:focus {
-  border-color: #60a5fa;
-  background: rgba(30,60,120,0.3);
-  box-shadow: 0 0 0 3px rgba(96,165,250,0.12), 0 0 24px rgba(96,165,250,0.08);
-}
-.filter-bar input[type=text]::placeholder { color: #5a7a9a; }
-.filter-bar select {
-  background: color-mix(in srgb, #1a1008 70%, transparent);
-  border: 1px solid rgba(233,160,64,0.25); color: #f0c878;
-  padding: 10px 14px; border-radius: 8px; font-size: 13px;
-  outline: none; cursor: pointer; transition: all .25s;
-  color-scheme: dark;
-}
-.filter-bar select:focus {
-  border-color: #e9a040;
-  box-shadow: 0 0 0 3px rgba(233,160,64,0.12), 0 0 20px rgba(233,160,64,0.08);
-}
-.filter-bar select option { background: #1a1008; color: #e8d8c0; }
-.filter-btn {
-  background: linear-gradient(135deg, rgba(255,64,136,0.4), rgba(200,40,100,0.3));
-  border: 1px solid rgba(255,64,136,0.5); color: #fff;
-  padding: 10px 20px; border-radius: 8px; font-size: 13px;
-  font-weight: 600; cursor: pointer; transition: all .25s;
-}
-.filter-btn:hover {
-  background: linear-gradient(135deg, rgba(255,64,136,0.6), rgba(220,60,120,0.45));
-  box-shadow: 0 0 28px rgba(255,64,136,0.25); transform: translateY(-1px);
-}
+.filter-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.f-search { width: 220px; }
+.f-sort { width: 118px; }
 
 /* 时长 */
-.dur-row { display: flex; gap: 6px; align-items: center; margin-top: 8px; }
-.dur-row input {
-  width: 100px;
-  background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.08);
-  color: var(--mv-font-color, var(--text)); padding: 6px 10px; border-radius: 6px;
-  font-family: var(--mv-font, inherit); font-size: var(--mv-font-size, 12px);
-  transition: all .25s; outline: none;
-}
-.dur-row input:focus { border-color: #60a5fa; }
-.dur-row span { color: var(--mv-font-color, var(--text-muted)); font-family: var(--mv-font, inherit); font-size: var(--mv-font-size, 12px); }
-
-.vr-btn {
-  background: color-mix(in srgb, #1a1028 60%, transparent);
-  border: 1px solid rgba(192,132,252,0.2); color: #c0a0e0;
-  padding: 10px 16px; border-radius: 8px; font-size: 13px;
-  cursor: pointer; transition: all .25s; white-space: nowrap;
-}
-.vr-btn:hover { border-color: rgba(192,132,252,0.5); color: #d0b8f8; }
-.vr-btn.on {
-  background: rgba(192,132,252,0.18); border-color: #c084fc; color: #d4b8ff;
-  box-shadow: 0 0 16px rgba(192,132,252,0.25);
-}
-
-.fav-btn {
-  background: color-mix(in srgb, #1a0810 60%, transparent);
-  border: 1px solid rgba(233,69,96,0.2); color: #d090a0;
-  padding: 10px 16px; border-radius: 8px; font-size: 13px;
-  cursor: pointer; transition: all .25s;
-}
-.fav-btn:hover { border-color: rgba(233,69,96,0.5); color: #f0a0b0; }
-.fav-btn.on {
-  background: rgba(233,69,96,0.18); border-color: #e94560; color: #f08090;
-  box-shadow: 0 0 16px rgba(233,69,96,0.2);
-}
-
-.series-btn {
-  background: color-mix(in srgb, #1a1028 60%, transparent);
-  border: 1px solid rgba(168,85,247,0.2); color: #c0a8e0;
-  padding: 10px 16px; border-radius: 8px; font-size: 13px;
-  text-decoration: none; cursor: pointer; transition: all .25s;
-  display: inline-flex; align-items: center; white-space: nowrap;
-}
-.series-btn:hover {
-  background: rgba(168,85,247,0.15); border-color: #a855f7; color: #d8c8f8;
-}
+.dur-row { display: flex; gap: 8px; align-items: center; margin-top: 8px; }
+.dur-label { font-size: 12px; color: var(--text-dim); }
+.dur-sep { font-size: 12px; color: var(--text-muted); }
+.f-dur { width: 96px; }
 
 .results { margin-top: 20px; }
 .results-header { margin-bottom: 12px; font-size: 13px; color: var(--text-dim); }
-.loading { text-align: center; padding: 40px; color: var(--text-muted); }
+
+/* 骨架屏：加载时占位，避免列表从 0 撑开到满屏导致滚动位置跳动 */
+.skeleton-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 16px; }
+.sk-card {
+  background: var(--card); border: 1px solid var(--border);
+  border-radius: 12px; overflow: hidden; padding-bottom: 16px;
+}
+.sk-thumb { aspect-ratio: 16 / 9; background: color-mix(in srgb, var(--card) 55%, var(--bg)); }
+.sk-line { height: 10px; margin: 14px 14px 0; border-radius: 4px; background: color-mix(in srgb, var(--card) 55%, var(--bg)); }
+.sk-line.short { width: 45%; }
+.sk-thumb, .sk-line { animation: skPulse 1.4s ease-in-out infinite; }
+@keyframes skPulse { 0%, 100% { opacity: .5; } 50% { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) {
+  .sk-thumb, .sk-line { animation: none; }
+}
 
 .video-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 16px; }
 
@@ -315,9 +286,9 @@ onMounted(() => {
   animation: cardFadeUp .5s ease both;
 }
 .video-card:hover {
-  transform: translateY(-4px);
-  border-color: var(--blue);
-  box-shadow: 0 16px 48px rgba(0,0,0,.5), 0 0 40px rgba(96,165,250,0.12);
+  transform: translateY(-2px);
+  border-color: var(--border-hover);
+  box-shadow: 0 12px 32px rgba(0,0,0,.45);
 }
 
 @keyframes cardFadeUp {
@@ -326,14 +297,14 @@ onMounted(() => {
 }
 
 .vc-thumb {
-  width: 100%; height: 156px; background: #0a0f1a;
+  width: 100%; aspect-ratio: 16 / 9; height: auto; background: #0a0f1a;
   position: relative; display: flex; align-items: center; justify-content: center; overflow: hidden;
 }
 .vc-thumb img { width: 100%; height: 100%; object-fit: cover; transition: transform .35s; }
 .video-card:hover .vc-thumb img { transform: scale(1.05); }
 .vc-placeholder { opacity: .25; color: var(--text-dim); }
 
-.vc-badges { position: absolute; top: 8px; left: 8px; right: 8px; display: flex; justify-content: space-between; pointer-events: none; }
+.vc-badges { position: absolute; top: 12px; left: 14px; right: 14px; display: flex; justify-content: space-between; pointer-events: none; }
 .vc-badge-type {
   font-size: 10px; padding: 3px 8px; border-radius: 4px; font-weight: 600;
   background: rgba(0,0,0,.7); color: var(--blue);
@@ -376,33 +347,12 @@ onMounted(() => {
   white-space: nowrap; font-weight: 600;
 }
 
-.pagination {
-  display: flex; justify-content: center; align-items: center; gap: 10px;
-  margin-top: 32px; padding: 14px 20px;
-  background: color-mix(in srgb, var(--surface) 78%, transparent);
-  backdrop-filter: blur(16px) saturate(140%);
-  -webkit-backdrop-filter: blur(16px) saturate(140%);
-  border: 1px solid color-mix(in srgb, #fff 5%, var(--border) 60%);
-  border-radius: 12px;
-  max-width: 600px; margin-left: auto; margin-right: auto;
+.pager { justify-content: center; margin-top: 32px; }
+
+@media (max-width: 640px) {
+  .main { padding: 16px 12px; }
+  .f-search { width: 100%; flex: 1 1 100%; }
+  .f-sort { flex: 0 0 110px; }
+  .video-grid, .skeleton-grid { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; }
 }
-.pagination button {
-  background: var(--card); border: 1px solid var(--border);
-  color: var(--text-dim); padding: 8px 16px; border-radius: 8px;
-  font-family: var(--mv-font, inherit); font-size: var(--mv-font-size, 13px);
-  cursor: pointer; transition: all .2s;
-}
-.pagination button:hover:not(:disabled) { border-color: #ff4088; color: #ff4088; }
-.pagination button:disabled { opacity: .4; cursor: default; }
-.page-info {
-  font-family: var(--mv-font, inherit); font-size: var(--mv-font-size, 13px);
-  color: var(--mv-font-color, var(--text-dim));
-}
-.pagination input {
-  background: var(--card); border: 1px solid var(--border);
-  color: var(--mv-font-color, var(--text)); padding: 8px 6px; border-radius: 6px;
-  font-family: var(--mv-font, inherit); font-size: var(--mv-font-size, 13px);
-  text-align: center; width: 50px; outline: none; transition: border .2s;
-}
-.pagination input:focus { border-color: #ff4088; }
 </style>
