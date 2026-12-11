@@ -6,6 +6,10 @@ import Components from 'unplugin-vue-components/vite'
 import { ElementPlusResolver } from 'unplugin-vue-components/resolvers'
 import { fileURLToPath, URL } from 'node:url'
 
+// 跨工程公用的 UI 基座（D:\code\_shared\ui-foundation）
+const sharedUi = fileURLToPath(new URL('../../_shared/ui-foundation', import.meta.url))
+const webRoot = fileURLToPath(new URL('.', import.meta.url))
+
 export default defineConfig({
   base: '/',
   plugins: [
@@ -24,9 +28,12 @@ export default defineConfig({
   resolve: {
     alias: {
       '@': fileURLToPath(new URL('./src', import.meta.url)),
+      '@ui': sharedUi,
     },
   },
   server: {
+    // @ui 指向 web/ 之外的共享目录，dev server 需要显式放行
+    fs: { allow: [webRoot, sharedUi] },
     port: 5173,
     proxy: {
       '/api': 'http://localhost:8000',
