@@ -38,15 +38,27 @@ const seriesError = ref('')
 const images = computed(() => album.value?.images || [])
 const hasPrev = computed(() => currentIdx.value > 0)
 const hasNext = computed(() => currentIdx.value < images.value.length - 1)
+// 只预加载后面两张，翻页不白屏，也不会把整本图预读进内存
+const preloadUrls = computed(() =>
+  images.value.slice(currentIdx.value + 1, currentIdx.value + 3))
+
+function thumbUrl(i: number): string {
+  const base = images.value[i] || ''
+  return base ? `${base}?full=thumb` : ''
+}
+
+const loadError = ref('')
 
 async function load() {
   try {
     album.value = await fetchAlbumDetail(aid.value)
+    loadError.value = ''
     favStore.loadFromItems([album.value])
     tags.value = [...(album.value.tags_list || [])]
     document.title = `${album.value.name} — MediaVault`
   } catch {
     album.value = null
+    loadError.value = '图集不存在或加载失败'
   }
 }
 
@@ -159,7 +171,7 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div v-if="!album" class="loading-wrap">加载中...</div>
+  <div v-if="!album" class="loading-wrap">{{ loadError || '加载中...' }}</div>
 
   <template v-else>
     <!-- 顶栏 — 始终可见，sticky 置顶 -->
@@ -183,25 +195,37 @@ onUnmounted(() => {
       </div>
     </div>
 
-    <!-- 主图区 + PhotoSwipe 灯箱（点击进入全屏浏览，双指缩放+左右滑动） -->
+    <!-- 主图区 + PhotoSwipe 灯箱（点击进入全屏浏览，双指缩放+左右滑动）
+         只渲染当前一张大图：整本 200~500 张图一次性加载会直接把手机浏览器拖爆。 -->
     <div class="viewer" id="gallery-container">
+      <img
+        v-if="images.length"
+        :src="images[currentIdx]"
+        :alt="`${currentIdx + 1}`"
+        class="main-img"
+      />
+      <!-- PhotoSwipe 需要每个索引都有一个 <a> 作为入口，这里用透明热区铺满主图 -->
       <a
-        v-for="(img, i) in images" :key="i"
+        v-for="(img, i) in images" :key="`hit-${i}`"
         :href="img"
         :data-pswp-width="1200"
         :data-pswp-height="800"
+        class="pswp-hit"
         v-show="i === currentIdx"
-      >
-        <img :src="img" :alt="`${i + 1}`" />
-      </a>
+      ></a>
+      <!-- 预加载后两张，翻页不白屏 -->
+      <img
+        v-for="(u, k) in preloadUrls" :key="`pre-${k}`"
+        :src="u" class="preload-img" alt=""
+      />
       <div v-if="!images.length" class="placeholder">🖼</div>
     </div>
 
-    <!-- 缩略图条 -->
+    <!-- 缩略图条：必须走 ?full=thumb，否则每张都是原图，一本写真就是几百 MB -->
     <div class="thumb-strip">
       <img
-        v-for="(img, i) in images" :key="i"
-        :src="img" :class="{ active: i === currentIdx }"
+        v-for="(img, i) in images" :key="`thumb-${i}`"
+        :src="thumbUrl(i)" :class="{ active: i === currentIdx }"
         @click="goTo(i)" loading="lazy"
       />
     </div>
@@ -336,11 +360,14 @@ onUnmounted(() => {
 
 /* 主图区 */
 .viewer {
+  position: relative;
   display: flex; align-items: center; justify-content: center;
   min-height: calc(100vh - 48px - 72px); /* 顶栏48 + 缩略图条72 */
-  cursor: pointer; background: #000;
+  cursor: zoom-in; background: #000;
 }
-.viewer img { max-width: 100%; max-height: calc(100vh - 120px); object-fit: contain; }
+.viewer .main-img { max-width: 100%; max-height: calc(100vh - 120px); object-fit: contain; pointer-events: none; }
+.viewer .pswp-hit { position: absolute; inset: 0; display: block; }
+.viewer .preload-img { display: none; }
 .placeholder { font-size: 72px; color: #1a2840; }
 
 /* 缩略图条 */
@@ -401,7 +428,7 @@ onUnmounted(() => {
   .info { display: none; }
   .nav-btn, .ap-btn, .gallery-btn { padding: 3px 8px; font-size: 11px; }
   .viewer { min-height: auto; }
-  .viewer img { max-height: calc(100vh - 50vh); }
+  .viewer .main-img { max-height: calc(100vh - 50vh); }
   .info-panel { margin: 16px auto 32px; }
   .meta-row { flex-direction: column; }
   .meta-item { min-width: 0; }
@@ -413,7 +440,7 @@ onUnmounted(() => {
   .gallery-btn { display: none; }
   .fn { font-size: 11px; max-width: 140px; }
   .thumb-strip img { height: 44px; }
-  .viewer img { max-height: calc(100vh - 56vh); }
+  .viewer .main-img { max-height: calc(100vh - 56vh); }
 }
 
 /* 系列按钮 + 弹窗 */

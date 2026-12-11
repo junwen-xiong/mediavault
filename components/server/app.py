@@ -86,7 +86,16 @@ async def no_library(request: Request, exc: NoLibraryError):
 async def server_error(request: Request, exc: Exception):
     tb = traceback.format_exc()
     log.error(f"500 @ {request.url.path}\n{tb}")
-    return HTMLResponse(f"500 — Internal Server Error<pre>{tb}</pre>", status_code=500)
+    # 绝不能把 traceback 回显给客户端：既泄露服务器路径/变量值，也是一个 XSS 面
+    # （异常信息里的文件名/参数会被直接插进 HTML）。完整堆栈只写日志。
+    if request.url.path.startswith("/api"):
+        return JSONResponse(
+            {"ok": False, "error": "服务器内部错误，详见服务端日志"}, status_code=500)
+    return HTMLResponse(
+        "<!doctype html><meta charset=utf-8><title>500</title>"
+        "<h1>500 — Internal Server Error</h1>"
+        "<p>服务器内部错误，详见服务端日志。</p>",
+        status_code=500)
 
 # 媒体文件路径 — 404 必须是真实 404，不能回退 SPA index.html(200)（视频流/分片/图片加载依赖状态码）
 _MEDIA_PATH_PREFIXES = (

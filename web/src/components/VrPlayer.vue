@@ -237,10 +237,28 @@ onUnmounted(() => {
   if (animId) cancelAnimationFrame(animId)
   if (hideControlsTimer) clearTimeout(hideControlsTimer)
   if (hls) { hls.destroy(); hls = null }
-  controls?.dispose()
-  renderer?.dispose()
+  // 几何体/材质/纹理/renderer 都要显式释放：renderer.dispose() 只回收自身缓存，
+  // 不释放 geometry/material，也不丢 WebGL 上下文，反复进出详情页会攒下多个上下文
+  // （Chrome 上限 16 个，超了老上下文被强制丢弃 → 黑屏或整个页面渲染异常）。
+  sphere?.geometry.dispose()
+  const mat = sphere?.material
+  if (Array.isArray(mat)) mat.forEach(m => m.dispose())
+  else mat?.dispose()
   videoTexture?.dispose()
+  scene?.clear()
+  controls?.dispose()
+  if (renderer) {
+    renderer.dispose()
+    renderer.forceContextLoss()
+    renderer.domElement.remove()
+  }
   window.removeEventListener('resize', onResize)
+  sphere = null
+  scene = null
+  camera = null
+  videoTexture = null
+  controls = null
+  renderer = null
 })
 
 defineExpose({ enterFullscreen })

@@ -28,7 +28,7 @@ function goToEpisode(ep: SeriesDetailItem) {
   router.push({ path: `/image/${ep.item_id}/gallery`, query: { series: seriesName.value } })
 }
 
-const albumInfo = ref<Record<string, { name: string; total: number }>>({})
+const albumInfo = ref<Record<string, { name: string; total: number; hash: string }>>({})
 const titleBar = ref('')
 const pageInfo = ref('')
 const isFav = ref(false)
@@ -41,14 +41,18 @@ const gallery = ref<HTMLElement>()
 let autoTimer: ReturnType<typeof setInterval> | null = null
 let lastTitle = ''
 let scrollTicking = false
+// 批次号：切图集/重载时 +1，旧批次还没 decode 完的 img.onload 不再往新 DOM 里追加
+let loadGen = 0
 
-function loadAlbum(aidVal: string, name: string, total: number, urls: string[]) {
-  albumInfo.value[aidVal] = { name, total }
+function loadAlbum(aidVal: string, name: string, total: number, urls: string[], hash: string) {
+  const gen = loadGen
+  albumInfo.value[aidVal] = { name, total, hash }
   urls.forEach(url => {
     const img = new Image()
     img.src = url
     img.onload = img.onerror = () => {
-      if (img.naturalWidth > 0 && gallery.value) gallery.value.appendChild(img)
+      if (gen !== loadGen || !gallery.value) return
+      if (img.naturalWidth > 0) gallery.value.appendChild(img)
     }
   })
 }
@@ -57,10 +61,11 @@ async function doFetch() {
   if (busy.value) return
   busy.value = true
   try {
+    const gen = loadGen
     const d = await fetchNextAlbum(lastAid.value)
-    if (!d.aid) { busy.value = false; return }
+    if (!d.aid || gen !== loadGen) { busy.value = false; return }
     lastAid.value = d.aid
-    loadAlbum(d.aid, d.name, d.image_count, d.images)
+    loadAlbum(d.aid, d.name, d.image_count, d.images, '')
   } catch { /* ignore */ }
   busy.value = false
 }
@@ -94,12 +99,15 @@ function onScroll() {
 }
 
 async function toggleFav() {
-  const hash = albumInfo.value[aid.value] ? aid.value : ''
+  // 收藏主键是图集指纹（和列表页一致），不是 aid —— 用 aid 会写进一个永远对不上的 key
+  const hash = albumInfo.value[aid.value]?.hash || ''
   if (!hash) return
   isFav.value = (await favStore.toggle(hash)) as boolean
 }
 
 async function loadInitialAlbum(id: string) {
+  loadGen += 1
+  const gen = loadGen
   if (gallery.value) gallery.value.innerHTML = ''
   albumInfo.value = {}
   lastTitle = ''
@@ -108,14 +116,15 @@ async function loadInitialAlbum(id: string) {
 
   try {
     const album = await fetchAlbumDetail(id)
-    albumInfo.value[id] = { name: album.name, total: album.image_count }
+    if (gen !== loadGen) return
+    albumInfo.value[id] = { name: album.name, total: album.image_count, hash: album.hash }
     titleBar.value = album.name
     pageInfo.value = `${album.image_count} 张`
-    isFav.value = album.is_fav
+    isFav.value = favStore.isFav(album.hash)
     document.title = `${album.name} — MediaVault`
     lastTitle = album.name
 
-    if (album.images.length > 0) loadAlbum(id, album.name, album.image_count, album.images)
+    if (album.images.length > 0) loadAlbum(id, album.name, album.image_count, album.images, album.hash)
     for (let i = 0; i < 4; i++) await doFetch()
   } catch { /* ignore */ }
 }
