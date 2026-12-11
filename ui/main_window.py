@@ -1,6 +1,6 @@
 """主窗口 — 无边框 + WM_NCHITTEST 完整实现 + 贴靠/缩放/Win11 Snap Layout"""
 
-import os, json, traceback
+import os, sys, json, logging, traceback
 from PySide6.QtWidgets import (QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
                                 QStackedWidget, QLabel, QPushButton, QFrame,
                                 QScrollArea, QGraphicsDropShadowEffect)
@@ -554,6 +554,14 @@ class MainWindow(QMainWindow):
             if w:
                 self._stack.removeWidget(w)
                 w.hide()
+                # 必须先等页面自己的后台 QThread 收尾，否则 deleteLater 销毁运行中的
+                # QThread 会触发 qFatal("QThread: Destroyed while thread is still running")
+                # 直接 abort 整个桌面端。
+                if hasattr(w, "shutdown"):
+                    try:
+                        w.shutdown()
+                    except Exception:
+                        traceback.print_exc()
                 w.deleteLater()
 
         # 预加载全部页面
@@ -577,9 +585,14 @@ class MainWindow(QMainWindow):
         _save_pref("last_library_id", lib_id)
 
         # 重启 Web 服务子进程（让服务端也切库）
+        # 只有打包版把 FastAPI 跑在同一进程里才有这个函数；开发直跑时 import 会抛 ImportError
         if getattr(sys, 'frozen', False):
-            from main_all import restart_server
-            restart_server()
+            try:
+                from main_all import restart_server
+            except ImportError:
+                logging.getLogger("main").warning("main_all.restart_server 不可用，跳过 Web 服务重启")
+            else:
+                restart_server()
 
         self._reload_all_pages()
 

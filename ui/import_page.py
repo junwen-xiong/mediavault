@@ -158,6 +158,27 @@ class ImportPage(QWidget):
         # 构建 UI
         self._build_ui()
 
+    def shutdown(self):
+        """页面销毁前等后台 LongWorker 收尾。
+
+        这些 QThread 都带 parent=self，直接 deleteLater 页面会把运行中的线程一起析构，
+        Qt 会 qFatal("QThread: Destroyed while thread is still running") 让整个进程 abort。
+        """
+        for attr in ("_img_scan_worker", "_album_import_worker",
+                     "_file_scan_worker", "_import_worker"):
+            t = getattr(self, attr, None)
+            if t is None:
+                continue
+            try:
+                if t.isRunning():
+                    t.wait(5000)
+            except RuntimeError:
+                pass
+            try:
+                setattr(self, attr, None)
+            except Exception:
+                pass
+
     # ── UI 构建 ──────────────────────────────────────────────
 
     def _build_ui(self):
@@ -815,47 +836,62 @@ class ImportPage(QWidget):
                 tasks.append(_task)
 
             results = []
+            failed = []
 
             def on_progress(done_t, total_t, r):
-                results.append(r)
+                # BatchRunner 的 progress 会把异常对象也 emit 出来，绝不能当结果塞进 results
+                # （否则后面 f["qh"] 立刻 TypeError，整张表渲染不出来）
+                if isinstance(r, Exception):
+                    failed.append(r)
+                    _log.warning("计算快速哈希失败: %s", r)
+                else:
+                    results.append(r)
                 if done_t % 50 == 0 or done_t == total_t:
                     self._st.setText(f"哈希 {done_t}/{total_t}")
 
             def on_hashes_done(summary):
                 """③ DB 批量查重 → ④ 渲染"""
-                qh_list = [f["qh"] for f in results if f["qh"]]
-                existing_qh = quick_hashes_exist(qh_list) if qh_list else set()
-                # full MD5 确认
-                md5_list = [f["md5"] for f in results if f["md5"] and f["qh"] in existing_qh]
-                full_existing = hashes_exist(md5_list) if md5_list else set()
-                dup_count = 0
-                for f in results:
-                    if f["md5"] and f["md5"] in full_existing:
-                        f["maybe_dup"] = True
-                        f["match"] = "(库中已有)"
-                        dup_count += 1
+                try:
+                    qh_list = [f["qh"] for f in results if f["qh"]]
+                    existing_qh = quick_hashes_exist(qh_list) if qh_list else set()
+                    # full MD5 确认
+                    md5_list = [f["md5"] for f in results if f["md5"] and f["qh"] in existing_qh]
+                    full_existing = hashes_exist(md5_list) if md5_list else set()
+                    dup_count = 0
+                    for f in results:
+                        if f["md5"] and f["md5"] in full_existing:
+                            f["maybe_dup"] = True
+                            f["match"] = "(库中已有)"
+                            dup_count += 1
 
-                self._files = results
-                self._video_mgr.clear()
-                self._build_groups()
-                self._page = 0
-                self._show()
+                    self._files = results
+                    self._video_mgr.clear()
+                    self._build_groups()
+                    self._page = 0
+                    self._show()
 
-                new_cnt = total - dup_count
-                self._st.setText(f"扫描: {total}文件, 新{new_cnt}, 重复{dup_count}")
-                self._st.setStyleSheet(
-                    f"color: {'green' if new_cnt > 0 else 'grey'}; font-size: 12px;")
+                    new_cnt = total - dup_count
+                    tail = f", 失败{len(failed)}" if failed else ""
+                    self._st.setText(f"扫描: {total}文件, 新{new_cnt}, 重复{dup_count}{tail}")
+                    self._st.setStyleSheet(
+                        f"color: {'green' if new_cnt > 0 else 'grey'}; font-size: 12px;")
 
-                has_new = any(not f["exists"] for f in results)
-                self._batch_picker.setVisible(has_new)
-                self._import_btn.setVisible(has_new)
-                self._video_sel_bar.setVisible(len(self._files) > 0)
-                self._scan_busy = False
-                self._scan_btn.setEnabled(True)
-                _log.info("scan done: %d files, %d dup", total, dup_count)
+                    has_new = any(not f["exists"] for f in results)
+                    self._batch_picker.setVisible(has_new)
+                    self._import_btn.setVisible(has_new)
+                    self._video_sel_bar.setVisible(len(self._files) > 0)
+                    _log.info("scan done: %d files, %d dup, %d failed",
+                              total, dup_count, len(failed))
 
-                # 后台生成缩略图
-                self._generate_thumbs()
+                    # 后台生成缩略图
+                    self._generate_thumbs()
+                except Exception:
+                    _log.exception("扫描结果处理失败")
+                    self._st.setText("扫描结果处理失败，详见日志")
+                    self._st.setStyleSheet("color: red; font-size: 12px;")
+                finally:
+                    self._scan_busy = False
+                    self._scan_btn.setEnabled(True)
 
             # 清理旧 worker
             old_sw = getattr(self, '_scan_worker', None)

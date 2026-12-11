@@ -5,12 +5,44 @@ import sys, os, threading, multiprocessing, traceback
 
 sys.path.insert(0, os.path.dirname(__file__))
 
+_web_thread = None
+_web_server = None
+
 
 def _start_fastapi():
     """在后台线程启动 FastAPI 服务。"""
+    global _web_server
     import uvicorn
     from components.server.app import app
-    uvicorn.run(app, host="0.0.0.0", port=8000, log_level="warning")
+    _web_server = uvicorn.Server(uvicorn.Config(
+        app, host="0.0.0.0", port=8000, log_level="warning"))
+    try:
+        _web_server.run()
+    finally:
+        _web_server = None
+
+
+def start_server():
+    """（重新）启动内嵌 Web 服务线程。"""
+    global _web_thread
+    _web_thread = threading.Thread(target=_start_fastapi, daemon=True, name="fastapi")
+    _web_thread.start()
+
+
+def restart_server(timeout: float = 3.0):
+    """切换库后重启内嵌 Web 服务。
+
+    桌面端和服务端在同一进程里，library._current 本来就是共享的；这里重启主要是
+    让服务端重新走一遍 startup，并把旧端口/旧连接干净地关掉。
+    """
+    global _web_thread
+    srv = _web_server
+    if srv is not None:
+        srv.should_exit = True
+    t = _web_thread
+    if t is not None and t.is_alive():
+        t.join(timeout)
+    start_server()
 
 
 def main():
@@ -29,8 +61,7 @@ def main():
     threading.excepthook = _log_hook
 
     # 启动 FastAPI 后台线程
-    _web_thread = threading.Thread(target=_start_fastapi, daemon=True, name="fastapi")
-    _web_thread.start()
+    start_server()
 
     # ── Qt 应用 ──
     from PySide6.QtWidgets import QApplication

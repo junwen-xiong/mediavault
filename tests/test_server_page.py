@@ -289,6 +289,20 @@ def test_start_dev_mode(qapp, setup_library, monkeypatch):
     assert isinstance(page._server, _FakePopen)
     assert page._status_text.text() == "运行中"
     assert page._url_text.text() == "http://localhost:8000/"
+    # 没有 nginx 在跑时不能设置 MV_NGINX，否则 server.py 会因为
+    # "127.0.0.1:81 connection refused" 直接退出
+    assert "MV_NGINX" not in page._server.kwargs["env"]
+    page._cleanup()
+
+
+def test_start_sets_nginx_env_when_nginx_running(qapp, setup_library, monkeypatch):
+    """nginx 真在跑时才设置 MV_NGINX=1。"""
+    if qapp is None:
+        pytest.skip("No QApplication instance")
+    monkeypatch.setattr(sp_mod.subprocess, "Popen", _FakePopen)
+    monkeypatch.setattr(sp_mod, "_nginx_running", lambda: True)
+    page = _new_page(qapp, setup_library, monkeypatch)
+    page._start()
     assert page._server.kwargs["env"].get("MV_NGINX") == "1"
     page._cleanup()
 

@@ -12,7 +12,7 @@ from ui.widgets.progress_dialog import ProgressDialog
 from ui.widgets.selection_bar import CheckManager, SelectionBar, CheckCell
 from ui.widgets.controls import styled_button, StyledComboBox
 from ui.widgets.labels import page_title, status_label
-from ui.worker import LongWorker
+from ui.worker import LongWorker, thread_alive
 
 _log = logging.getLogger("db_mgr")
 
@@ -156,12 +156,10 @@ class DbPage(QWidget):
 
     def _load_stats(self):
         """后台查总数+失效数（轻量查询）。"""
-        # 停止旧的加载线程，防止信号竞争
-        old = getattr(self, '_loader', None)
-        if old is not None and old.isRunning():
-            old.loaded.disconnect()
-            old.quit()
-            old.wait(1000)
+        # 旧线程用代号作废，不再 isRunning()/wait()：线程结束后已 deleteLater，
+        # 再去摸它的 C++ 对象会抛 RuntimeError，且 wait() 会卡住 GUI 线程。
+        self._load_gen = getattr(self, "_load_gen", 0) + 1
+        gen = self._load_gen
 
         media_type = self._media_type
 
@@ -185,9 +183,34 @@ class DbPage(QWidget):
                 self.loaded.emit(total, broken)
 
         self._loader = _L(self)
-        self._loader.loaded.connect(lambda t, b: self._st.setText(f"共 {t} 条, 失效 {b} 条"))
+        self._loader_threads = getattr(self, "_loader_threads", [])
+        self._loader_threads.append(self._loader)
+        self._loader_threads = [t for t in self._loader_threads if thread_alive(t)]
+        self._loader.loaded.connect(lambda t, b, g=gen: self._on_stats_loaded(t, b, g))
         self._loader.finished.connect(self._loader.deleteLater)
         self._loader.start()
+
+    def _on_stats_loaded(self, total, broken, gen=None):
+        if gen is not None and gen != getattr(self, "_load_gen", 0):
+            return  # 切类型/切库后旧结果丢弃
+        self._st.setText(f"共 {total} 条, 失效 {broken} 条")
+
+    def shutdown(self):
+        """页面销毁前等后台线程收尾，避免 QThread 运行中被析构导致进程 abort。"""
+        for attr in ("_loader", "_repair_worker", "_check_worker", "_import_worker"):
+            t = getattr(self, attr, None)
+            if t is None:
+                continue
+            try:
+                if t.isRunning():
+                    t.wait(3000)
+            except RuntimeError:
+                pass
+            try:
+                setattr(self, attr, None)
+            except Exception:
+                pass
+        self._loader_threads = []
 
     def _load(self):
         self._show()

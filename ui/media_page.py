@@ -26,6 +26,7 @@ from ui.widgets.controls import StyledComboBox
 from ui.widgets.selection_bar import CheckManager, SelectionBar, CheckCell
 from ui.widgets.utils import safe_startfile as _safe_startfile, extract_episode
 from ui.widgets.series_dialog import SeriesDialog, _AppendConfirmDialog
+from ui.worker import thread_alive as _thread_alive
 
 PAGE_SIZE = 100
 
@@ -233,12 +234,11 @@ class MediaPage(QWidget):
         if not library.current_id():
             return
 
-        # 停止旧的加载线程，防止信号竞争
-        old = getattr(self, '_loader', None)
-        if old is not None and old.isRunning():
-            old.loaded.disconnect()
-            old.quit()
-            old.wait(1000)
+        # 用代号作废旧线程的迟到回调；不再 wait() 阻塞 GUI。
+        # 旧线程 parent=self（页面），结束后自行 deleteLater，不能再去 isRunning()
+        # ——那时候 C++ 对象已经销毁，会抛 RuntimeError: Internal C++ object already deleted。
+        self._load_gen = getattr(self, "_load_gen", 0) + 1
+        gen = self._load_gen
 
         media_type = self._media_type
 
@@ -258,11 +258,18 @@ class MediaPage(QWidget):
                 self.loaded.emit(series, tag_names)
 
         self._loader = _L(self)
-        self._loader.loaded.connect(self._on_series_loaded)
+        self._loader_threads = getattr(self, "_loader_threads", [])
+        self._loader_threads.append(self._loader)
+        self._loader_threads = [t for t in self._loader_threads if _thread_alive(t)]
+        self._loader.loaded.connect(
+            lambda series, tags, g=gen: self._on_series_loaded(series, tags, g))
         self._loader.finished.connect(self._loader.deleteLater)
         self._loader.start()
 
-    def _on_series_loaded(self, series, tag_names):
+    def _on_series_loaded(self, series, tag_names, gen=None):
+        # 旧代号的迟到结果直接丢弃，避免切类型时把上一类型的系列/标签刷进来
+        if gen is not None and gen != getattr(self, "_load_gen", 0):
+            return
         self._series_list = series
         self._refresh_series_filter_ui()
         # 填充标签下拉（后台加载，不阻塞 UI）
@@ -273,6 +280,18 @@ class MediaPage(QWidget):
         self.ft_lv2.setCurrentText("全部")
         self.ft_lv2.blockSignals(False)
         self._render()
+
+    def shutdown(self):
+        """页面销毁前等后台加载线程收尾，否则 QThread 运行中被析构会 qFatal 直接 abort 进程。"""
+        for t in getattr(self, "_loader_threads", []) or []:
+            if t is not None:
+                try:
+                    if t.isRunning():
+                        t.wait(3000)
+                except RuntimeError:
+                    pass
+        self._loader_threads = []
+        self._loader = None
 
     def _reload(self):
         self._render()
@@ -287,7 +306,8 @@ class MediaPage(QWidget):
 
         tags = None
         if mode == "标签":
-            v1 = self.ft_lv1.currentText()
+            # 标签候选在 ft_lv2（_init_config 里 ft_lv1 一直是空的"全部"）
+            v1 = self.ft_lv2.currentText()
             if v1 and v1 != "全部":
                 tags = [v1]
 
@@ -614,7 +634,13 @@ class MediaPage(QWidget):
     def _do_merge(self, old, new, dlg):
         if not old or not new or old == new:
             return
-        merge_tags(self._tag_tree, old, new)
+        try:
+            merge_tags(old, new)
+        except Exception as e:
+            _log.exception("合并标签失败: %s -> %s", old, new)
+            self.st.setText(f"合并失败: {e}")
+            self.st.setStyleSheet(f"color:{C['danger']}; font-size:12px;")
+            return
         dlg.accept()
         self.st.setText(f"已合并: 「{old}」→「{new}」"); self.st.setStyleSheet(f"color:{C['accent']}; font-size:12px;")
         self._reload()

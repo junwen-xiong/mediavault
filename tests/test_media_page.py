@@ -323,11 +323,11 @@ def test_do_merge_empty_names(monkeypatch, qapp, setup_library):
 
 
 def test_do_merge_valid(monkeypatch, qapp, setup_library):
-    """合法合并: 调用 merge_tags(tree, old, new) + 关闭弹窗 + 提示。
+    """合法合并: 调用 merge_tags(old, new) + 关闭弹窗 + 提示。
 
-    注: _do_merge 实际传 3 个参数（tag_tree + old + new），而
-    components.tagger.merge_tags 签名只有 (old_name, new_name)——
-    页面层调用与数据层签名不一致，属既有缺陷，此处只验证页面流程。
+    历史上 _do_merge 误传 3 个参数（tag_tree + old + new），而
+    components.tagger.merge_tags 签名只有 (old_name, new_name)，点合并会 TypeError；
+    这里锁定修复后的调用契约。
     """
     if qapp is None:
         pytest.skip("No QApplication instance")
@@ -338,7 +338,7 @@ def test_do_merge_valid(monkeypatch, qapp, setup_library):
     dlg = _DlgStub()
     page._do_merge("旧标签", "新标签", dlg)
     assert len(calls) == 1
-    assert calls[0][1:] == ("旧标签", "新标签")  # 第 1 个参数是 tag_tree
+    assert calls[0] == ("旧标签", "新标签")  # 只传 (old, new)，没有 tag_tree
     assert dlg.accepted is True
     assert page.st.text().startswith("共 ")  # _reload 渲染后覆盖提示文案
 

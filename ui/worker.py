@@ -168,6 +168,24 @@ class LongWorker(QThread):
 
 
 # ═══════════════════════════════════════════════════════════════
+# 线程存活性检查 — 被 deleteLater 之后不能再碰 C++ 对象
+# ═══════════════════════════════════════════════════════════════
+
+def thread_alive(thread) -> bool:
+    """线程是否仍可访问且正在运行。
+
+    QThread 连了 finished→deleteLater 之后，Python 端的引用会变成悬空包装，
+    调用任何方法都会抛 RuntimeError: Internal C++ object already deleted。
+    """
+    if thread is None:
+        return False
+    try:
+        return thread.isRunning()
+    except RuntimeError:
+        return False
+
+
+# ═══════════════════════════════════════════════════════════════
 # 兼容别名 — 旧代码用 BatchWorker 的地方无缝切换
 # ═══════════════════════════════════════════════════════════════
 
