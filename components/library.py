@@ -411,6 +411,8 @@ def switch(lid: str):
     if not os.path.exists(cfg_file):
         raise ValueError(f"库 '{lid}' 不存在")
 
+    prev_id = _current["id"]
+
     name, path = lid, ""
     try:
         with open(cfg_file, encoding="utf-8") as f:
@@ -430,6 +432,18 @@ def switch(lid: str):
 
     from components.config import init_library_prefs
     init_library_prefs(lid)
+
+    # 释放上一个库的 engine —— 否则连接池会一直持有旧 video.db/image.db 的
+    # WAL 句柄：Windows 上旧库文件删不掉，长会话句柄只增不减
+    if prev_id and prev_id != lid:
+        try:
+            from components.database.session import dispose_engines
+            n = dispose_engines(os.path.join(DATA_DIR, prev_id))
+            if n:
+                _log.info("已释放旧库 engine: %s (%d)", prev_id, n)
+        except Exception as e:
+            _log.warning("释放旧库 engine 失败 %s: %s", prev_id, e)
+
     _log.info("已切换: %s (%s)", lid, path)
 
 

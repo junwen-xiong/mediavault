@@ -11,7 +11,7 @@ from sqlmodel import select, func
 from components.models import Album, ImageTag, AlbumTagLink, ImageFile
 
 from components.server.config import IMAGE_MIME, log
-from components.server.helpers import _is_fav, _user_tags, _get_tag_info, _serve_file
+from components.server.helpers import _is_fav, _user_tags, _get_tag_info, _serve_file, safe_media_path
 
 router = APIRouter()
 
@@ -103,10 +103,14 @@ async def album_img(aid: str, idx: int, full: str = Query("")):
                 if os.path.exists(thumb_fp):
                     fp = thumb_fp
 
-        if os.path.exists(fp):
-            ext = os.path.splitext(fp)[1].lower()
+        safe_fp = safe_media_path(fp)
+        if safe_fp:
+            ext = os.path.splitext(safe_fp)[1].lower()
             mime = IMAGE_MIME.get(ext, "image/jpeg")
-            return _serve_file(fp, mime)
+            return _serve_file(safe_fp, mime)
+        if fp:
+            from components.server.config import _slog
+            _slog(f"[album_img] path rejected aid={aid} idx={idx}")
     except HTTPException:
         raise
     except Exception:
@@ -123,12 +127,16 @@ async def album_thumb(aid: str):
                 raise HTTPException(status_code=404)
             if album.cover_image_id:
                 img = session.get(ImageFile, album.cover_image_id)
-                if img and img.thumb_path and os.path.exists(img.thumb_path):
-                    return _serve_file(img.thumb_path, "image/webp")
-            if album.cover and os.path.exists(album.cover):
-                ext = os.path.splitext(album.cover)[1].lower()
-                mime = IMAGE_MIME.get(ext, "image/jpeg")
-                return _serve_file(album.cover, mime)
+                if img and img.thumb_path:
+                    fp = safe_media_path(img.thumb_path)
+                    if fp:
+                        return _serve_file(fp, "image/webp")
+            if album.cover:
+                fp = safe_media_path(album.cover)
+                if fp:
+                    ext = os.path.splitext(fp)[1].lower()
+                    mime = IMAGE_MIME.get(ext, "image/jpeg")
+                    return _serve_file(fp, mime)
     except Exception:
         pass
     from fastapi.responses import Response

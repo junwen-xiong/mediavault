@@ -47,6 +47,34 @@ def get_engine(db_path: str):
     return _engines[db_path]
 
 
+def dispose_engines(db_dir: str | None = None) -> int:
+    """释放 engine 连接池（切库时调用）。返回释放的数量。
+
+    为什么要显式释放：_engines 按 db_path 缓存且永不清空。每切一次库就留下
+    2 个 engine（video.db / image.db）及其连接池，SQLite 在 WAL 模式下连接
+    会一直持有 -wal/-shm 句柄——在 Windows 上表现为旧库文件被占用、删不掉、
+    长会话句柄单调增长。db_dir 给定时只释放该库目录下的 engine。
+    """
+    closed = 0
+    prefix = os.path.normcase(os.path.abspath(db_dir)) if db_dir else ""
+    for path in list(_engines.keys()):
+        if prefix and not os.path.normcase(os.path.abspath(path)).startswith(prefix):
+            continue
+        engine = _engines.pop(path, None)
+        if engine is None:
+            continue
+        try:
+            engine.dispose()
+            closed += 1
+        except Exception as e:  # 释放失败不该影响切库
+            _log.warning("dispose engine 失败 %s: %s", path, e)
+    return closed
+
+
+def dispose_all() -> int:
+    return dispose_engines(None)
+
+
 class NoLibraryError(Exception):
     """未打开库时尝试访问数据库。"""
     pass

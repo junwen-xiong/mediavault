@@ -91,6 +91,13 @@ def _get_media(vid: str) -> Optional[dict]:
     return get_one(vid)
 
 
+# ══════════════════════════════════════════════════
+# 路径沙箱 — DB 里的 path 不可信（实现见 components/paths.py）
+# ══════════════════════════════════════════════════
+
+from components.paths import safe_media_path  # noqa: E402  (re-export)
+
+
 def _user_tags(tag_dicts: list[dict]) -> list[str]:
     return [t["name"] for t in tag_dicts if t.get("tag_type") != "technical"]
 

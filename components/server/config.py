@@ -12,17 +12,33 @@ _SLOG_DIR = os.path.join(library.DATA_DIR, "logs")
 _SLOG_PATH = os.path.join(_SLOG_DIR, "server.log")
 
 # frozen 下 ROOT 是 sys._MEIPASS 临时目录，日志必须写到 DATA_DIR 持久化（与 _slog 一致）；
-# 若 DATA_DIR 不可用则 fallback 到项目 web/ 目录（开发环境）
-try:
-    os.makedirs(_SLOG_DIR, exist_ok=True)
-    _FILE_LOG_PATH = _SLOG_PATH
-except Exception:
-    _FILE_LOG_PATH = os.path.join(ROOT, "web", "server.log")
+# 若 DATA_DIR 不可用时 fallback 到项目 web/ 目录（开发环境）。
+# 注意：这里任何一种情况都不能把服务拖死——日志目录只读/被占用（沙箱、权限、
+# 挂在只读盘上）时退化为只写控制台，启动必须继续。
+_SLOG_DIR = os.path.join(library.DATA_DIR, "logs")
+_SLOG_PATH = os.path.join(_SLOG_DIR, "server.log")
+
+
+def _try_file_log(path: str):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    return logging.FileHandler(path, encoding="utf-8")
+
 
 _handlers = []
 if sys.stdout:  # console=False 时 stdout 为 None，跳过 StreamHandler
     _handlers.append(logging.StreamHandler(sys.stdout))
-_handlers.append(logging.FileHandler(_FILE_LOG_PATH, encoding="utf-8"))
+
+_FILE_LOG_PATH = ""
+for _cand in (_SLOG_PATH, os.path.join(ROOT, "web", "server.log")):
+    try:
+        _handlers.append(_try_file_log(_cand))
+        _FILE_LOG_PATH = _cand
+        break
+    except Exception as _log_err:
+        print(f"[MediaVault] 文件日志不可用({_cand}): {_log_err}", file=sys.stderr)
+
+if _FILE_LOG_PATH:
+    _SLOG_PATH = _FILE_LOG_PATH
 
 logging.basicConfig(
     level=logging.INFO,

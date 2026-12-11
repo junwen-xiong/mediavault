@@ -8,7 +8,7 @@ from components import library
 from components.database.video import get_one
 
 from components.server.config import _slog, IMAGE_MIME
-from components.server.helpers import _get_media, _serve_file, _guess_mime
+from components.server.helpers import _get_media, _serve_file, _guess_mime, safe_media_path
 
 router = APIRouter()
 
@@ -19,7 +19,10 @@ async def stream_video(vid: str, request: Request):
     if not r or not os.path.exists(r["path"]):
         _slog(f"[stream] 404 vid={vid}")
         raise HTTPException(status_code=404)
-    src = r["path"]
+    src = safe_media_path(r["path"])
+    if not src:
+        _slog(f"[stream] path rejected vid={vid}")
+        raise HTTPException(status_code=404)
     fname = os.path.basename(src)
     fsize_mb = (os.path.getsize(src) or 0) / (1024 * 1024)
     ext = os.path.splitext(src)[1].lower()
@@ -64,7 +67,11 @@ async def hls_segment(vid: str, file: str):
     fp = os.path.join(hls_dir(vid, video_path), file)
     if not os.path.exists(fp):
         raise HTTPException(status_code=404)
-    return _serve_file(fp, "video/mp2t" if file.endswith(".ts") else "application/vnd.apple.mpegurl")
+    safe_fp = safe_media_path(fp)
+    if not safe_fp:
+        _slog(f"[hls] path rejected vid={vid} file={file}")
+        raise HTTPException(status_code=404)
+    return _serve_file(safe_fp, "video/mp2t" if file.endswith(".ts") else "application/vnd.apple.mpegurl")
 
 
 @router.get("/stream_transcode/{vid}")
@@ -80,7 +87,10 @@ async def stream_transcode(vid: str, request: Request):
         _slog(f"[transcode] cache hit vid={vid}")
         return _serve_file(dst, "video/mp4")
 
-    src = r["path"]
+    src = safe_media_path(r["path"])
+    if not src:
+        _slog(f"[transcode] path rejected vid={vid}")
+        raise HTTPException(status_code=404)
     fsize = os.path.getsize(src)
     _slog(f"[transcode] start bg vid={vid} size={fsize//1024//1024}MB")
 
@@ -125,15 +135,21 @@ async def raw_file(vid: str):
     r = _get_media(vid)
     if not r or not os.path.exists(r["path"]):
         raise HTTPException(status_code=404)
-    return _serve_file(r["path"], _guess_mime(r["path"]),
-                       filename=os.path.basename(r["path"]))
+    fp = safe_media_path(r["path"])
+    if not fp:
+        _slog(f"[raw] path rejected vid={vid}")
+        raise HTTPException(status_code=404)
+    return _serve_file(fp, _guess_mime(fp), filename=os.path.basename(fp))
 
 
 @router.get("/thumb/{vid}")
 async def thumb(vid: str):
     r = _get_media(vid)
     if r and r.get("thumb") and os.path.exists(r["thumb"]):
-        return _serve_file(r["thumb"], "image/jpeg")
+        fp = safe_media_path(r["thumb"])
+        if fp:
+            return _serve_file(fp, "image/jpeg")
+        _slog(f"[thumb] path rejected vid={vid}")
     svg = (
         '<svg xmlns="http://www.w3.org/2000/svg" width="320" height="180" '
         'viewBox="0 0 320 180"><rect fill="#0d1220" width="320" height="180"/>'
@@ -148,5 +164,8 @@ async def download_file(vid: str):
     r = _get_media(vid)
     if not r or not os.path.exists(r["path"]):
         raise HTTPException(status_code=404)
-    return _serve_file(r["path"], "application/octet-stream",
-                       filename=os.path.basename(r["path"]))
+    fp = safe_media_path(r["path"])
+    if not fp:
+        _slog(f"[download] path rejected vid={vid}")
+        raise HTTPException(status_code=404)
+    return _serve_file(fp, "application/octet-stream", filename=os.path.basename(fp))
