@@ -305,7 +305,7 @@ def _build_vf(width: int = 0, height: int = 0) -> str:
     """构建滤镜链 — 读 GPU 增强设置，每种滤镜独立开关。"""
     cfg = _load_enhance_config()
     if not cfg.get("enabled", False):
-        return "scale=1920:1080:force_original_aspect_ratio=decrease"
+        return "scale=1920:1080:force_original_aspect_ratio=decrease:force_divisible_by=2"
 
     max_side = max(width, height) if width and height else 0
     parts = []
@@ -326,17 +326,20 @@ def _build_vf(width: int = 0, height: int = 0) -> str:
 
     # 缩放目标
     target = 1280 if max_side <= 576 else 1920
-    parts.append(f"scale={target}:{target}:force_original_aspect_ratio=decrease")
+    parts.append(f"scale={target}:{target}:force_original_aspect_ratio=decrease:force_divisible_by=2")
 
     return ",".join(parts)
 
 
 def _build_transcode_cmd(src: str, dst: str,
                          width: int = 0, height: int = 0,
-                         for_ios: bool = False) -> list[str]:
+                         for_ios: bool = False,
+                         acodec: str = "aac") -> list[str]:
     vf = _build_vf(width, height)
     cq = "40" if for_ios else "34"     # iOS 超低码率适配小缓冲
     ab = "64k" if for_ios else "128k"
+    # 无音轨（纯视频）→ 禁用音频输出，避免 -c:a aac 因无流报错
+    audio = ["-an"] if not acodec else ["-c:a", "aac", "-b:a", ab]
     if has_nvenc():
         return [
             "ffmpeg", "-y",
@@ -345,7 +348,7 @@ def _build_transcode_cmd(src: str, dst: str,
             "-c:v", "h264_nvenc",
             "-preset", "p4",
             "-cq", cq,
-            "-c:a", "aac", "-b:a", ab,
+            *audio,
             "-movflags", "+faststart",
             dst,
         ]
@@ -355,7 +358,7 @@ def _build_transcode_cmd(src: str, dst: str,
         "-vf", vf,
         "-c:v", "libx264",
         "-preset", "veryslow", "-crf", "32",
-        "-c:a", "aac", "-b:a", "192k",
+        *audio,
         "-movflags", "+faststart",
         "-threads", "auto",
         dst,
@@ -458,7 +461,7 @@ def pre_transcode(vid: str, filepath: str, vcodec: str, acodec: str,
     cancel_event:   threading.Event，set() 后杀 ffmpeg 进程
     for_ios:        True=生成 iOS 低码率版本 ({vid}_ios.mp4, CQ40)
     """
-    if not vcodec or not acodec:
+    if not vcodec:
         return False
     # GPU 增强开启时一律处理，不跳过兼容视频
     cfg = _load_enhance_config()
@@ -479,7 +482,7 @@ def pre_transcode(vid: str, filepath: str, vcodec: str, acodec: str,
               os.path.basename(filepath)[:50], vcodec, acodec, dst)
     import subprocess, threading
 
-    args = _build_transcode_cmd(filepath, dst, width, height, for_ios=for_ios)
+    args = _build_transcode_cmd(filepath, dst, width, height, for_ios=for_ios, acodec=acodec)
 
     def _run():
         global _transcode_sem
