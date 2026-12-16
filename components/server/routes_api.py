@@ -15,7 +15,7 @@ from components.tagger import (
 from sqlmodel import select, func, or_
 from components.models import Video, VideoTag, VideoTagLink, Album, ImageTag, AlbumTagLink
 
-from components.server.config import log, _slog
+from components.server.config import log, _slog, pub
 from components.server.auth import _check_auth
 from components.server.helpers import (
     _get_media, _enrich_media, _is_fav, _toggle_fav, _all_favs,
@@ -215,6 +215,7 @@ async def api_wallpaper_save(request: Request):
         body = await request.json()
         from components.config import save_pref
         save_pref("wallpaper_url", body.get("url", ""))
+        save_pref("wallpaper_kind", body.get("kind", "") if isinstance(body.get("kind"), str) else "")
         save_pref("wallpaper_fit", body.get("fit", "cover"))
         save_pref("wallpaper_opacity", body.get("opacity", 0.25))
         return {"ok": True}
@@ -229,6 +230,7 @@ async def api_wallpaper_load(request: Request):
     from components.config import get_pref
     return {
         "url": get_pref("wallpaper_url", ""),
+        "kind": get_pref("wallpaper_kind", ""),
         "fit": get_pref("wallpaper_fit", "cover"),
         "opacity": get_pref("wallpaper_opacity", 0.25),
     }
@@ -494,7 +496,7 @@ async def api_albums(
         except Exception:
             a["tags_list"] = []
         a["filename"] = a.get("name", "")
-        a["thumb_url"] = f"/album_thumb/{a['id']}"
+        a["thumb_url"] = pub(f"/album_thumb/{a['id']}")
 
     return {"total": total, "page": page, "page_size": limit, "items": albums}
 
@@ -534,9 +536,9 @@ async def api_album_detail(request: Request, aid: str):
     img_urls = []
     img_rows = _gai(aid)
     if img_rows:
-        img_urls = [f"/album_img/{aid}/{r['sort_order']}" for r in img_rows]
+        img_urls = [pub(f"/album_img/{aid}/{r['sort_order']}") for r in img_rows]
     elif album.get("_images"):
-        img_urls = [f"/album_img/{aid}/{i}" for i in range(len(album["_images"]))]
+        img_urls = [pub(f"/album_img/{aid}/{i}") for i in range(len(album["_images"]))]
 
     try:
         from components.database.series import get_item_series
@@ -570,7 +572,7 @@ async def api_album_images(request: Request, aid: str):
             "thumb_path": r.get("thumb_path", ""),
             "thumb_status": r.get("thumb_status", 0),
             "image_status": r.get("image_status", 0),
-            "url": f"/album_img/{aid}/{idx}",
+            "url": pub(f"/album_img/{aid}/{idx}"),
         })
     return {"album_id": aid, "images": images, "total": len(images)}
 

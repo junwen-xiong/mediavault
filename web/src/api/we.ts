@@ -1,4 +1,10 @@
-import api from './client'
+import { MV_BASE } from './client'
+import {
+  fetchWallpapers,
+  itemUrl as sharedItemUrl,
+  withBase,
+  KIND_LABEL as SHARED_KIND_LABEL,
+} from '@self/wallpaper/wallpaper-engine.js'
 
 export type WeKind = 'scene' | 'video' | 'web' | 'picture'
 
@@ -10,6 +16,9 @@ export interface WeItem {
   preview: boolean
   preview_ext: string
   active: boolean
+  /** 宿主给的高清地址（场景壁纸为 /api/we/cover/{id}）；没有则退回 itemUrl 规则 */
+  url?: string
+  preview_url?: string
 }
 
 export interface WeList {
@@ -23,24 +32,16 @@ export interface WeList {
   error?: string
 }
 
-export const KIND_LABEL: Record<WeKind, string> = {
-  scene: '场景',
-  video: '视频',
-  web: '网页',
-  picture: '图片',
-}
+export const KIND_LABEL = SHARED_KIND_LABEL as Record<WeKind, string>
 
-/** 壁纸清单（后端 TTL 缓存 60s，刷新按钮会先清缓存） */
+/** 壁纸清单（走公共库 fetchWallpapers；后端 TTL 缓存 60s，刷新按钮会先清缓存） */
 export async function listWallpapers(refresh = false): Promise<WeList> {
-  const { data } = await api.get<WeList>('/we/list', { params: refresh ? { refresh: 1 } : undefined })
-  return data
+  return (await fetchWallpapers({ apiBase: MV_BASE, refresh })) as unknown as WeList
 }
 
-/** 壁纸在页面里使用的地址：视频走 <video>，网页走 <iframe>，其余走 CSS 背景 */
+/** 壁纸在页面里使用的地址：优先宿主给的 url（如场景高清 cover），否则按 kind 规则拼 */
 export function itemUrl(it: WeItem): string {
-  if (it.kind === 'video') return `/api/we/video/${it.id}.mp4`
-  if (it.kind === 'web') return `/api/we/web/${it.id}/`
-  return `/api/we/preview/${it.id}`
+  return it.url ? withBase(it.url, MV_BASE) : sharedItemUrl(it, MV_BASE)
 }
 
 /** 当前背景是否就是这张壁纸 */

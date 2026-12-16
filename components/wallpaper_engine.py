@@ -15,6 +15,7 @@
     video_file(item_id)     视频壁纸路径
     web_index(item_id)      网页壁纸入口
     web_asset(item_id, rel) 网页壁纸静态资源（目录越界校验）
+    scene_file(item_id, rel) 场景壁纸工程文件（WebWallGL 实时渲染按相对路径取；越界校验）
     clear_cache()           测试/手动刷新用
 
 扫描只依赖标准库，Windows 下额外用 winreg 找 Steam 注册表路径；非 Windows
@@ -417,3 +418,15 @@ def web_asset(item_id: str, rel: str) -> str | None:
             if target and os.path.isfile(target):
                 return target
     return None
+
+
+def scene_file(item_id: str, rel: str) -> str | None:
+    """场景壁纸工程目录内的文件（WebWallGL 实时渲染按相对路径拉取）。
+
+    只允许场景类壁纸；路径交给 _safe_join 做目录越界校验。
+    """
+    item = get_item(item_id)
+    if not item or item["kind"] != "scene":
+        return None
+    target = _safe_join(item["_dir"], rel)
+    return target if target and os.path.isfile(target) else None

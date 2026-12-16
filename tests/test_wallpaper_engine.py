@@ -172,3 +172,13 @@ def test_general_nodes_supports_flat_and_nested_config():
     nested = {"anyuser": {"general": {"b": 2}}}
     assert list(we._general_nodes(nested)) == [{"b": 2}]
     assert list(we._general_nodes({})) == []
+
+
+def test_scene_file_lookup_and_traversal(steam_root):
+    we.scan(steam_roots=[steam_root])
+
+    assert we.scene_file("111", "project.json").endswith("project.json")
+    assert we.scene_file("111", "scene.pkg").endswith("scene.pkg")
+    assert we.scene_file("111", "../project.json") is None
+    assert we.scene_file("111", "missing.txt") is None
+    assert we.scene_file("222", "project.json") is None  # 非场景类型
