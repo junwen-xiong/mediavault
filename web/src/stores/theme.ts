@@ -76,7 +76,7 @@ export const useThemeStore = defineStore('theme', () => {
     root.classList.add('dark')
     root.setAttribute('data-bg', bg.value)
 
-    // 壁纸背景由公共组件（@self/wallpaper）自己创建/更新 #wp-bg-layer，
+    // 壁纸背景由公共组件（@platform/wallpaper_engine）自己创建/更新 #wp-bg-layer，
     // 这里只负责「显示/隐藏」切换（data-bg 控制），并清掉旧版遗留节点。
     for (const id of ['mv-bg-video', 'mv-bg-web']) {
       const el = document.getElementById(id)

@@ -3,11 +3,11 @@ import { ref } from 'vue'
 import {
   WallpaperEngine,
   type WallpaperState,
-} from '@self/wallpaper/wallpaper-engine.js'
+} from '@platform/wallpaper_engine/wallpaper-engine.js'
 import { MV_BASE } from '@/api/client'
 
 /**
- * 壁纸引擎（公共组件 web-server\components\self\wallpaper）。
+ * 壁纸引擎（公共组件 web-server\components\platform\web\wallpaper_engine）。
  *
  * 渲染、切换、持久化（服务端 /api/wallpaper + localStorage）全部由公共组件负责；
  * 本 store 只做三件事：

@@ -10,8 +10,8 @@ import '@ui/index.css'
 import './style.css'
 // 跨工程公共 UI 皮肤（web-server\components\self\ui）
 import '@self/index.css'
-// 公共壁纸组件样式（web-server\components\self\wallpaper）
-import '@self/wallpaper/wallpaper.css'
+// 公共壁纸组件样式（web-server\components\platform\web\wallpaper_engine）
+import '@platform/wallpaper_engine/wallpaper.css'
 
 // Element Plus 的 dark 变量挂在 html.dark 上，首屏前就加上，避免闪白
 document.documentElement.classList.add('dark')

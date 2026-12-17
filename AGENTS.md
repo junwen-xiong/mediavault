@@ -642,7 +642,7 @@ python -m pytest tests -q                            # 全量回归（376 项：
 
 ## 壁纸 / Wallpaper Engine（2026-12-16）
 
-- 共享组件 `components/self/wallpaper`（在 `components/self` 仓内，分支 `feat/wallpaper-live-render`）：P0 修复；可选 WebWallGL 实时场景（`live: true`）；工坊模块 `wallpaper-workshop.js`。接入速查：`components/self/wallpaper/INTEGRATION.md`。
+- 共享组件 `components/platform/web/wallpaper_engine`（在 `components/platform` 仓内，2026-12-17 自 `components/self/wallpaper` 迁入；与 `components/platform/backend/wallpaper_engine` 前后端配对）：P0 修复；可选 WebWallGL 实时场景（`live: true`）；工坊模块 `wallpaper-workshop.js`。接入速查：`components/platform/web/wallpaper_engine/INTEGRATION.md`。前端通过 vite alias `@platform` 引用。
 - MediaVault 新增接口：`/api/we/cover/{id}`（场景高清静态图）、`/api/we/scene/{id}/{asset}`（场景工程文件）、`/api/we/live/` 与 `/api/we/live/{asset}`（WebWallGL 适配页）、`/api/we/workshop/search`、`/api/we/workshop/download`；`/api/we/list` 给场景项补 `url=/api/we/cover/{id}` 和 `preview_url`；`/api/wallpaper` 增加 `kind`。全部在 `AuthMiddleware` 之后。
 - **后端实现已外移（2026-12-17）**：WE 扫描 / 封面提取 / 工坊搜索下载三个模块已抽入共享包
   `wallpaper_engine`（`components/platform/backend/wallpaper_engine/`（相对工作区根），

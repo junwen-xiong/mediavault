@@ -3,7 +3,7 @@ import { nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useThemeStore, PALETTE, type BgName } from '@/stores/theme'
 import { useWallpaperStore } from '@/stores/wallpaper'
 import { MV_BASE } from '@/api/client'
-import { mountWallpaperPicker, type PickerHandle } from '@self/wallpaper/wallpaper-picker.js'
+import { mountWallpaperPicker, type PickerHandle } from '@platform/wallpaper_engine/wallpaper-picker.js'
 import ColorPalette from '@/components/ColorPalette.vue'
 
 const theme = useThemeStore()
@@ -19,7 +19,7 @@ function applyTheme() {
 }
 onUnmounted(() => window.clearTimeout(appliedTimer))
 
-// ── 壁纸选择器（公共组件 @self/wallpaper）──
+// ── 壁纸选择器（公共组件 @platform/wallpaper_engine）──
 // 只在背景纹理 = 壁纸时挂载；选择/透明度/适配/清除全部交给公共组件，它会立即生效并持久化。
 const pickerEl = ref<HTMLElement | null>(null)
 let picker: PickerHandle | null = null

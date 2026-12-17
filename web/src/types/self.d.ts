@@ -1,6 +1,7 @@
-// 自研公共库 web-server\components\self 的模块声明（vite alias @self）
+// 共享库模块声明：壁纸在 web-server\components\platform\web\wallpaper_engine（alias @platform），
+// 玻璃皮肤在 web-server\components\self（alias @self）
 
-declare module '@self/wallpaper/wallpaper-engine.js' {
+declare module '@platform/wallpaper_engine/wallpaper-engine.js' {
   export interface WallpaperItem {
     id?: string
     title?: string
@@ -74,8 +75,8 @@ declare module '@self/wallpaper/wallpaper-engine.js' {
   }
 }
 
-declare module '@self/wallpaper/wallpaper-picker.js' {
-  import type { WallpaperEngine, WallpaperItem } from '@self/wallpaper/wallpaper-engine.js'
+declare module '@platform/wallpaper_engine/wallpaper-picker.js' {
+  import type { WallpaperEngine, WallpaperItem } from '@platform/wallpaper_engine/wallpaper-engine.js'
   export interface PickerHandle {
     refresh(): Promise<void>
     destroy(): void
@@ -91,5 +92,5 @@ declare module '@self/wallpaper/wallpaper-picker.js' {
   ): PickerHandle
 }
 
-declare module '@self/wallpaper/wallpaper.css'
+declare module '@platform/wallpaper_engine/wallpaper.css'
 declare module '@self/ui/glass.css'

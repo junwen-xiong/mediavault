@@ -10,6 +10,8 @@ import { fileURLToPath, URL } from 'node:url'
 const sharedUi = fileURLToPath(new URL('../../../components/ui-foundation', import.meta.url))
 // 跨工程自研公共组件库：web-server/components/self（直接引用，不复制）
 const selfPkg = fileURLToPath(new URL('../../../components/self', import.meta.url))
+// 共享平台前端组件：web-server/components/platform/web（壁纸组件 wallpaper_engine）
+const platformWeb = fileURLToPath(new URL('../../../components/platform/web', import.meta.url))
 const webRoot = fileURLToPath(new URL('.', import.meta.url))
 
 export default defineConfig({
@@ -32,11 +34,12 @@ export default defineConfig({
       '@': fileURLToPath(new URL('./src', import.meta.url)),
       '@ui': sharedUi,
       '@self': selfPkg,
+      '@platform': platformWeb,
     },
   },
   server: {
-    // @ui 指向 web/ 之外的共享目录，dev server 需要显式放行
-    fs: { allow: [webRoot, sharedUi, selfPkg] },
+    // @ui / @self / @platform 指向 web/ 之外的共享目录，dev server 需要显式放行
+    fs: { allow: [webRoot, sharedUi, selfPkg, platformWeb] },
     port: 5173,
     // 控制台网关把本服务挂在 /mediavault 下；dev 也按同一路径代理，避免两套地址
     proxy: {

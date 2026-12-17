@@ -4,7 +4,7 @@ import {
   itemUrl as sharedItemUrl,
   withBase,
   KIND_LABEL as SHARED_KIND_LABEL,
-} from '@self/wallpaper/wallpaper-engine.js'
+} from '@platform/wallpaper_engine/wallpaper-engine.js'
 
 export type WeKind = 'scene' | 'video' | 'web' | 'picture'
 

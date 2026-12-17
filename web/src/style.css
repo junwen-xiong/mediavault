@@ -152,7 +152,7 @@ body {
     linear-gradient(90deg, var(--border) 1px, transparent 1px);
   background-size: 40px 40px;
 }
-/* 壁纸背景层由公共组件（@self/wallpaper）创建为 #wp-bg-layer，这里只控制显隐 */
+/* 壁纸背景层由公共组件（@platform/wallpaper_engine）创建为 #wp-bg-layer，这里只控制显隐 */
 #wp-bg-layer { display: none; }
 [data-bg="image"] #wp-bg-layer { display: block; }
 
