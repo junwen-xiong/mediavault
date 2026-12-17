@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import { loginApi } from '@/api/auth'
+import { MV_BASE } from '@/api/client'
 
 const password = ref('')
 const error = ref('')
@@ -14,7 +15,7 @@ async function handleLogin() {
     const res = await loginApi(password.value)
     if (res.ok) {
       localStorage.setItem('mv_authed', '1')
-      window.location.href = '/'
+      window.location.href = `${MV_BASE}/`
     } else {
       error.value = res.error || '密码错误'
     }

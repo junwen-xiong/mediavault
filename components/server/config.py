@@ -49,6 +49,21 @@ logging.basicConfig(
 log = logging.getLogger("MediaVault")
 
 
+# ── 网关前缀 ──
+# 控制台把本服务反向代理挂在 /mediavault/ 下（服务只绑 127.0.0.1）。本服务生成的所有
+# 绝对 URL（缩略图/视频流/图集图片/重定向）都必须带这个前缀，否则浏览器会去控制台
+# 根路径找 /thumb/...，撞上控制台自己的接口。MV_PUBLIC_PREFIX 为空时行为不变。
+PUBLIC_PREFIX = os.environ.get("MV_PUBLIC_PREFIX", "").rstrip("/")
+
+
+def pub(path: str) -> str:
+    if not path:
+        return path
+    if not path.startswith("/"):
+        path = "/" + path
+    return PUBLIC_PREFIX + path
+
+
 def _slog(msg: str):
     ts = _dt.datetime.now().strftime("%H:%M:%S")
     line = f"{ts} {msg}\n"

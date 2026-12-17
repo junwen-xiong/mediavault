@@ -8,7 +8,7 @@ from components.database.session import get_session
 from components.models import Video, Album
 from components import library
 
-from components.server.config import _server_password, log
+from components.server.config import _server_password, log, pub
 from components.server.auth import _check_auth
 from components.server.helpers import _all_favs
 
@@ -35,7 +35,7 @@ async def api_home(request: Request):
         recent_videos.append({
             "id": r[0], "filename": fname, "has_thumb": has_thumb,
             "duration_str": f"{int(d)}分{int((d%1)*60)}秒" if d > 0 else "",
-            "thumb_url": f"/thumb/{r[0]}" if has_thumb else "",
+            "thumb_url": pub(f"/thumb/{r[0]}") if has_thumb else "",
             "is_fav": r[4] in favs if r[4] else False,
         })
 
@@ -53,7 +53,7 @@ async def api_home(request: Request):
                 "id": r[0], "name": r[1],
                 "has_cover": bool(r[3] or (r[2] and os.path.exists(r[2]))),
                 "image_count": r[4],
-                "thumb_url": f"/album_thumb/{r[0]}",
+                "thumb_url": pub(f"/album_thumb/{r[0]}"),
                 "is_fav": r[5] in favs if r[5] else False,
             } for r in rows]
     except Exception:

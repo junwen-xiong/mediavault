@@ -803,14 +803,18 @@ def test_library_no_current():
     from components import library
     from components.config import load_prefs, save_pref
 
-    saved = library.current()
-    library._current["id"] = ""  # 模拟未开库
+    # 现在的「当前库」按数据根分桶存在 _states 里（用户隔离），
+    # 这里把当前数据根的状态临时清空 = 模拟未开库
+    state = library._states[library._root_key()]
+    saved = dict(state)
+    state["id"] = ""
     try:
         prefs = load_prefs()
         assert isinstance(prefs, dict)
         save_pref("__no_lib__", 1)  # 未开库不写入
     finally:
-        library._current = saved
+        state.clear()
+        state.update(saved)
 
     from components.config import get_pref
     assert get_pref("__no_lib__", "default") == "default"

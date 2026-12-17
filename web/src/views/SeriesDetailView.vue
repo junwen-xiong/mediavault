@@ -2,6 +2,7 @@
 import { ref, onMounted, computed, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { fetchSeriesDetail, type SeriesDetail, type SeriesDetailItem } from '@/api/series'
+import { MV_BASE } from '@/api/client'
 import VideoPlayer from '@/components/VideoPlayer.vue'
 
 const route = useRoute()
@@ -92,7 +93,7 @@ function hideSidebar() {
     <!-- 主区域 — 视频播放器 / 图集预览 -->
     <div v-if="currentId && isVideo" class="player-full">
       <VideoPlayer
-        :src="`/stream/${currentId}`"
+        :src="`${MV_BASE}/stream/${currentId}`"
         :autoplay="true"
         @ended="onVideoEnded"
       />
@@ -100,7 +101,7 @@ function hideSidebar() {
     <div v-else-if="currentId && !isVideo" class="image-preview">
       <img :src="currentEp?.thumb || ''" :alt="currentEp?.name" />
       <a
-        :href="`/image/${currentId}/gallery`"
+        :href="`${MV_BASE}/image/${currentId}/gallery`"
         class="gallery-link"
         @click.prevent="router.push(`/image/${currentId}/gallery`)"
       >进入画廊 →</a>

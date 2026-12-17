@@ -10,7 +10,7 @@ from components.tagger import get_tags_for_album
 from sqlmodel import select, func
 from components.models import Album, ImageTag, AlbumTagLink, ImageFile
 
-from components.server.config import IMAGE_MIME, log
+from components.server.config import IMAGE_MIME, log, pub
 from components.server.helpers import _is_fav, _user_tags, _get_tag_info, _serve_file, safe_media_path
 
 router = APIRouter()
@@ -61,9 +61,9 @@ async def api_next_album(after: str = Query(""), tags: str = Query("")):
                 return {"aid": "", "name": "", "image_count": 0, "images": []}
             imgs = _gai(album.id)
             if imgs:
-                images = [f"/album_img/{album.id}/{r['sort_order']}" for r in imgs]
+                images = [pub(f"/album_img/{album.id}/{r['sort_order']}") for r in imgs]
             else:
-                images = [f"/album_img/{album.id}/{i}" for i in range(album.image_count)]
+                images = [pub(f"/album_img/{album.id}/{i}") for i in range(album.image_count)]
             return {
                 "aid": album.id, "name": album.name,
                 "image_count": album.image_count,

@@ -2,6 +2,7 @@
 import { ref, onMounted, computed, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { fetchVideoDetail, retagVideo, type VideoDetail } from '@/api/video'
+import { MV_BASE } from '@/api/client'
 import { useFavStore } from '@/stores/fav'
 import { useSettingsStore } from '@/stores/settings'
 import VideoPlayer from '@/components/VideoPlayer.vue'
@@ -151,7 +152,7 @@ watch(vid, (newVid) => {
       <VrPlayer
         v-if="isVR"
         ref="playerRef"
-        :src="`/stream/${vid}`"
+        :src="`${MV_BASE}/stream/${vid}`"
         :poster="video.thumb_url"
         :autoplay="autoplay"
         :is360="vrIs360"
@@ -162,7 +163,7 @@ watch(vid, (newVid) => {
       <VideoPlayer
         v-else
         ref="playerRef"
-        :src="`/stream/${vid}`"
+        :src="`${MV_BASE}/stream/${vid}`"
         :poster="video.thumb_url"
         :autoplay="autoplay"
         @ended="onVideoEnded"
@@ -178,7 +179,7 @@ watch(vid, (newVid) => {
       <div class="pl-list">
         <a
           v-for="(p, i) in video.playlist" :key="p.id"
-          :href="`/video/${p.id}`" :class="['pl-item', { current: p.id === vid }]"
+          :href="`${MV_BASE}/video/${p.id}`" :class="['pl-item', { current: p.id === vid }]"
           @click.prevent="router.push({ path: `/video/${p.id}`, query: route.query })"
         >
           <span class="pl-num">{{ i + 1 }}</span>
@@ -225,7 +226,7 @@ watch(vid, (newVid) => {
           <div class="rec-row">
             <a
               v-for="r in recs" :key="r.id"
-              :href="`/video/${r.id}`" class="rec-card"
+              :href="`${MV_BASE}/video/${r.id}`" class="rec-card"
               @click.prevent="router.push({ path: `/video/${r.id}`, query: route.query })"
             >
               <div class="rec-thumb">

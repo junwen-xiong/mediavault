@@ -9,7 +9,7 @@ from components.database.session import get_session
 from components.models import Video, VideoSeries, VideoSeriesItem, Album, ImageSeries, ImageSeriesItem
 from sqlmodel import select
 
-from components.server.config import log
+from components.server.config import log, pub
 from components.server.auth import _check_auth
 
 router = APIRouter()
@@ -58,7 +58,7 @@ async def api_series_list(request: Request, type: str = Query("")):
                     .limit(4)
                 )
                 for aid in session.exec(stmt).all():
-                    thumbs.append(f"/album_thumb/{aid}")
+                    thumbs.append(pub(f"/album_thumb/{aid}"))
 
         item: dict = {"name": name, "thumbs": thumbs[:4]}
         if type:
@@ -112,13 +112,13 @@ async def api_series_detail(request: Request, name: str, type: str = Query("")):
         if it["item_type"] == "video":
             entry["name"] = it.get("filename", it["item_id"])
             entry["link"] = f"/video/{it['item_id']}?series={name}"
-            entry["thumb"] = f"/thumb/{it['item_id']}"
+            entry["thumb"] = pub(f"/thumb/{it['item_id']}")
             dur = it.get("duration_min", 0) or 0
             entry["info"] = f"{int(dur)}分{int((dur%1)*60)}秒" if dur > 0 else ""
         else:
             entry["name"] = it.get("name", it["item_id"])
             entry["link"] = f"/image/{it['item_id']}"
-            entry["thumb"] = f"/album_thumb/{it['item_id']}"
+            entry["thumb"] = pub(f"/album_thumb/{it['item_id']}")
             cnt = it.get("image_count", 0) or 0
             entry["info"] = f"{cnt}张" if cnt > 0 else ""
         sz = (it.get("file_size", 0) or 0) / (1024 * 1024)

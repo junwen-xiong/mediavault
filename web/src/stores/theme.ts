@@ -36,9 +36,6 @@ export const useThemeStore = defineStore('theme', () => {
   const particleCount = ref(40)      // 粒子数量 0~300
   const particleColor = ref('auto')   // 粒子颜色，auto=跟强调色
   const bg = ref<BgName>('none')
-  const bgImage = ref('')
-  const bgFit = ref('cover')
-  const bgOpacity = ref(0.25)
 
   function load() {
     try {
@@ -49,9 +46,6 @@ export const useThemeStore = defineStore('theme', () => {
       if (d.particleCount) particleCount.value = d.particleCount
       if (d.particleColor) particleColor.value = d.particleColor
       if (d.bg) bg.value = d.bg
-      if (d.bgImage) bgImage.value = d.bgImage
-      if (d.bgFit) bgFit.value = d.bgFit
-      if (d.bgOpacity) bgOpacity.value = d.bgOpacity
     } catch { /* ignore */ }
   }
 
@@ -59,7 +53,6 @@ export const useThemeStore = defineStore('theme', () => {
     localStorage.setItem('mv-theme', JSON.stringify({
       accent: accent.value, cardColor: cardColor.value, cardAlpha: cardAlpha.value,
       particleCount: particleCount.value, particleColor: particleColor.value, bg: bg.value,
-      bgImage: bgImage.value, bgFit: bgFit.value, bgOpacity: bgOpacity.value,
     }))
   }
 
@@ -83,55 +76,11 @@ export const useThemeStore = defineStore('theme', () => {
     root.classList.add('dark')
     root.setAttribute('data-bg', bg.value)
 
-    if (bg.value === 'image' && bgImage.value) {
-      const url = bgImage.value
-      const isVideo = url.endsWith('.mp4')
-      const isWeb = url.startsWith('/api/we/web/')
-      const oldVideo = document.getElementById('mv-bg-video')
-      if (isWeb) {
-        // 网页壁纸：iframe 铺满全屏，pointer-events:none 保证页面仍可操作
-        if (oldVideo) oldVideo.remove()
-        let f = document.getElementById('mv-bg-web') as HTMLIFrameElement | null
-        if (!f) {
-          f = document.createElement('iframe')
-          f.id = 'mv-bg-web'
-          f.tabIndex = -1
-          f.setAttribute('aria-hidden', 'true')
-          f.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;border:0;background:#000;z-index:-1;pointer-events:none;opacity:' + bgOpacity.value
-          document.body.prepend(f)
-        }
-        f.style.opacity = String(bgOpacity.value)
-        if (f.getAttribute('src') !== url) f.src = url
-        root.style.removeProperty('--custom-bg-image')
-      } else if (isVideo) {
-        // 视频壁纸：注入 <video> 元素
-        const oldFrame = document.getElementById('mv-bg-web')
-        if (oldFrame) oldFrame.remove()
-        let v = oldVideo as HTMLVideoElement | null
-        if (!v) {
-          v = document.createElement('video')
-          v.id = 'mv-bg-video'
-          v.autoplay = true; v.loop = true; v.muted = true; v.playsInline = true
-          v.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;object-fit:cover;z-index:-1;pointer-events:none;opacity:' + bgOpacity.value
-          document.body.prepend(v)
-        }
-        v.style.opacity = String(bgOpacity.value)
-        if (v.src !== url) v.src = url
-        root.style.removeProperty('--custom-bg-image')
-      } else {
-        // 图片壁纸（含工坊 gif 封面）
-        const oldFrame = document.getElementById('mv-bg-web')
-        if (oldFrame) oldFrame.remove()
-        if (oldVideo) oldVideo.remove()
-        root.style.setProperty('--custom-bg-image', `url(${url})`)
-        root.style.setProperty('--custom-bg-fit', bgFit.value)
-        root.style.setProperty('--custom-bg-opacity', String(bgOpacity.value))
-      }
-    } else {
-      for (const id of ['mv-bg-video', 'mv-bg-web']) {
-        const el = document.getElementById(id)
-        if (el) el.remove()
-      }
+    // 壁纸背景由公共组件（@self/wallpaper）自己创建/更新 #wp-bg-layer，
+    // 这里只负责「显示/隐藏」切换（data-bg 控制），并清掉旧版遗留节点。
+    for (const id of ['mv-bg-video', 'mv-bg-web']) {
+      const el = document.getElementById(id)
+      if (el) el.remove()
     }
   }
 
@@ -141,24 +90,12 @@ export const useThemeStore = defineStore('theme', () => {
   function commit() {
     save()
     try { apply() } catch { /* ignore */ }
-    // 壁纸持久化到服务端库目录
-    if (bg.value === 'image' && bgImage.value) {
-      import('@/api/auth').then(m => m.saveWallpaper(bgImage.value, bgFit.value, bgOpacity.value)).catch(() => {})
-    }
     return accent.value
   }
 
   // 初始化
   load()
   apply()
-  // 从服务端库目录加载壁纸设置
-  import('@/api/auth').then(m => m.loadWallpaper()).then(wp => {
-    if (wp.url) {
-      bg.value = 'image'; bgImage.value = wp.url
-      bgFit.value = wp.fit; bgOpacity.value = wp.opacity
-      apply()
-    }
-  }).catch(() => {})
 
-  return { accent, cardColor, cardAlpha, particleCount, particleColor, bg, bgImage, bgFit, bgOpacity, setAccent, setBg, commit, apply, load, save }
+  return { accent, cardColor, cardAlpha, particleCount, particleColor, bg, setAccent, setBg, commit, apply, load, save }
 })

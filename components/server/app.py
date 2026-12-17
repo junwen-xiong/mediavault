@@ -1,13 +1,17 @@
 """FastAPI 应用 — Vue3 SPA + API"""
 import os, sys, traceback, time as _time
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
 from fastapi.responses import HTMLResponse, FileResponse, RedirectResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.concurrency import run_in_threadpool
 
 from components.server.config import (
-    ROOT, _spa_dir, log, _slog, _theme_vars,
+    ROOT, _spa_dir, log, _slog, _theme_vars, pub,
 )
+from components import userctx, library as _library
+
 
 # ── 日志中间件 ──
 from starlette.middleware.base import BaseHTTPMiddleware
@@ -44,12 +48,112 @@ class AuthMiddleware(BaseHTTPMiddleware):
             return await call_next(request)
         if path.startswith("/api"):
             return JSONResponse({"ok": False, "error": "未登录"}, status_code=401)
-        return RedirectResponse("/login", status_code=302)
+        return RedirectResponse(pub("/login"), status_code=302)
+
+# ── 启动 seed：已存在 mediavault/ 目录的用户先就位，不等第一个请求 ──
+# 配置/数据在用户目录存在时就应该就位（控制台只建空骨架）。这里只处理**已经存在**
+# 的 <CONSOLE_USER_DIR>/<user>/mediavault/：不代建目录、不碰 _recycle、跳过非法用户名。
+# junction（xql 的 MediaVault → 全局数据根）按普通目录处理：isdir 为真即可，
+# 不 realpath、不删除/重建；它的根里有库时 ensure_user_library 会自然跳过引导。
+def seed_user_roots() -> dict:
+    root = userctx.user_root_env()
+    stats = {"scanned": 0, "seeded": 0, "skipped": 0, "failed": 0}
+    try:
+        names = sorted(os.listdir(root))
+    except OSError as e:
+        log.info("用户目录不可读，跳过启动引导 (%s): %s", root, e)
+        return stats
+    for name in names:
+        if name.startswith("_"):        # _recycle 等内部目录
+            continue
+        data_dir = os.path.join(root, name, "mediavault")
+        if not os.path.isdir(data_dir):
+            continue
+        stats["scanned"] += 1
+        if not userctx.validate(name):
+            stats["skipped"] += 1
+            log.warning("跳过非法用户名目录: %s", os.path.join(root, name))
+            continue
+        ctx = userctx.resolve(name)
+        token = userctx.set_current(ctx)
+        try:
+            _library.ensure_user_library(ctx)
+            stats["seeded"] += 1
+        except Exception:
+            # 单用户失败不能拖垮服务启动
+            stats["failed"] += 1
+            log.warning("启动引导用户数据根失败 user=%s dir=%s", name, data_dir,
+                        exc_info=True)
+        finally:
+            userctx.reset(token)
+    log.info("启动用户数据根引导: 扫描 %d、就绪 %d、跳过 %d、失败 %d（根=%s）",
+             stats["scanned"], stats["seeded"], stats["skipped"], stats["failed"], root)
+    return stats
+
+
+@asynccontextmanager
+async def lifespan(app):
+    """启动时先完成用户数据根引导，再开始接受请求（文件很小，线程池执行）。"""
+    try:
+        await run_in_threadpool(seed_user_roots)
+    except Exception:
+        log.exception("启动用户数据根引导异常（服务继续启动）")
+    yield
+
 
 # ── 创建 app ──
-app = FastAPI(title="MediaVault Web", version="3.0")
+app = FastAPI(title="MediaVault Web", version="3.0", lifespan=lifespan)
 app.add_middleware(LogMiddleware)
 app.add_middleware(AuthMiddleware)
+
+
+# ── 用户隔离中间件（最外层） ──
+# 控制台网关转发时注入 X-Console-User: <username>，据此把请求级数据根切到
+# <CONSOLE_USER_DIR>/<username>/mediavault/。无该头 = 旧的全局数据根行为。
+# 用裸 ASGI 而不是 BaseHTTPMiddleware：contextvar 要覆盖整个请求（含流式响应），
+# BaseHTTPMiddleware 在内部 task group 里跑 call_next 可能丢上下文。
+
+
+class UserContextMiddleware:
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope.get("type") != "http":
+            return await self.app(scope, receive, send)
+        raw = None
+        for k, v in scope.get("headers") or []:
+            if k == b"x-console-user":
+                raw = v
+                break
+        if not raw:
+            return await self.app(scope, receive, send)
+        try:
+            username = raw.decode("utf-8").strip()
+        except UnicodeDecodeError:
+            username = raw.decode("latin-1").strip()
+        if not userctx.validate(username):
+            resp = JSONResponse({"ok": False, "error": "invalid X-Console-User"},
+                                status_code=400)
+            return await resp(scope, receive, send)
+
+        ctx = userctx.resolve(username)
+        token = userctx.set_current(ctx)
+        try:
+            # 首次访问某用户时引导数据根（线程池执行，避免阻塞事件循环）
+            await run_in_threadpool(_library.ensure_user_library, ctx)
+        except Exception:
+            log.exception("初始化用户数据根失败 user=%s dir=%s", username, ctx["data_dir"])
+            resp = JSONResponse({"ok": False, "error": "用户数据根初始化失败"},
+                                status_code=500)
+            return await resp(scope, receive, send)
+        try:
+            return await self.app(scope, receive, send)
+        finally:
+            userctx.reset(token)
+
+
+app.add_middleware(UserContextMiddleware)
 
 # ── 静态文件 ──
 _static_dir = os.path.join(ROOT, "web", "static")
@@ -123,12 +227,14 @@ if os.path.isdir(_spa_dir):
 # ── 启动 ──
 def main():
     from components import library
+    host = os.environ.get("MV_HOST", "0.0.0.0")
+    port = int(os.environ.get("MV_PORT", "8000"))
     cur = library.current()
     _slog(f"SERVER START library={cur['name']} path={cur['path']}")
     log.info("Library: %s (%s)", cur['name'], cur['path'])
-    log.info("Starting at http://0.0.0.0:8000")
+    log.info("Starting at http://%s:%s", host, port)
     import uvicorn
-    uvicorn.run(app, host="0.0.0.0", port=8000, log_level="info")
+    uvicorn.run(app, host=host, port=port, log_level="info")
 
 if __name__ == "__main__":
     main()

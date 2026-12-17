@@ -19,7 +19,7 @@ from sqlmodel import select, func, or_
 from components.models import Video, VideoTag, VideoTagLink, Album, ImageTag, AlbumTagLink
 
 from components.server.config import (
-    _BEHIND_NGINX, VIDEO_MIME, IMAGE_MIME, _slog,
+    _BEHIND_NGINX, VIDEO_MIME, IMAGE_MIME, _slog, pub,
 )
 
 
@@ -135,7 +135,7 @@ def _enrich_media(r: dict, fav_hashes: set = None) -> dict:
     else:
         r["duration_str"] = "?"
     thumb = r.get("thumb", "")
-    r["thumb_url"] = f"/thumb/{r['id']}" if (thumb and os.path.exists(thumb)) else ""
+    r["thumb_url"] = pub(f"/thumb/{r['id']}") if (thumb and os.path.exists(thumb)) else ""
     r["ext"] = os.path.splitext(r["path"])[1].lower()
     r["is_video"] = r["ext"] in VIDEO_MIME
     r["is_image"] = r["ext"] in IMAGE_MIME

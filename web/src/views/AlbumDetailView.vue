@@ -2,6 +2,7 @@
 import { ref, onMounted, onUnmounted, computed, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { fetchAlbumDetail, retagAlbum, type AlbumDetail } from '@/api/album'
+import { MV_BASE } from '@/api/client'
 import { useFavStore } from '@/stores/fav'
 import TagFilterButton from '@/components/TagFilterButton.vue'
 import TagChip from '@/components/TagChip.vue'
@@ -270,7 +271,7 @@ onUnmounted(() => {
           <div class="rec-row">
             <a
               v-for="r in recs" :key="r.id"
-              :href="`/image/${r.id}`" class="rec-card"
+              :href="`${MV_BASE}/image/${r.id}`" class="rec-card"
               @click.prevent="router.push(`/image/${r.id}`)"
             >
               <div class="rec-thumb">

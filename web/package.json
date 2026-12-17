@@ -9,6 +9,8 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@tsparticles/engine": "^4.6.0",
+    "@tsparticles/slim": "^4.6.0",
     "axios": "^1.7.0",
     "element-plus": "^2.14.9",
     "hls.js": "^1.6.16",

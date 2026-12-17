@@ -2,6 +2,7 @@
 import { ref, onMounted, onUnmounted } from 'vue'
 import { RouterLink } from 'vue-router'
 import SettingsModal from './SettingsModal.vue'
+import { MV_BASE } from '@/api/client'
 
 const showSettings = ref(false)
 
@@ -11,7 +12,7 @@ onUnmounted(() => { document.body.style.paddingTop = '' })
 function handleLogout() {
   localStorage.removeItem('mv_authed')
   // mv_token 是 httponly cookie，JS 删不掉；必须先打服务端 /logout 让 session 失效
-  window.location.href = '/logout'
+  window.location.href = `${MV_BASE}/logout`
 }
 </script>
 

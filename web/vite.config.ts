@@ -7,11 +7,14 @@ import { ElementPlusResolver } from 'unplugin-vue-components/resolvers'
 import { fileURLToPath, URL } from 'node:url'
 
 // 跨工程公用的 UI 基座（D:\code\_shared\ui-foundation）
-const sharedUi = fileURLToPath(new URL('../../_shared/ui-foundation', import.meta.url))
+// 仓库搬到 D:\code\Server\MediaVault 后相对层级深了一层，这里按 ../../../ 解析
+const sharedUi = fileURLToPath(new URL('../../../_shared/ui-foundation', import.meta.url))
+// 跨工程自研公共组件库：D:\code\third_party\self（直接引用，不复制）
+const selfPkg = fileURLToPath(new URL('../../../third_party/self', import.meta.url))
 const webRoot = fileURLToPath(new URL('.', import.meta.url))
 
 export default defineConfig({
-  base: '/',
+  base: '/mediavault/',
   plugins: [
     vue(),
     tailwindcss(),
@@ -29,23 +32,20 @@ export default defineConfig({
     alias: {
       '@': fileURLToPath(new URL('./src', import.meta.url)),
       '@ui': sharedUi,
+      '@self': selfPkg,
     },
   },
   server: {
     // @ui 指向 web/ 之外的共享目录，dev server 需要显式放行
-    fs: { allow: [webRoot, sharedUi] },
+    fs: { allow: [webRoot, sharedUi, selfPkg] },
     port: 5173,
+    // 控制台网关把本服务挂在 /mediavault 下；dev 也按同一路径代理，避免两套地址
     proxy: {
-      '/api': 'http://localhost:8000',
-      '/stream': 'http://localhost:8000',
-      '/hls': 'http://localhost:8000',
-      '/thumb': 'http://localhost:8000',
-      '/album_img': 'http://localhost:8000',
-      '/album_thumb': 'http://localhost:8000',
-      '/download': 'http://localhost:8000',
-      '/login': 'http://localhost:8000',
-      '/logout': 'http://localhost:8000',
-      '/wallpaper': 'http://localhost:8000',
+      '/mediavault': {
+        target: 'http://localhost:8000',
+        changeOrigin: true,
+        rewrite: (p: string) => p.replace(/^\/mediavault/, ''),
+      },
     },
   },
   build: {

@@ -1,5 +1,5 @@
 """流 + 缩略图路由"""
-import os, threading
+import os, threading, contextvars
 from fastapi import APIRouter, Request
 from fastapi.responses import Response, FileResponse, RedirectResponse
 from fastapi import HTTPException
@@ -7,10 +7,20 @@ from fastapi import HTTPException
 from components import library
 from components.database.video import get_one
 
-from components.server.config import _slog, IMAGE_MIME
+from components.server.config import _slog, IMAGE_MIME, pub, PUBLIC_PREFIX
 from components.server.helpers import _get_media, _serve_file, _guess_mime, safe_media_path
 
 router = APIRouter()
+
+
+def _spawn_bg(fn, *args):
+    """后台线程执行 fn —— 复制当前请求的 contextvars（用户数据根隔离）。
+
+    threading.Thread 不继承 contextvars；直接 start 会让线程回到全局数据根，
+    导致 HLS/转码缓存写到错误目录（甚至跨用户）。
+    """
+    ctx = contextvars.copy_context()
+    threading.Thread(target=ctx.run, args=(fn, *args), daemon=True).start()
 
 
 @router.get("/stream/{vid}")
@@ -39,13 +49,23 @@ async def stream_video(vid: str, request: Request):
         playlist = os.path.join(hls_dir(vid, r["path"]), "playlist.m3u8")
     if os.path.exists(playlist):
         _slog(f"[stream] HLS vid={vid}")
+        from components.server.config import PUBLIC_PREFIX
+        if PUBLIC_PREFIX:
+            # 播放列表里的分片是绝对路径 /hls/...，网关前缀下要补成 /mediavault/hls/...
+            with open(playlist, "r", encoding="utf-8") as f:
+                text = f.read()
+            text = "\n".join(
+                pub(line) if line.startswith("/hls/") else line
+                for line in text.splitlines()
+            ) + "\n"
+            return Response(content=text, media_type="application/vnd.apple.mpegurl")
         return _serve_file(playlist, "application/vnd.apple.mpegurl")
 
     # 无 HLS → 后台生成（不阻塞本次请求），首请求走兜底方案
     if os.path.exists(src) and not os.path.exists(playlist):
         from components.transcode import generate_hls
         _slog(f"[stream] HLS(bg) vid={vid}")
-        threading.Thread(target=generate_hls, args=(vid, src), daemon=True).start()
+        _spawn_bg(generate_hls, vid, src)
 
     # 兜底 — 浏览器兼容直出，否则转码
     from components.transcode import is_browser_compatible, _probe_format
@@ -53,7 +73,7 @@ async def stream_video(vid: str, request: Request):
                                 _probe_format(src) if vc and ac else "")
     if ok:
         return _serve_file(src, _guess_mime(src))
-    return RedirectResponse(f"/stream_transcode/{vid}", status_code=302)
+    return RedirectResponse(pub(f"/stream_transcode/{vid}"), status_code=302)
 
 
 @router.get("/hls/{vid}/{file}")
@@ -71,6 +91,14 @@ async def hls_segment(vid: str, file: str):
     if not safe_fp:
         _slog(f"[hls] path rejected vid={vid} file={file}")
         raise HTTPException(status_code=404)
+    if file.endswith(".m3u8") and PUBLIC_PREFIX:
+        with open(safe_fp, "r", encoding="utf-8") as f:
+            text = f.read()
+        text = "\n".join(
+            pub(line) if line.startswith("/hls/") else line
+            for line in text.splitlines()
+        ) + "\n"
+        return Response(content=text, media_type="application/vnd.apple.mpegurl")
     return _serve_file(safe_fp, "video/mp2t" if file.endswith(".ts") else "application/vnd.apple.mpegurl")
 
 
@@ -120,14 +148,14 @@ async def stream_transcode(vid: str, request: Request):
         except Exception as e:
             _slog(f"[transcode] FAIL vid={vid}: {e}")
 
-    threading.Thread(target=_bg_transcode, daemon=True).start()
+    _spawn_bg(_bg_transcode)
     return FileResponse(src, media_type=_guess_mime(src))
 
 
 @router.get("/stream_ios/{vid}")
 async def stream_video_ios(vid: str):
     """Deprecated: HLS 全平台统一后不再需要 UA 分流，直接走 /stream/{vid}"""
-    return RedirectResponse(f"/stream/{vid}", status_code=302)
+    return RedirectResponse(pub(f"/stream/{vid}"), status_code=302)
 
 
 @router.get("/raw/{vid}")

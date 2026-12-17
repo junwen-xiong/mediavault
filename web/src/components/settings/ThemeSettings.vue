@@ -1,10 +1,13 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted, ref } from 'vue'
+import { nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useThemeStore, PALETTE, type BgName } from '@/stores/theme'
+import { useWallpaperStore } from '@/stores/wallpaper'
+import { MV_BASE } from '@/api/client'
+import { mountWallpaperPicker, type PickerHandle } from '@self/wallpaper/wallpaper-picker.js'
 import ColorPalette from '@/components/ColorPalette.vue'
-import { listWallpapers, itemUrl, isCurrent, KIND_LABEL, type WeItem } from '@/api/we'
 
 const theme = useThemeStore()
+const wallpaper = useWallpaperStore()
 const applied = ref(false)
 
 let appliedTimer: number | undefined
@@ -16,40 +19,59 @@ function applyTheme() {
 }
 onUnmounted(() => window.clearTimeout(appliedTimer))
 
-const items = ref<WeItem[]>([])
-const scanning = ref(false)
-const weError = ref('')
+// ── 壁纸选择器（公共组件 @self/wallpaper）──
+// 只在背景纹理 = 壁纸时挂载；选择/透明度/适配/清除全部交给公共组件，它会立即生效并持久化。
+const pickerEl = ref<HTMLElement | null>(null)
+let picker: PickerHandle | null = null
 
-async function loadWallpapers(refresh = false) {
-  scanning.value = true
-  weError.value = ''
-  try {
-    const res = await listWallpapers(refresh)
-    items.value = res.items || []
-    if (!res.available) {
-      weError.value = res.error || '未找到 Wallpaper Engine（需安装并订阅创意工坊壁纸）'
-    }
-  } catch (e: any) {
-    items.value = []
-    weError.value = e?.response?.data?.error || '读取壁纸库失败'
-  } finally {
-    scanning.value = false
+function destroyPicker() {
+  if (picker) {
+    picker.destroy()
+    picker = null
   }
 }
 
-function pick(it: WeItem) {
-  theme.bg = 'image'
-  theme.bgImage = itemUrl(it)
-  theme.commit()
+async function mountPicker() {
+  await nextTick()
+  if (picker || !pickerEl.value) return
+  picker = mountWallpaperPicker(pickerEl.value, {
+    engine: wallpaper.engine,
+    apiBase: MV_BASE,
+  })
 }
 
-onMounted(() => loadWallpapers())
+// 引擎状态 → 皮肤模式联动：
+//   · 选了壁纸 / 选择器自动套用电脑当前壁纸 → 切到「壁纸」模式并落盘
+//   · 点「清除背景」→ 回到无纹理模式
+let lastUrl = wallpaper.url
+const offEngine = wallpaper.engine.subscribe((state) => {
+  const next = state.url || ''
+  if (next && !lastUrl) {
+    // 选择器首次自动套用「电脑当前壁纸」时不落盘（persist:false），这里补一次持久化
+    wallpaper.engine.persistNow().catch(() => {})
+  }
+  lastUrl = next
+  if (next) {
+    if (theme.bg !== 'image') theme.setBg('image')
+    theme.commit()
+  } else if (theme.bg === 'image') {
+    theme.setBg('none')
+    theme.commit()
+  }
+})
+onUnmounted(() => {
+  offEngine()
+  destroyPicker()
+})
 
-const fits = [
-  { key: 'cover', label: '填充' },
-  { key: 'contain', label: '适应' },
-  { key: 'auto', label: '原始' },
-]
+watch(() => theme.bg, (bg) => {
+  if (bg === 'image') mountPicker()
+  else destroyPicker()
+})
+onMounted(() => {
+  if (theme.bg === 'image') mountPicker()
+})
+
 const bgs: { key: BgName; label: string }[] = [
   { key: 'none', label: '纯色' },
   { key: 'gradient', label: '渐变' },
@@ -85,38 +107,9 @@ const bgs: { key: BgName; label: string }[] = [
         <span v-for="b in bgs" :key="b.key" :class="['chip', { active: theme.bg === b.key }]" @click="theme.setBg(b.key)">{{ b.label }}</span>
       </div>
       <template v-if="theme.bg === 'image'">
-        <div class="sg-desc">打开图片 → 右键「复制图片地址」→ 以 .jpg/.png/.mp4 结尾的直链才有效</div>
-        <input v-model="theme.bgImage" type="text" placeholder="https://..." class="url-input" />
-        <div class="chip-row" style="margin-top:4px">
-          <span v-for="f in fits" :key="f.key" :class="['chip', { active: theme.bgFit === f.key }]" @click="theme.bgFit = f.key">{{ f.label }}</span>
-        </div>
-        <div class="slider-row" style="margin-top:4px">
-          <span class="slider-label">透明度</span>
-          <input type="range" min="0.05" max="0.6" step="0.05" :value="theme.bgOpacity" @input="theme.bgOpacity = Number(($event.target as HTMLInputElement).value)" class="slider" />
-          <span class="slider-val">{{ Math.round(theme.bgOpacity * 100) }}%</span>
-        </div>
+        <div class="sg-desc">读取本机 Wallpaper Engine 壁纸库；场景壁纸用 WebWallGL 实时渲染，不可用时自动回退高清静态封面</div>
+        <div ref="pickerEl" class="wallpaper-picker"></div>
       </template>
-    </div>
-
-    <div class="setting-group">
-      <div class="sg-label">
-        创意工坊壁纸
-        <span class="wp-refresh" @click="loadWallpapers(true)">刷新</span>
-      </div>
-      <div class="sg-desc">读取本机 Wallpaper Engine 库；场景类用封面图代替实时渲染</div>
-      <div v-if="scanning" class="wp-empty">扫描中…</div>
-      <div v-else-if="weError" class="wp-empty">{{ weError }}</div>
-      <div v-else-if="!items.length" class="wp-empty">壁纸库为空</div>
-      <div v-else class="wp-grid">
-        <div v-for="it in items" :key="it.id"
-             :class="['wp-item', { active: isCurrent(theme.bgImage, it) }]"
-             :title="it.title" @click="pick(it)">
-          <img v-if="it.preview" :src="`/api/we/preview/${it.id}`" loading="lazy" alt="" />
-          <div v-else class="wp-ph">{{ KIND_LABEL[it.kind] }}</div>
-          <span class="wp-badge">{{ it.active ? '使用中' : KIND_LABEL[it.kind] }}</span>
-          <span class="wp-name">{{ it.title }}</span>
-        </div>
-      </div>
     </div>
 
     <div class="setting-group">
@@ -155,25 +148,30 @@ const bgs: { key: BgName; label: string }[] = [
 .chip.active { background: var(--accent); color: #000; border-color: var(--accent); font-weight: 600; }
 .apply-btn { margin-top: 12px; padding: 10px; border: none; border-radius: 8px; font-size: 13px; font-weight: 600; cursor: pointer; width: 100%; }
 .apply-btn:hover { filter: brightness(1.15); }
-.url-input {
-  width: 100%; background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.08);
-  color: var(--text); padding: 6px 10px; border-radius: 6px; font-size: 12px; outline: none;
+
+/* 公共壁纸选择器在 400px 设置面板里的紧凑化 */
+.wallpaper-picker :deep(.wp-picker) { gap: 8px; }
+.wallpaper-picker :deep(.wp-picker__title) { font-size: 13px; }
+.wallpaper-picker :deep(.wp-picker__meta) { font-size: 11px; }
+.wallpaper-picker :deep(.wp-picker__head) { gap: 6px; }
+.wallpaper-picker :deep(.wp-btn) { font-size: 11px; padding: 4px 8px; border-radius: 6px; }
+.wallpaper-picker :deep(.wp-picker__actions),
+.wallpaper-picker :deep(.wp-picker__bar) { gap: 5px; }
+.wallpaper-picker :deep(.wp-picker__grid) {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  min-height: 60px;
+  max-height: 320px;
+  overflow-y: auto;
+  padding-right: 4px;
 }
-.url-input:focus { border-color: var(--accent-color, var(--accent)); }
-.wp-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; max-height: 260px; overflow-y: auto; }
-.wp-item {
-  cursor: pointer; border-radius: 6px; overflow: hidden;
-  border: 2px solid transparent; transition: all .15s;
-  background: #0a0f1a;
-}
-.wp-item:hover { border-color: rgba(255,255,255,0.2); }
-.wp-item.active { border-color: var(--accent-color, var(--accent)); box-shadow: 0 0 8px rgba(168,85,247,0.3); }
-.wp-item { position: relative; }
-.wp-item img { width: 100%; height: 56px; object-fit: cover; display: block; }
-.wp-badge { position: absolute; top: 4px; right: 4px; background: rgba(0,0,0,.7); color: #fff; font-size: 10px; padding: 1px 5px; border-radius: 3px; }
-.wp-name { font-size: 9px; color: var(--text-dim); padding: 3px 4px; display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.wp-refresh { float: right; font-size: 11px; font-weight: 400; color: var(--text-dim); cursor: pointer; }
-.wp-refresh:hover { color: var(--accent-color, var(--accent)); }
-.wp-empty { font-size: 11px; color: var(--text-muted); padding: 4px 0; }
-.wp-ph { height: 56px; display: flex; align-items: center; justify-content: center; font-size: 10px; color: var(--text-muted); }
+.wallpaper-picker :deep(.wp-card) { border-radius: 7px; }
+.wallpaper-picker :deep(.wp-card__media) { aspect-ratio: 16 / 10; }
+.wallpaper-picker :deep(.wp-card__badge) { top: 4px; right: 4px; font-size: 9px; padding: 1px 5px; }
+.wallpaper-picker :deep(.wp-card__name) { font-size: 10px; padding: 4px 5px; }
+.wallpaper-picker :deep(.wp-empty) { padding: 16px 8px; font-size: 11px; border-radius: 8px; }
+.wallpaper-picker :deep(.wp-field) { font-size: 11px; gap: 5px; }
+.wallpaper-picker :deep(.wp-range) { width: 80px; }
+.wallpaper-picker :deep(.wp-seg .wp-btn) { padding: 4px 7px; }
+.wallpaper-picker :deep(.wp-hint) { font-size: 11px; padding: 6px 8px; }
 </style>

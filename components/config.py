@@ -48,13 +48,13 @@ GPU_ENHANCE_DEFAULTS = {
 _TEMPLATE_PREFS = os.path.join(os.path.dirname(os.path.dirname(__file__)), "data", "prefs.json")
 
 
-def _prefs_path() -> str:
+def _prefs_path(root: str | None = None) -> str:
     """返回当前库的 prefs.json 路径。未打开库时返回空字符串。"""
     try:
-        from components.library import DATA_DIR, current as _lib_current
-        lib_id = _lib_current().get("id", "")
+        from components import library as _lib
+        lib_id = _lib.current().get("id", "")
         if lib_id:
-            return os.path.join(DATA_DIR, lib_id, "prefs.json")
+            return os.path.join(root or _lib.data_dir(), lib_id, "prefs.json")
     except Exception:
         pass
     return ""
@@ -71,10 +71,10 @@ def _read_template() -> dict:
     return {}
 
 
-def init_library_prefs(lib_id: str):
+def init_library_prefs(lib_id: str, root: str | None = None):
     """新建库时调用：把模板 prefs.json 拷贝到 dbN/ 下。"""
-    from components.library import DATA_DIR
-    dst = os.path.join(DATA_DIR, lib_id, "prefs.json")
+    from components import library as _lib
+    dst = os.path.join(root or _lib.data_dir(), lib_id, "prefs.json")
     if not os.path.exists(dst):
         template = _read_template()
         os.makedirs(os.path.dirname(dst), exist_ok=True)

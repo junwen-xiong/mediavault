@@ -91,8 +91,9 @@ def setup_library(data_dir: str, media_dir: str) -> dict:
 
     from components import library
 
-    # monkey-patch DATA_DIR
-    library.DATA_DIR = data_dir
+    # 把「全局数据根」指到临时目录（不要直接赋值 library.DATA_DIR，
+    # 那是 PEP 562 动态属性，赋值会遮蔽并永久钉死）
+    library.set_global_data_dir(data_dir)
 
     # 确保 libraries.json 存在
     libfile = os.path.join(data_dir, "libraries.json")

@@ -32,8 +32,10 @@ if _FFMPEG_DIR and _FFMPEG_DIR not in os.environ.get("PATH", ""):
 
 import ffmpeg
 
-# 缓存目录（按库隔离）
-from components.library import DATA_DIR, current_id as _current_id
+# 缓存目录（按库隔离）—— 必须动态取：Web 服务按请求级用户数据根隔离，
+# 模块导入时快照 DATA_DIR 会永远落在启动时的全局根上。
+import contextvars
+from components import library as _library
 
 
 # ══════════════════════════════════════════════════
@@ -110,12 +112,11 @@ def has_nvenc() -> bool:
 # ══════════════════════════════════════════════════
 
 def _cache_dir() -> str:
-    from components.library import current_path
-    lib = current_path()
+    lib = _library.current_path()
     if lib:
         d = os.path.join(lib, "cache")
     else:
-        d = os.path.join(DATA_DIR, _current_id() or "db1", "stream_cache")
+        d = os.path.join(_library.data_dir(), _library.current_id() or "db1", "stream_cache")
     return d
 
 
@@ -628,7 +629,10 @@ def pre_transcode(vid: str, filepath: str, vcodec: str, acodec: str,
         _run()
         return os.path.exists(dst) and os.path.getsize(dst) > 0
     else:
-        threading.Thread(target=_run, daemon=True).start()
+        # 后台线程不会自动继承 contextvars：先复制当前请求上下文（用户数据根），
+        # 否则线程里的 _cache_dir/_db_path 会回落到全局根
+        ctx = contextvars.copy_context()
+        threading.Thread(target=ctx.run, args=(_run,), daemon=True).start()
         return True
 
 

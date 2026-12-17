@@ -1,6 +1,7 @@
 r"""
 库管理 — dbN=存储位置，每个位置内含 video.db + image.db
 
+全局数据根（无用户头 / 本机直连调试）:
 D:\ProgramData\MediaVault\
 ├── db1/                         ← F:\媒体管理库
 │   ├── video.db                 ← videos / tag / video_tag / video_series
@@ -10,9 +11,17 @@ D:\ProgramData\MediaVault\
 ├── db2/                         ← 将来的另一个存储位置
 └── logs/
 
+按用户隔离（控制台网关带 X-Console-User 头时）:
+<CONSOLE_USER_DIR>/<username>/mediavault/dbN/...
+—— 媒体原文件仍在各库 config.json 的 library_path（HDD）里共享，不复制。
+
+当前数据根由 components/userctx.py 的 contextvar 决定。本模块不再持有全局
+「当前库」单例，而是按数据根（normcase 绝对路径）各存一份当前库状态，这样
+两个用户并发请求不会串库。``library.DATA_DIR`` 仍可读（PEP 562 动态求值）。
+
 表结构由 SQLModel models.py 定义，通过 metadata.create_all() 自动建表。
 """
-import os, json, logging
+import os, json, logging, shutil, threading
 from datetime import datetime
 
 _log = logging.getLogger("library")
@@ -32,7 +41,7 @@ def _user_config_dir() -> str:
 
 
 def _resolve_data_dir() -> str:
-    """解析 DATA_DIR: 环境变量 > 持久化 prefs.json > 默认值。"""
+    """解析全局 DATA_DIR: 环境变量 > 持久化 prefs.json > 默认值。"""
     # 1. 环境变量（最高优先级）
     env = os.environ.get("MV_DATA_DIR", "")
     if env:
@@ -53,11 +62,72 @@ def _resolve_data_dir() -> str:
     return r"D:\ProgramData\MediaVault"
 
 
-DATA_DIR = _resolve_data_dir()
+_GLOBAL_DATA_DIR = _resolve_data_dir()
+
+# 每个数据根一份「当前库」状态，key = normcase(abspath(数据根))
+_registry_lock = threading.RLock()
+_states: dict[str, dict] = {}
+# 本进程内已经完成「首次引导 / 存在性检查」的数据根，避免每请求重复初始化
+_ready: set[str] = set()
+
+SHARD_SIZE = 1000
+
+
+def _userctx():
+    try:
+        from components.userctx import current as _cur
+        return _cur()
+    except Exception:
+        return None
+
+
+# ═══════════════════════════════════════ 数据根 ═══
+
+def data_dir() -> str:
+    """当前请求的数据根；无用户上下文时回退全局数据根。"""
+    ctx = _userctx()
+    if ctx and ctx.get("data_dir"):
+        return ctx["data_dir"]
+    return _GLOBAL_DATA_DIR
+
+
+def global_data_dir() -> str:
+    """全局（无用户头）数据根。"""
+    return _GLOBAL_DATA_DIR
+
+
+def set_global_data_dir(path: str) -> None:
+    """修改全局数据根（测试 / 桌面端切换；不影响已激活的用户上下文）。"""
+    global _GLOBAL_DATA_DIR
+    _GLOBAL_DATA_DIR = os.path.normpath(path)
+    _log.info("全局 DATA_DIR 已更新: %s", _GLOBAL_DATA_DIR)
+
+
+def __getattr__(name):
+    """PEP 562：``library.DATA_DIR`` 保持可读，但每次读取按当前上下文求值。"""
+    if name == "DATA_DIR":
+        return data_dir()
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
+
+def _root_key(root: str | None = None) -> str:
+    r = root or data_dir()
+    return os.path.normcase(os.path.abspath(r))
+
+
+def _state(root: str | None = None) -> dict:
+    """取某个数据根的当前库状态（首次访问自动创建空状态）。"""
+    key = _root_key(root)
+    with _registry_lock:
+        st = _states.get(key)
+        if st is None:
+            st = {"id": "", "name": "", "path": "", "type": "video"}
+            _states[key] = st
+        return st
 
 
 def save_data_dir(path: str):
-    """持久化 DATA_DIR 到 prefs.json（frozen 模式写到 EXE 目录，不会丢失）。"""
+    """持久化全局 DATA_DIR 到 prefs.json（frozen 模式写到 EXE 目录，不会丢失）。"""
     pf = os.path.join(_user_config_dir(), "data", "prefs.json")
     prefs = {}
     if os.path.exists(pf):
@@ -70,23 +140,20 @@ def save_data_dir(path: str):
     os.makedirs(os.path.dirname(pf), exist_ok=True)
     with open(pf, "w", encoding="utf-8") as f:
         json.dump(prefs, f, ensure_ascii=False, indent=2)
-    global DATA_DIR
-    DATA_DIR = os.path.normpath(path)
-    _log.info("DATA_DIR 已更新: %s", DATA_DIR)
-
-_current: dict = {"id": "", "name": "", "path": "", "type": "video"}
-SHARD_SIZE = 1000
+    set_global_data_dir(path)
 
 
 # ═══════════════════════════════════════ 列表 ═══
 
-def list_all() -> list[dict]:
-    os.makedirs(DATA_DIR, exist_ok=True)
+def list_all(root: str | None = None) -> list[dict]:
+    """列出某个数据根下的 dbN 库。"""
+    base = os.path.normpath(root or data_dir())
+    os.makedirs(base, exist_ok=True)
     result = []
-    for fn in sorted(os.listdir(DATA_DIR)):
+    for fn in sorted(os.listdir(base)):
         if not fn.startswith("db"):
             continue
-        d = os.path.join(DATA_DIR, fn)
+        d = os.path.join(base, fn)
         if not os.path.isdir(d):
             continue
         cfg_file = os.path.join(d, "config.json")
@@ -107,12 +174,13 @@ def list_all() -> list[dict]:
 
 # ═══════════════════════════════════════ 内部路径 ═══
 
-def _next_id() -> str:
+def _next_id(root: str | None = None) -> str:
     """分配下一个库目录编号（dbN），取现有最大编号 + 1。"""
+    base = os.path.normpath(root or data_dir())
     max_n = 0
-    if os.path.isdir(DATA_DIR):
-        for fn in os.listdir(DATA_DIR):
-            if fn.startswith("db") and os.path.isdir(os.path.join(DATA_DIR, fn)):
+    if os.path.isdir(base):
+        for fn in os.listdir(base):
+            if fn.startswith("db") and os.path.isdir(os.path.join(base, fn)):
                 try:
                     max_n = max(max_n, int(fn[2:]))
                 except ValueError:
@@ -120,33 +188,33 @@ def _next_id() -> str:
     return f"db{max_n + 1}"
 
 
-def _lib_dir() -> str:
-    """返回当前库的 SSD 数据目录（DATA_DIR/dbN）。"""
-    return os.path.join(DATA_DIR, _current["id"])
+def _lib_dir(root: str | None = None) -> str:
+    """返回当前库的 SSD 数据目录（数据根/dbN）。"""
+    return os.path.join(os.path.normpath(root or data_dir()), _state(root)["id"])
 
 
-def _db_path(lib_type: str = "") -> str:
+def _db_path(lib_type: str = "", root: str | None = None) -> str:
     """返回 db 文件路径。video→video.db, image→image.db"""
-    t = lib_type or _current["type"]
+    t = lib_type or _state(root)["type"]
     # 兼容旧 data.db 文件名
-    old = os.path.join(_lib_dir(), "data.db")
-    new = os.path.join(_lib_dir(), f"{t}.db")
+    old = os.path.join(_lib_dir(root), "data.db")
+    new = os.path.join(_lib_dir(root), f"{t}.db")
     if os.path.exists(old) and not os.path.exists(new):
         os.rename(old, new)
     return new
 
 
-def _cfg_path() -> str:
+def _cfg_path(root: str | None = None) -> str:
     """返回当前库 config.json 的路径（含库名/媒体目录/创建时间）。"""
-    return os.path.join(_lib_dir(), "config.json")
+    return os.path.join(_lib_dir(root), "config.json")
 
 
-def _ensure_db_files(lid: str):
+def _ensure_db_files(lid: str, root: str | None = None):
     """用 SQLModel metadata.create_all() 确保所有表存在。"""
-    from components.database.session import ensure_tables, get_engine
+    from components.database.session import get_engine
     from components.models import video_metadata, image_metadata
 
-    d = os.path.join(DATA_DIR, lid)
+    d = os.path.join(os.path.normpath(root or data_dir()), lid)
 
     # 确保 engine 已创建（绑定到正确路径）
     for db_name in ("video.db", "image.db"):
@@ -156,8 +224,9 @@ def _ensure_db_files(lid: str):
     # 先迁移缺失列（CREATE TABLE IF NOT EXISTS 不会加列）
     _migrate_new_columns(d)
 
-    # 用已注册的 engine 建表
-    ensure_tables()
+    # 用显式路径建表（不依赖 contextvar 里的「当前库」，引导时状态可能还没设）
+    for db_type, metadata in (("video", video_metadata), ("image", image_metadata)):
+        metadata.create_all(get_engine(os.path.join(d, f"{db_type}.db")))
 
     # 迁移旧 series 到新表（video_series/image_series → series/series_item）
     _migrate_series(d)
@@ -371,29 +440,32 @@ def _seed_tags(lid: str):
 
 def create(name: str, path: str) -> dict:
     """创建新存储位置(dbN)。"""
+    base = data_dir()
     lid = _next_id()
     norm = os.path.normpath(path)
     created = datetime.now().strftime("%Y-%m-%d %H:%M")
 
-    # 必须提前设置 _current，_ensure_db_files → ensure_tables → _db_path 依赖它
-    _current["id"] = lid
-    _current["name"] = name
-    _current["path"] = norm
-    _current["type"] = "video"
+    # 必须提前设置状态，_ensure_db_files → ensure_tables → _db_path 依赖它
+    st = _state()
+    st["id"] = lid
+    st["name"] = name
+    st["path"] = norm
+    st["type"] = "video"
 
-    os.makedirs(os.path.join(DATA_DIR, lid, "thumbs"), exist_ok=True)
+    os.makedirs(os.path.join(base, lid, "thumbs"), exist_ok=True)
     _ensure_db_files(lid)
 
     from components.config import init_library_prefs
     init_library_prefs(lid)
 
-    cfg_dst = os.path.join(DATA_DIR, lid, "config.json")
+    cfg_dst = os.path.join(base, lid, "config.json")
     cfg = {"name": name, "library_path": norm, "created": created,
            "version": 3, "bucket_max": 1000}
     with open(cfg_dst, "w", encoding="utf-8") as f:
         json.dump(cfg, f, ensure_ascii=False, indent=2)
 
     _create_dirs(norm, lid)
+    _save_last_id(base, lid)
 
     # 生成初始 JSON 备份
     from components.backup import dump_tags, dump_video, dump_image
@@ -405,13 +477,15 @@ def create(name: str, path: str) -> dict:
     return {"id": lid, "name": name, "path": norm, "created": created}
 
 
-def switch(lid: str):
-    """切换到指定 dbN。"""
-    cfg_file = os.path.join(DATA_DIR, lid, "config.json")
+def switch(lid: str, root: str | None = None):
+    """切换到指定 dbN（默认当前请求的数据根）。"""
+    base = os.path.normpath(root or data_dir())
+    cfg_file = os.path.join(base, lid, "config.json")
     if not os.path.exists(cfg_file):
         raise ValueError(f"库 '{lid}' 不存在")
 
-    prev_id = _current["id"]
+    st = _state(base)
+    prev_id = st["id"]
 
     name, path = lid, ""
     try:
@@ -422,58 +496,59 @@ def switch(lid: str):
     except Exception:
         pass
 
-    # 必须在 _ensure_db_files 之前设置 _current
-    _current["id"] = lid
-    _current["name"] = name
-    _current["path"] = path
-    _current["type"] = "video"
+    # 必须在 _ensure_db_files 之前写入状态
+    st["id"] = lid
+    st["name"] = name
+    st["path"] = path
+    st["type"] = "video"
 
-    _ensure_db_files(lid)
+    _ensure_db_files(lid, base)
 
     from components.config import init_library_prefs
-    init_library_prefs(lid)
+    init_library_prefs(lid, base)
 
     # 释放上一个库的 engine —— 否则连接池会一直持有旧 video.db/image.db 的
     # WAL 句柄：Windows 上旧库文件删不掉，长会话句柄只增不减
     if prev_id and prev_id != lid:
         try:
             from components.database.session import dispose_engines
-            n = dispose_engines(os.path.join(DATA_DIR, prev_id))
+            n = dispose_engines(os.path.join(base, prev_id))
             if n:
                 _log.info("已释放旧库 engine: %s (%d)", prev_id, n)
         except Exception as e:
             _log.warning("释放旧库 engine 失败 %s: %s", prev_id, e)
 
-    _log.info("已切换: %s (%s)", lid, path)
+    _save_last_id(base, lid)
+    _log.info("已切换: %s (%s) 数据根=%s", lid, path, base)
 
 
 def switch_type(lib_type: str):
     """在当前 dbN 内切换视频/图集。"""
     if lib_type not in ("video", "image"):
         raise ValueError(f"无效类型: {lib_type}")
-    _current["type"] = lib_type
+    _state()["type"] = lib_type
     _log.info("已切换类型: %s", lib_type)
 
 
 def current() -> dict:
     """返回当前库信息副本 {id, name, path, type}。"""
-    return dict(_current)
+    return dict(_state())
 
 
 def current_id() -> str:
-    return _current["id"]
+    return _state()["id"]
 
 
 def current_name() -> str:
-    return _current["name"]
+    return _state()["name"]
 
 
 def current_path() -> str:
-    return _current["path"]
+    return _state()["path"]
 
 
 def current_type() -> str:
-    return _current["type"]
+    return _state()["type"]
 
 
 def current_db() -> str:
@@ -507,8 +582,9 @@ def _create_dirs(lib_path: str, lid: str):
         os.makedirs(os.path.join(lib_path, "recycling_station", "image"), exist_ok=True)
 
     if lid:
-        os.makedirs(os.path.join(DATA_DIR, lid, "thumbs", "video"), exist_ok=True)
-        os.makedirs(os.path.join(DATA_DIR, lid, "thumbs", "image"), exist_ok=True)
+        base = data_dir()
+        os.makedirs(os.path.join(base, lid, "thumbs", "video"), exist_ok=True)
+        os.makedirs(os.path.join(base, lid, "thumbs", "image"), exist_ok=True)
 
 
 def recycling_dir(lib_path: str = "") -> str:
@@ -517,29 +593,245 @@ def recycling_dir(lib_path: str = "") -> str:
     return os.path.join(p, "recycling_station") if p else ""
 
 
-# ═══════════════════════════════════════ 自动加载 ═══
+# ═══════════════════════════════════════ 用户数据根 ═══
 
-def _ensure_loaded():
-    """模块加载时自动恢复上次打开的库（prefs.json 记录），失败时静默回退。"""
-    if _current["id"]:
-        return
-    last_id = ""
+def _is_global_root(base: str) -> bool:
+    return _root_key(base) == _root_key(_GLOBAL_DATA_DIR)
+
+
+def _read_last_id(base: str) -> str:
+    """读「上次打开的库」：全局根沿用仓库 data/prefs.json，用户根用自己的文件。"""
     try:
-        pf = os.path.join(os.path.dirname(os.path.dirname(__file__)),
-                          "data", "prefs.json")
-        if os.path.exists(pf):
-            with open(pf, encoding="utf-8") as f:
-                last_id = json.load(f).get("last_library_id", "")
+        if _is_global_root(base):
+            pf = os.path.join(os.path.dirname(os.path.dirname(__file__)),
+                              "data", "prefs.json")
+            fp = pf
+        else:
+            fp = os.path.join(base, "last_library.json")
+        if os.path.exists(fp):
+            with open(fp, encoding="utf-8") as f:
+                return json.load(f).get("last_library_id", "")
     except Exception:
         pass
-    libs = list_all()
+    return ""
+
+
+def _save_last_id(base: str, lid: str):
+    """持久化「上次打开的库」（仅用户数据根）。
+
+    全局根的 last_library_id 一直由桌面端（main.py / ui）写仓库 data/prefs.json，
+    这里不碰，避免服务启动就改仓库文件、保持旧行为不变。
+    """
+    if _is_global_root(base):
+        return
+    try:
+        fp = os.path.join(base, "last_library.json")
+        with open(fp, "w", encoding="utf-8") as f:
+            json.dump({"last_library_id": lid}, f, ensure_ascii=False, indent=2)
+    except Exception as e:
+        _log.debug("保存最后打开的库失败 (%s): %s", base, e)
+
+
+def _copy_sqlite(src: str, dst: str) -> None:
+    """用 sqlite3 backup API 复制小库，避免拷到写入中的半截文件。"""
+    import sqlite3
+    try:
+        s = sqlite3.connect(f"file:{src}?mode=ro", uri=True, timeout=5)
+        try:
+            d = sqlite3.connect(dst, timeout=5)
+            try:
+                s.backup(d)
+            finally:
+                d.close()
+        finally:
+            s.close()
+    except Exception:
+        shutil.copy2(src, dst)
+
+
+#: 首次引导时从全局数据根复制的轻量文件（不复制 *.db 整库 / *.json 备份 / 缩略图 / 缓存）
+_BOOTSTRAP_FILES = ("config.json", "prefs.json", "favorites.db", "passwords.json")
+
+
+def _init_data_root(root: str) -> None:
+    """首次为某用户建立数据根：只复制轻量配置，库指向原 HDD 媒体路径。
+
+    不复制 video.db/image.db（image.db 可达 100MB+）：用 SQLModel 建空表，
+    媒体元数据由用户在 Web/桌面端重新入库或跑「修复扫描」重建；媒体原文件
+    完全不动。这样每个用户的缩略图/HLS/收藏/偏好真正独立，也避免复制出的库
+    引用全局 thumbs 路径导致跨用户误删。
+    """
+    os.makedirs(root, exist_ok=True)
+    libs = list_all(root)
+    if libs:
+        # 已引导过：顺手补建缺失的库文件（用户可能删了 dbN 里的 *.db；config.json 还在）
+        broken = [
+            lib for lib in libs
+            if not (
+                os.path.exists(os.path.join(root, lib["id"], "video.db"))
+                and os.path.exists(os.path.join(root, lib["id"], "image.db"))
+            )
+        ]
+        if not broken:
+            _log.info("用户数据根已存在，跳过引导: %s", root)
+            return
+        for lib in broken:
+            _log.warning("补建缺失的库文件: %s/%s", root, lib["id"])
+            try:
+                os.makedirs(os.path.join(root, lib["id"], "thumbs"), exist_ok=True)
+                _ensure_db_files(lib["id"], root)
+            except Exception:
+                _log.warning("补建库文件失败: %s/%s", root, lib["id"], exc_info=True)
+        return
+
+    created = datetime.now().strftime("%Y-%m-%d %H:%M")
+    src_root = _GLOBAL_DATA_DIR
+    src_libs = list_all(src_root) if os.path.isdir(src_root) else []
+    meta = {
+        "source": "", "created_at": created, "copied": [], "skipped": [],
+        "db_policy": "schema-only", "media_paths": {},
+        "note": "媒体原文件不复制，库 config.json 的 library_path 指向原 HDD 目录",
+    }
+
+    if src_libs:
+        meta["source"] = src_root
+        for lib in src_libs:
+            lid = lib["id"]
+            sd = os.path.join(src_root, lid)
+            dd = os.path.join(root, lid)
+            os.makedirs(dd, exist_ok=True)
+            for fn in _BOOTSTRAP_FILES:
+                sp = os.path.join(sd, fn)
+                if not os.path.exists(sp):
+                    continue
+                dp = os.path.join(dd, fn)
+                if os.path.exists(dp):
+                    continue
+                try:
+                    if fn.endswith(".db"):
+                        _copy_sqlite(sp, dp)
+                    else:
+                        shutil.copy2(sp, dp)
+                    meta["copied"].append(f"{lid}/{fn}")
+                except Exception as e:
+                    meta["skipped"].append(f"{lid}/{fn}: {e}")
+            meta["media_paths"][lid] = lib["path"]
+            # 只建空表（不复制大库）
+            _ensure_db_files(lid, root)
+            try:
+                from components.config import init_library_prefs
+                init_library_prefs(lid, root)
+            except Exception as e:
+                meta["skipped"].append(f"{lid}/prefs.json: {e}")
+    else:
+        # 全局没有任何库：建一个空库，等用户自己入库
+        meta["db_policy"] = "empty-db1"
+        lid = "db1"
+        os.makedirs(os.path.join(root, lid, "thumbs"), exist_ok=True)
+        _ensure_db_files(lid, root)
+        try:
+            from components.config import init_library_prefs
+            init_library_prefs(lid, root)
+        except Exception as e:
+            meta["skipped"].append(f"{lid}/prefs.json: {e}")
+        cfg = {"name": "MediaLibrary", "library_path": "", "created": created,
+               "version": 3, "bucket_max": 1000}
+        with open(os.path.join(root, lid, "config.json"), "w", encoding="utf-8") as f:
+            json.dump(cfg, f, ensure_ascii=False, indent=2)
+        meta["media_paths"][lid] = ""
+
+    try:
+        with open(os.path.join(root, "bootstrap.json"), "w", encoding="utf-8") as f:
+            json.dump(meta, f, ensure_ascii=False, indent=2)
+    except Exception as e:
+        _log.debug("写 bootstrap.json 失败 (%s): %s", root, e)
+
+    _log.info("已引导用户数据根: %s（来源=%s，复制 %d 项，建库 %d 个）",
+              root, src_root or "(无)", len(meta["copied"]), len(meta["media_paths"]))
+
+
+def root_needs_bootstrap(root: str) -> bool:
+    """廉价检查：这个数据根是否缺库/缺库文件（只 listdir + stat，不建表）。
+
+    命中条件（任一）：
+      - 目录不存在（junction 断链也算）
+      - 一个 dbN 库都没有（根目录没有带 config.json 的 dbN 目录）
+      - 某个库缺 video.db / image.db（用户删库文件但 config.json 还在）
+    文件系统抖动/权限异常由调用方兜住，这里不吞异常。
+    """
+    if not os.path.isdir(root):
+        return True
+    libs = list_all(root)
+    if not libs:
+        return True
+    for lib in libs:
+        d = os.path.join(root, lib["id"])
+        if not os.path.exists(os.path.join(d, "video.db")):
+            return True
+        if not os.path.exists(os.path.join(d, "image.db")):
+            return True
+    return False
+
+
+def ensure_user_library(ctx: dict) -> None:
+    """为已激活的用户上下文准备数据根（幂等、线程安全、可自愈）。
+
+    目录骨架由控制台统一创建（console/server/userdata.py 的 APP_DIRS），这里
+    只在目录不存在/为空时兜底 makedirs 并做首次引导，不删任何目录。
+
+    _ready 只是「本进程引导过」的加速标记，不是真相：命中时仍做一次廉价检查，
+    数据根被清空（junction 被替换/目录被删）时重新引导并刷新 _ready，否则后续
+    请求会撞 sqlite3 "unable to open database file"。检查或引导失败只 warning，
+    不把异常抛给请求（下次请求会自然重试）。
+    """
+    root = os.path.normpath(ctx["data_dir"])
+    key = _root_key(root)
+    with _registry_lock:
+        if key in _ready:
+            try:
+                stale = root_needs_bootstrap(root)
+            except Exception:
+                _log.warning("检查用户数据根失败（按就绪处理）: %s", root, exc_info=True)
+                stale = False
+            if stale:
+                _log.warning("用户数据根缺失/被清空，重新引导: %s", root)
+                _ready.discard(key)
+                # 清掉内存里的「当前库」，否则 _ensure_loaded 会直接返回旧 dbN 路径
+                _state(root).update({"id": "", "name": "", "path": "", "type": "video"})
+                # 同一路径可能已被换成另一个物理目录（junction 被替换）：缓存的
+                # engine 仍连着旧文件，不释放的话 create_all 会误判「表已存在」而
+                # 不建新库文件。这里只释放该数据根下的 engine。
+                try:
+                    from components.database.session import dispose_engines
+                    dispose_engines(os.path.join(root, ""))
+                except Exception:
+                    _log.warning("释放旧 engine 失败: %s", root, exc_info=True)
+        if key not in _ready:
+            try:
+                _init_data_root(root)
+            except Exception:
+                _log.warning("引导用户数据根失败（下次请求重试）: %s", root, exc_info=True)
+            else:
+                _ready.add(key)
+        _ensure_loaded(root)
+
+
+# ═══════════════════════════════════════ 自动加载 ═══
+
+def _ensure_loaded(root: str | None = None):
+    """恢复某个数据根上次打开的库；失败时静默回退到第一个库。"""
+    base = os.path.normpath(root or data_dir())
+    if _state(base)["id"]:
+        return
+    last_id = _read_last_id(base)
+    libs = list_all(base)
     if not libs:
         return
     target = last_id if last_id and any(l["id"] == last_id for l in libs) else libs[0]["id"]
     try:
-        switch(target)
+        switch(target, base)
     except Exception as e:
-        _log.warning("自动恢复上次打开的库失败: %s", e)
+        _log.warning("自动恢复上次打开的库失败 (%s): %s", base, e)
 
 
 _ensure_loaded()
