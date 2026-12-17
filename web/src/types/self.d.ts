@@ -1,4 +1,4 @@
-// 自研公共库 D:\code\third_party\self 的模块声明（vite alias @self）
+// 自研公共库 web-server\components\self 的模块声明（vite alias @self）
 
 declare module '@self/wallpaper/wallpaper-engine.js' {
   export interface WallpaperItem {

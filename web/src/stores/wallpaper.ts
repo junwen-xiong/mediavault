@@ -7,7 +7,7 @@ import {
 import { MV_BASE } from '@/api/client'
 
 /**
- * 壁纸引擎（公共组件 D:\code\third_party\self\wallpaper）。
+ * 壁纸引擎（公共组件 web-server\components\self\wallpaper）。
  *
  * 渲染、切换、持久化（服务端 /api/wallpaper + localStorage）全部由公共组件负责；
  * 本 store 只做三件事：

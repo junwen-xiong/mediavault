@@ -8,9 +8,9 @@ import 'element-plus/theme-chalk/dark/css-vars.css'
 import '@ui/index.css'
 // 本工程覆盖：调色板、字体、局部样式
 import './style.css'
-// 跨工程公共 UI 皮肤（D:\code\third_party\self\ui）
+// 跨工程公共 UI 皮肤（web-server\components\self\ui）
 import '@self/index.css'
-// 公共壁纸组件样式（D:\code\third_party\self\wallpaper）
+// 公共壁纸组件样式（web-server\components\self\wallpaper）
 import '@self/wallpaper/wallpaper.css'
 
 // Element Plus 的 dark 变量挂在 html.dark 上，首屏前就加上，避免闪白

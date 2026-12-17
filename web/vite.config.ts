@@ -9,8 +9,8 @@ import { fileURLToPath, URL } from 'node:url'
 // 跨工程公用的 UI 基座（D:\code\_shared\ui-foundation）
 // 仓库搬到 D:\code\Server\MediaVault 后相对层级深了一层，这里按 ../../../ 解析
 const sharedUi = fileURLToPath(new URL('../../../_shared/ui-foundation', import.meta.url))
-// 跨工程自研公共组件库：D:\code\third_party\self（直接引用，不复制）
-const selfPkg = fileURLToPath(new URL('../../../third_party/self', import.meta.url))
+// 跨工程自研公共组件库：web-server/components/self（直接引用，不复制）
+const selfPkg = fileURLToPath(new URL('../../../components/self', import.meta.url))
 const webRoot = fileURLToPath(new URL('.', import.meta.url))
 
 export default defineConfig({
