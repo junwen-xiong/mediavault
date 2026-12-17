@@ -1,5 +1,5 @@
-// 共享库模块声明：壁纸在 web-server\components\platform\web\wallpaper_engine（alias @platform），
-// 玻璃皮肤在 web-server\components\self（alias @self）
+// 共享库模块声明：壁纸在 web-server/components/platform/web/wallpaper_engine，
+// 玻璃皮肤在 web-server/components/platform/web/glass（alias @platform）
 
 declare module '@platform/wallpaper_engine/wallpaper-engine.js' {
   export interface WallpaperItem {
@@ -93,4 +93,4 @@ declare module '@platform/wallpaper_engine/wallpaper-picker.js' {
 }
 
 declare module '@platform/wallpaper_engine/wallpaper.css'
-declare module '@self/ui/glass.css'
+declare module '@platform/glass/glass.css'

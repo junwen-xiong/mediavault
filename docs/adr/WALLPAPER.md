@@ -13,7 +13,7 @@
 | `components/server/routes_we.py` | 下方所有 `/api/we/*` 路由 |
 | `components/server/routes_api.py` | `/api/wallpaper` 保存/读取 `kind` |
 | `web/src/api/we.ts` | 前端 `WeItem` 增加 `url`/`preview_url`；`itemUrl()` 优先用宿主给的 `url`（高清封面） |
-| `web/src/types/self.d.ts` | 共享壁纸组件（`@platform/wallpaper_engine`）与玻璃皮肤（`@self`）模块声明 |
+| `web/src/types/platform.d.ts` | 共享壁纸组件（`@platform/wallpaper_engine`）与玻璃皮肤（`@platform/glass/glass.css`）模块声明 |
 | `tests/test_wallpaper_engine.py`、`tests/test_workshop.py` | 单测（临时目录 + 内联 HTML，不访问网络） |
 
 ## 接口（全部在 AuthMiddleware 之后，需要登录；同源 iframe 会带 Cookie）
