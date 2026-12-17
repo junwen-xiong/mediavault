@@ -29,7 +29,7 @@ _CACHE_HEADERS = {"Cache-Control": "public, max-age=3600"}
 def _webwallgl_adapter_dir() -> Path:
     """实时渲染适配页目录。
 
-    默认用同工作区的第三方 fork（D:\\code\\third_party\\webwallgl\\integration\\renderer），
+    默认用同工作区的第三方 fork（web-server/third_party/webwallgl/integration/renderer），
     可用 MV_WEBWALLGL_DIR 覆盖；目录不存在时路由返回 404（其余功能不受影响）。
     """
     override = os.environ.get("MV_WEBWALLGL_DIR")
