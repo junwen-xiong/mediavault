@@ -17,7 +17,7 @@ from pathlib import Path
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import JSONResponse, FileResponse
 
-from platform_backend.wallpaper import cover as wallpaper_cover, engine as we, workshop
+from wallpaper_engine import cover as wallpaper_cover, scanner as we, workshop
 from components.server.config import log
 from components.server.helpers import _guess_mime, _serve_file
 
