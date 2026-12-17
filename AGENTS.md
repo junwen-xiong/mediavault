@@ -648,4 +648,11 @@ python -m pytest tests -q                            # 全量回归（376 项：
   `wallpaper_engine`（`D:\code\web-server\components\platform\backend\wallpaper_engine\`，
   经 site-packages 的 `platform-backend.pth` 入 sys.path）；本仓 `components/server/routes_we.py`
   只做路由。环境变量新名优先（`WEBWALLGL_DIR`/`NODE_BIN`/`WE_COVER_DIR`），旧 `MV_*` 名保留兼容。
-- 详细说明见 `docs/WALLPAPER.md`；测试：`python -m pytest tests/test_wallpaper_engine.py tests/test_workshop.py -q`。Steam 在当前主机不可达，工坊真实搜索会返回 502（解析逻辑有离线单测）；下载需配置外部下载器。
+- 详细说明见 `docs/adr/WALLPAPER.md`；测试：`python -m pytest tests/test_wallpaper_engine.py tests/test_workshop.py -q`。Steam 在当前主机不可达，工坊真实搜索会返回 502（解析逻辑有离线单测）；下载需配置外部下载器。
+
+## 文档管理（2026-12-17）
+
+- `docs/` 只有两个目录：`docs/adr/`（决策/设计思路「票据」，模板 `adr/TEMPLATE.md`）与
+  `docs/skill/`（角色/技能定义：每个 skill 一个目录 + `SKILL.md`，索引 `skill/README.md`）
+- 原 `.claude/` 已删除：`hls.md`/`video.md` → `docs/adr/`；16 个角色定义 → `docs/skill/<name>/SKILL.md`；
+  `settings.json`（含明文 API key）已删——该 key 在 git 历史里，需去控制台吊销重签
