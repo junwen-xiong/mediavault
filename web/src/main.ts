@@ -4,7 +4,7 @@ import App from './App.vue'
 import router from './router'
 // Element Plus：暗色 CSS 变量（组件本身按需引入）
 import 'element-plus/theme-chalk/dark/css-vars.css'
-// 跨工程公用基座（D:\code\_shared\ui-foundation）：默认 token + base + Element 映射
+// 跨工程公用基座（web-server/components/ui-foundation）：默认 token + base + Element 映射
 import '@ui/index.css'
 // 本工程覆盖：调色板、字体、局部样式
 import './style.css'

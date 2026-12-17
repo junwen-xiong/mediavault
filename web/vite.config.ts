@@ -6,9 +6,8 @@ import Components from 'unplugin-vue-components/vite'
 import { ElementPlusResolver } from 'unplugin-vue-components/resolvers'
 import { fileURLToPath, URL } from 'node:url'
 
-// 跨工程公用的 UI 基座（D:\code\_shared\ui-foundation）
-// 仓库搬到 D:\code\Server\MediaVault 后相对层级深了一层，这里按 ../../../ 解析
-const sharedUi = fileURLToPath(new URL('../../../_shared/ui-foundation', import.meta.url))
+// 跨工程公用的 UI 基座（web-server/components/ui-foundation）
+const sharedUi = fileURLToPath(new URL('../../../components/ui-foundation', import.meta.url))
 // 跨工程自研公共组件库：web-server/components/self（直接引用，不复制）
 const selfPkg = fileURLToPath(new URL('../../../components/self', import.meta.url))
 const webRoot = fileURLToPath(new URL('.', import.meta.url))

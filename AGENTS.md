@@ -534,8 +534,7 @@ ffmpeg -i src -c:v libx264 -preset ultrafast -crf 23 -c:a aac -b:a 128k -movflag
 - HLS 播放列表（`/stream/{vid}` 的 m3u8 与 `/hls/{vid}/*.m3u8`）里的分片行是绝对路径 `/hls/...`，
   有 `PUBLIC_PREFIX` 时按行补成 `/mediavault/hls/...` 再返回（`routes_stream.py`），否则分片会 404
 - `GET /api/session` 给前端路由守卫用：带控制台 cookie 时返回 `{"ok":true,"authed":true}`
-- 构建坑：`web/vite.config.ts` 的 `sharedUi` 是 `../../../_shared/ui-foundation`（仓库搬到 `D:\code\Server\MediaVault`
-  后比原来深一层）；`npm run build` 产出必须保持 `/mediavault/` base，改回 `/` 会导致网关下白屏
+- 构建坑：`web/vite.config.ts` 的 `sharedUi` 是 `../../../components/ui-foundation`（相对工作区根）；`npm run build` 产出必须保持 `/mediavault/` base，改回 `/` 会导致网关下白屏
 
 ## 按用户隔离数据根（2026-12-12）
 
@@ -645,7 +644,7 @@ python -m pytest tests -q                            # 全量回归（376 项：
 - 共享组件 `D:\code\third_party\self\wallpaper`（独立 git 仓库，分支 `feat/wallpaper-live-render`）：P0 修复；可选 WebWallGL 实时场景（`live: true`）；工坊模块 `wallpaper-workshop.js`。接入速查：`D:\code\third_party\self\wallpaper\INTEGRATION.md`。
 - MediaVault 新增接口：`/api/we/cover/{id}`（场景高清静态图）、`/api/we/scene/{id}/{asset}`（场景工程文件）、`/api/we/live/` 与 `/api/we/live/{asset}`（WebWallGL 适配页）、`/api/we/workshop/search`、`/api/we/workshop/download`；`/api/we/list` 给场景项补 `url=/api/we/cover/{id}` 和 `preview_url`；`/api/wallpaper` 增加 `kind`。全部在 `AuthMiddleware` 之后。
 - **后端实现已外移（2026-12-17）**：WE 扫描 / 封面提取 / 工坊搜索下载三个模块已抽入共享包
-  `wallpaper_engine`（`D:\code\web-server\components\platform\backend\wallpaper_engine\`，
+  `wallpaper_engine`（`components/platform/backend/wallpaper_engine/`（相对工作区根），
   经 site-packages 的 `platform-backend.pth` 入 sys.path）；本仓 `components/server/routes_we.py`
   只做路由。环境变量新名优先（`WEBWALLGL_DIR`/`NODE_BIN`/`WE_COVER_DIR`），旧 `MV_*` 名保留兼容。
 - 详细说明见 `docs/adr/WALLPAPER.md`；测试：`python -m pytest tests/test_wallpaper_engine.py tests/test_workshop.py -q`。Steam 在当前主机不可达，工坊真实搜索会返回 502（解析逻辑有离线单测）；下载需配置外部下载器。

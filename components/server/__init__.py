@@ -1,2 +1,11 @@
 """MediaVault Web 服务 — FastAPI + Jinja2"""
+import sys
+from pathlib import Path
+
+# 共享后端组件（web-server/components/platform/backend）：按相对位置入 sys.path，
+# 不依赖 site-packages 里的绝对路径安装（工作区整体搬走也能用）
+_BACKEND = Path(__file__).resolve().parents[4] / "components" / "platform" / "backend"
+if str(_BACKEND) not in sys.path:
+    sys.path.insert(0, str(_BACKEND))
+
 from components.server.app import app, main
