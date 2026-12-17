@@ -644,6 +644,8 @@ python -m pytest tests -q                            # 全量回归（376 项：
 
 - 共享组件 `D:\code\third_party\self\wallpaper`（独立 git 仓库，分支 `feat/wallpaper-live-render`）：P0 修复；可选 WebWallGL 实时场景（`live: true`）；工坊模块 `wallpaper-workshop.js`。接入速查：`D:\code\third_party\self\wallpaper\INTEGRATION.md`。
 - MediaVault 新增接口：`/api/we/cover/{id}`（场景高清静态图）、`/api/we/scene/{id}/{asset}`（场景工程文件）、`/api/we/live/` 与 `/api/we/live/{asset}`（WebWallGL 适配页）、`/api/we/workshop/search`、`/api/we/workshop/download`；`/api/we/list` 给场景项补 `url=/api/we/cover/{id}` 和 `preview_url`；`/api/wallpaper` 增加 `kind`。全部在 `AuthMiddleware` 之后。
-- 新模块：`components/wallpaper_cover.py`（调用 `third_party/webwallgl/integration/tools/extract-cover.mjs` + `@webwallgl/core` 从 scene.pkg 提取最大贴图；缓存 `%TEMP%/mv-we-covers`）；`components/workshop.py`（Steam 工坊 SSR 解析 + `WORKSHOP_DOWNLOAD_CMD` 外部下载器挂钩）；`components/wallpaper_engine.py::scene_file`。
-- 环境变量：`MV_WEBWALLGL_DIR`、`MV_NODE`、`MV_WE_COVER_DIR`、`WORKSHOP_DOWNLOAD_CMD`。
+- **后端实现已外移（2026-12-17）**：WE 扫描 / 封面提取 / 工坊搜索下载三个模块已抽入共享包
+  `platform-backend`（`D:\code\web-server\components\platform\backend\platform_backend\wallpaper\`，
+  经 site-packages 的 `platform-backend.pth` 入 sys.path）；本仓 `components/server/routes_we.py`
+  只做路由。环境变量新名优先（`WEBWALLGL_DIR`/`NODE_BIN`/`WE_COVER_DIR`），旧 `MV_*` 名保留兼容。
 - 详细说明见 `docs/WALLPAPER.md`；测试：`python -m pytest tests/test_wallpaper_engine.py tests/test_workshop.py -q`。Steam 在当前主机不可达，工坊真实搜索会返回 502（解析逻辑有离线单测）；下载需配置外部下载器。

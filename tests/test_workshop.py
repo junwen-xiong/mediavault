@@ -1,5 +1,5 @@
 """components/workshop.py — 工坊 HTML 解析 / URL / 下载挂钩测试（不发真实网络请求）。"""
-from components import workshop
+from platform_backend.wallpaper import workshop
 
 
 SAMPLE_HTML = """

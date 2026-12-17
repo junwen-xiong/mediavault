@@ -12,7 +12,7 @@ import uuid
 
 import pytest
 
-from components import wallpaper_engine as we
+from platform_backend.wallpaper import engine as we
 
 
 @pytest.fixture(autouse=True)
