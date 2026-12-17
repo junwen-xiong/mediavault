@@ -15,7 +15,8 @@ def _start_fastapi():
     import uvicorn
     from components.server.app import app
     _web_server = uvicorn.Server(uvicorn.Config(
-        app, host="0.0.0.0", port=8000, log_level="warning"))
+        app, host=os.environ.get("MV_HOST", "127.0.0.1"), port=8000,
+        log_level="warning"))
     try:
         _web_server.run()
     finally:

@@ -29,7 +29,7 @@ class LogMiddleware(BaseHTTPMiddleware):
             raise
 
 # ── 鉴权中间件 ──
-from components.server.auth import _check_auth
+from components.server.auth import _check_auth_async, _console_user
 
 # 白名单: 登录/健康检查 + SPA 静态资源（页面登录由前端路由守卫处理）
 _AUTH_WHITELIST_EXACT = {"/api/login", "/api/ping", "/", "/login", "/index.html"}
@@ -44,7 +44,7 @@ class AuthMiddleware(BaseHTTPMiddleware):
             or path.startswith(_AUTH_WHITELIST_PREFIX)
         ):
             return await call_next(request)
-        if _check_auth(request):  # 未设密码时恒为 True
+        if await _check_auth_async(request):  # 未设密码时恒为 True
             return await call_next(request)
         if path.startswith("/api"):
             return JSONResponse({"ok": False, "error": "未登录"}, status_code=401)
@@ -110,6 +110,8 @@ app.add_middleware(AuthMiddleware)
 # ── 用户隔离中间件（最外层） ──
 # 控制台网关转发时注入 X-Console-User: <username>，据此把请求级数据根切到
 # <CONSOLE_USER_DIR>/<username>/mediavault/。无该头 = 旧的全局数据根行为。
+# 该头只在「控制台会话验签通过且已验证用户名 == 头里的用户名」时才被信任：
+# 后端端口若可直连，仅凭本服务密码会话或别人的控制台会话都不能切换数据根。
 # 用裸 ASGI 而不是 BaseHTTPMiddleware：contextvar 要覆盖整个请求（含流式响应），
 # BaseHTTPMiddleware 在内部 task group 里跑 call_next 可能丢上下文。
 
@@ -135,6 +137,15 @@ class UserContextMiddleware:
         if not userctx.validate(username):
             resp = JSONResponse({"ok": False, "error": "invalid X-Console-User"},
                                 status_code=400)
+            return await resp(scope, receive, send)
+
+        # 请求头只有在控制台会话验签通过且用户名一致时才可信。控制台验签是阻塞
+        # 网络调用，放线程池执行；不一致/无会话直接 403，不静默回退到全局数据根。
+        console_user = await run_in_threadpool(_console_user, Request(scope, receive))
+        if not console_user or console_user != username:
+            resp = JSONResponse(
+                {"ok": False, "error": "X-Console-User 未通过控制台会话校验"},
+                status_code=403)
             return await resp(scope, receive, send)
 
         ctx = userctx.resolve(username)
@@ -227,7 +238,7 @@ if os.path.isdir(_spa_dir):
 # ── 启动 ──
 def main():
     from components import library
-    host = os.environ.get("MV_HOST", "0.0.0.0")
+    host = os.environ.get("MV_HOST", "127.0.0.1")
     port = int(os.environ.get("MV_PORT", "8000"))
     cur = library.current()
     _slog(f"SERVER START library={cur['name']} path={cur['path']}")

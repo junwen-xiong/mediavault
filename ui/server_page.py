@@ -450,7 +450,8 @@ class ServerPage(QWidget):
             # 手动启动
             import uvicorn
             from components.server.app import app
-            cfg = uvicorn.Config(app, host="0.0.0.0", port=8000, log_level="warning")
+            cfg = uvicorn.Config(app, host=os.environ.get("MV_HOST", "127.0.0.1"),
+                                 port=8000, log_level="warning")
             self._uvicorn_srv = uvicorn.Server(cfg)
             self._server_thread = threading.Thread(
                 target=self._uvicorn_srv.run, daemon=True)

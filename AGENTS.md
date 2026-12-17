@@ -517,7 +517,7 @@ ffmpeg -i src -c:v libx264 -preset ultrafast -crf 23 -c:a aac -b:a 128k -movflag
 
 ## 控制台单点登录（2026-12-12）
 
-- 同主机上控制台（`D:\code\Server\console`，8300）登录后，浏览器会带着 `console_session` cookie 访问本服务；
+- 同主机上控制台（`apps/console`，8300）登录后，浏览器会带着 `console_session` cookie 访问本服务；
   `components/server/auth.py::_check_auth` 在没有 `mv_token` 时把该 cookie 转给控制台
   `GET /api/auth/verify` 校验（20s 缓存），通过即视为已登录。环境变量 `MV_CONSOLE_VERIFY` 可改地址，置空则关闭
 - 原密码（`server_password`/`MV_PASSWORD`）仍是兜底：控制台不可用时照旧使用
@@ -613,7 +613,8 @@ ffmpeg -i src -c:v libx264 -preset ultrafast -crf 23 -c:a aac -b:a 128k -movflag
 ### 测试
 
 ```powershell
-cd D:\code\Server\MediaVault
+# 从 web-server 工作区根执行
+cd apps/mediavault
 python -m pytest tests/test_user_isolation.py -q     # 校验/引导/两用户隔离/并发不串库/HTTP 头/startup seed
 python -m pytest tests -q                            # 全量回归（376 项：367 passed / 13 skipped）
 ```
@@ -641,11 +642,11 @@ python -m pytest tests -q                            # 全量回归（376 项：
 
 ## 壁纸 / Wallpaper Engine（2026-12-16）
 
-- 共享组件 `D:\code\third_party\self\wallpaper`（独立 git 仓库，分支 `feat/wallpaper-live-render`）：P0 修复；可选 WebWallGL 实时场景（`live: true`）；工坊模块 `wallpaper-workshop.js`。接入速查：`D:\code\third_party\self\wallpaper\INTEGRATION.md`。
+- 共享组件 `components/self/wallpaper`（在 `components/self` 仓内，分支 `feat/wallpaper-live-render`）：P0 修复；可选 WebWallGL 实时场景（`live: true`）；工坊模块 `wallpaper-workshop.js`。接入速查：`components/self/wallpaper/INTEGRATION.md`。
 - MediaVault 新增接口：`/api/we/cover/{id}`（场景高清静态图）、`/api/we/scene/{id}/{asset}`（场景工程文件）、`/api/we/live/` 与 `/api/we/live/{asset}`（WebWallGL 适配页）、`/api/we/workshop/search`、`/api/we/workshop/download`；`/api/we/list` 给场景项补 `url=/api/we/cover/{id}` 和 `preview_url`；`/api/wallpaper` 增加 `kind`。全部在 `AuthMiddleware` 之后。
 - **后端实现已外移（2026-12-17）**：WE 扫描 / 封面提取 / 工坊搜索下载三个模块已抽入共享包
   `wallpaper_engine`（`components/platform/backend/wallpaper_engine/`（相对工作区根），
-  经 site-packages 的 `platform-backend.pth` 入 sys.path）；本仓 `components/server/routes_we.py`
+  由本仓包入口 `components/server/__init__.py` 按相对位置入 sys.path，不依赖 .pth）；本仓 `components/server/routes_we.py`
   只做路由。环境变量新名优先（`WEBWALLGL_DIR`/`NODE_BIN`/`WE_COVER_DIR`），旧 `MV_*` 名保留兼容。
 - 详细说明见 `docs/adr/WALLPAPER.md`；测试：`python -m pytest tests/test_wallpaper_engine.py tests/test_workshop.py -q`。Steam 在当前主机不可达，工坊真实搜索会返回 502（解析逻辑有离线单测）；下载需配置外部下载器。
 

@@ -6,3 +6,22 @@ uvicorn
 jinja2
 aiofiles
 python-multipart
+
+# Qt 桌面端（main_qt.py / main_all.py / ui/ / components/config.py）与 Qt 测试
+PySide6
+# 图片处理（components/image/scanner.py、ui/server_page.py）
+pillow
+# 控制台彩色日志（log/handler.py）
+colorama
+# ORM（components/models.py、components/database/session.py 直接 import）
+sqlmodel
+sqlalchemy
+# ffmpeg 的 Python 绑定（components/transcode.py、components/server/routes_stream.py：import ffmpeg）
+ffmpeg-python
+# Web 服务直接导入（components/server/app.py、components/server/auth.py）
+starlette
+# 测试：pytest；fastapi.testclient（TestClient）需要 httpx
+pytest
+httpx
+
+# 非 pip 依赖：系统需有 ffmpeg / ffprobe（PATH 或 FFMPEG_PATH）

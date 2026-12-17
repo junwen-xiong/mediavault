@@ -2,7 +2,8 @@
 
 隔离规则（见 MediaVault/AGENTS.md「按用户隔离数据根」）：
   - 无 X-Console-User 头 → 旧全局数据根（D:\\ProgramData\\MediaVault）
-  - 有头 → <CONSOLE_USER_DIR>/<用户名>/mediavault/（默认 E:\\User）
+  - 有头 → 必须经控制台会话验签且用户名一致，
+    <CONSOLE_USER_DIR>/<用户名>/mediavault/（默认 E:\\User）
   - 并发请求各自一份 contextvar 状态，不能串库
 
 本文件所有用例把全局数据根与 CONSOLE_USER_DIR 都指到 tmp_path，
@@ -14,6 +15,7 @@ import os
 import shutil
 import subprocess
 import threading
+import time
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
@@ -238,11 +240,36 @@ def test_concurrent_users_do_not_cross_talk(iso_env, tmp_path):
 
 # ═══════════════════════════════════════ HTTP 层 ═══
 
+def _console_headers(name: str, token: str | None = None) -> dict[str, str]:
+    """模拟控制台网关：X-Console-User 头 + 对应登录会话的 console_session cookie。
+
+    token 默认用 ``tok-<name>``（测试里的假验签把它映射回 name）。
+    """
+    return {
+        "X-Console-User": name,
+        "Cookie": f"console_session={token if token is not None else f'tok-{name}'}",
+    }
+
+
 @pytest.fixture()
 def api(iso_env, monkeypatch):
-    """TestClient；绕过服务密码（AuthMiddleware 直接读 auth 模块里的名字）。"""
+    """TestClient；绕过服务密码，并注入零网络的假控制台验签。
+
+    只替换网络层 ``_verify_console_token``（控制台 /api/auth/verify 的返回），
+    ``_console_user`` 的 20s 缓存与用户名比较仍走真实实现。
+    """
     import components.server.auth as auth_mod
     monkeypatch.setattr(auth_mod, "_server_password", "")
+    monkeypatch.setattr(auth_mod, "_sso_cache", {})
+
+    def fake_verify_console_token(token: str) -> str:
+        from components import userctx
+        if token.startswith("tok-"):
+            name = token[4:]
+            return name if userctx.validate(name) else ""
+        return ""
+
+    monkeypatch.setattr(auth_mod, "_verify_console_token", fake_verify_console_token)
     from fastapi.testclient import TestClient
     from components.server.app import app
     return TestClient(app)
@@ -260,8 +287,9 @@ def test_http_session_reports_user(iso_env, api):
     r = api.get("/api/session")
     assert r.status_code == 200
     assert r.json()["isolated"] is False
-    r = api.get("/api/session", headers={"X-Console-User": "alice"})
-    assert r.status_code == 200
+    # 用户名头 + 已验签且一致的控制台会话 → 隔离到该用户
+    r = api.get("/api/session", headers=_console_headers("alice"))
+    assert r.status_code == 200, r.text
     body = r.json()
     assert body["isolated"] is True
     assert body["user"] == "alice"
@@ -271,6 +299,110 @@ def test_http_rejects_bad_header(iso_env, api):
     for bad in ("..", "a/b", "a\\b"):
         r = api.get("/api/session", headers={"X-Console-User": bad})
         assert r.status_code == 400, (bad, r.text)
+        # 非法用户名先于会话校验被拒（不接受任何凭据把它「修好」）
+        r = api.get("/api/session", headers=_console_headers(bad))
+        assert r.status_code == 400, (bad, r.text)
+
+
+def test_http_rejects_unverified_console_header(iso_env, api):
+    """有头但无控制台会话、会话无效、或是别人的会话：一律 403，不能落回全局根。"""
+    _make_lib(iso_env["library"], iso_env["media"], "globallib")
+    from components.database import video as vdb
+    vdb.add_one(os.path.join(iso_env["media"], "video", "a", "globalonly.mp4"),
+                "md5-global")
+
+    # 没有任何 console_session
+    r = api.get("/api/videos", params={"search": "media"},
+                headers={"X-Console-User": "alice"})
+    assert r.status_code == 403, r.text
+    assert r.json()["ok"] is False
+
+    # 无效 / 过期的会话 token
+    r = api.get("/api/videos", params={"search": "media"},
+                headers=_console_headers("alice", token="not-a-session"))
+    assert r.status_code == 403, r.text
+
+    # 自己的合法会话，但头写的是别人的用户名（经典冒充）
+    r = api.get("/api/videos", params={"search": "media"},
+                headers=_console_headers("alice", token="tok-bob"))
+    assert r.status_code == 403, r.text
+    # 反过来也不行
+    r = api.get("/api/videos", params={"search": "media"},
+                headers=_console_headers("bob", token="tok-alice"))
+    assert r.status_code == 403, r.text
+
+    # 被拒的请求没有引导/创建任何用户数据根，也没有静默落回全局根
+    assert not os.path.exists(os.path.join(iso_env["users"], "alice"))
+    assert not os.path.exists(os.path.join(iso_env["users"], "bob"))
+    assert vdb.get_by_md5("md5-global") is not None
+
+
+def test_verify_console_token_reads_username(monkeypatch):
+    """控制台 /api/auth/verify 的响应解析：取 user.username，失败一律空串（不联网）。"""
+    import components.server.auth as auth_mod
+    monkeypatch.setattr(auth_mod, "CONSOLE_VERIFY_URL",
+                        "http://console.invalid/api/auth/verify")
+
+    class FakeResponse:
+        def __init__(self, payload: dict):
+            self.status = 200
+            self._body = json.dumps(payload).encode("utf-8")
+
+        def read(self) -> bytes:
+            return self._body
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+    def fake_urlopen(req, timeout=0):
+        assert req.full_url == "http://console.invalid/api/auth/verify"
+        assert req.get_header("Cookie") == "console_session=tok-1"
+        return FakeResponse({"ok": True, "user": {"username": "alice"}})
+
+    monkeypatch.setattr(auth_mod.urllib.request, "urlopen", fake_urlopen)
+    assert auth_mod._verify_console_token("tok-1") == "alice"
+
+    for payload in ({"ok": False, "user": {"username": "alice"}}, {"ok": True}):
+        monkeypatch.setattr(auth_mod.urllib.request, "urlopen",
+                            lambda req, timeout=0, p=payload: FakeResponse(p))
+        assert auth_mod._verify_console_token("tok-1") == ""
+
+
+def test_http_password_session_cannot_spoof_console_header(iso_env, api, monkeypatch):
+    """仅凭 MediaVault 自己的 mv_token 会话，不能借 X-Console-User 切到别人的数据根。"""
+    import components.server.auth as auth_mod
+    monkeypatch.setattr(auth_mod, "_server_password", "secret")
+    monkeypatch.setitem(auth_mod._sessions, "pw-session", time.time() + 3600)
+
+    # 密码会话 + 无头：仍然走旧全局模式（行为不变）
+    r = api.get("/api/session", headers={"Cookie": "mv_token=pw-session"})
+    assert r.status_code == 200, r.text
+    assert r.json()["authed"] is True
+    assert r.json()["isolated"] is False
+
+    # 密码会话 + 自选头：没有控制台会话可验证 → 403
+    r = api.get("/api/session",
+                headers={"X-Console-User": "alice", "Cookie": "mv_token=pw-session"})
+    assert r.status_code == 403, r.text
+
+    # 密码会话 + 别人的控制台会话 + 别人的头：仍要 403
+    r = api.get("/api/session", headers={
+        "X-Console-User": "alice",
+        "Cookie": "mv_token=pw-session; console_session=tok-bob",
+    })
+    assert r.status_code == 403, r.text
+
+    # 密码会话 + 与头一致的控制台会话：放行且隔离到该用户
+    r = api.get("/api/session", headers={
+        "X-Console-User": "alice",
+        "Cookie": "mv_token=pw-session; console_session=tok-alice",
+    })
+    assert r.status_code == 200, r.text
+    assert r.json()["user"] == "alice"
+    assert r.json()["isolated"] is True
 
 
 def test_http_header_selects_data_root(iso_env, api):
@@ -288,12 +420,14 @@ def test_http_header_selects_data_root(iso_env, api):
     assert [it["md5"] for it in glob["items"]] == ["md5-global"]
 
     r = api.get("/api/videos", params={"search": "alice"},
-                headers={"X-Console-User": "alice"})
+                headers=_console_headers("alice"))
+    assert r.status_code == 200, r.text
     alice = r.json()
     assert [it["md5"] for it in alice["items"]] == ["md5-alice-only"]
 
     r = api.get("/api/videos", params={"search": "bob"},
-                headers={"X-Console-User": "bob"})
+                headers=_console_headers("bob"))
+    assert r.status_code == 200, r.text
     bob = r.json()
     assert [it["md5"] for it in bob["items"]] == ["md5-bob-only"]
 
@@ -305,8 +439,8 @@ def test_http_concurrent_requests_stay_isolated(iso_env, api):
     rounds = 15
 
     def hit(name: str, i: int):
-        r = api.get("/api/videos", params={"search": "media"}, headers={
-            "X-Console-User": name})
+        r = api.get("/api/videos", params={"search": "media"},
+                    headers=_console_headers(name))
         assert r.status_code == 200, r.text
         items = r.json()["items"]
         md5s = {it["md5"] for it in items}
