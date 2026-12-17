@@ -21,7 +21,20 @@ select = [
 ]
 ignore = [
     "E501",  # 行长交给 formatter
+    # 遗留代码大量使用 `if cond: return`（E701，68 处）与 `a = 1; b = 2`（E702，199 处）
+    # 单行写法；纯风格问题，逐处拆分是高风险大改，暂整体忽略（新代码请勿效仿）。
+    "E701",
+    "E702",
 ]
+
+[tool.ruff.lint.per-file-ignores]
+# PySide6 事件处理/虚函数重写必须保持 Qt 的 camelCase 命名（按名字调用/重写）
+"ui/main_window.py" = ["N802", "N803"]
+"ui/title_bar.py" = ["N802"]
+"ui/widgets/import_progress_dialog.py" = ["N802"]
+"ui/widgets/tag_picker.py" = ["N802"]
+# 模拟 Qt 对象（QNetworkReply）接口的测试桩方法名必须保持 readAll/deleteLater
+"tests/test_server_page.py" = ["N802"]
 
 [tool.ruff.lint.isort]
 known-first-party = ["components", "ui", "log", "tests"]

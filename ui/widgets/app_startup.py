@@ -7,12 +7,16 @@
 """
 
 import os
-from PySide6.QtWidgets import (
-    QDialog, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
-    QMessageBox, QFrame,
-)
+
 from PySide6.QtCore import Qt
-from ui.styles import C
+from PySide6.QtWidgets import (
+    QDialog,
+    QFrame,
+    QLabel,
+    QMessageBox,
+    QPushButton,
+    QVBoxLayout,
+)
 
 
 def check_data_dir(path: str) -> bool:
@@ -21,10 +25,10 @@ def check_data_dir(path: str) -> bool:
         return False
     for fn in os.listdir(path):
         d = os.path.join(path, fn)
-        if fn.startswith("db") and os.path.isdir(d):
-            if os.path.exists(os.path.join(d, "video.db")) or \
-               os.path.exists(os.path.join(d, "image.db")):
-                return True
+        if fn.startswith("db") and os.path.isdir(d) and (
+                os.path.exists(os.path.join(d, "video.db"))
+                or os.path.exists(os.path.join(d, "image.db"))):
+            return True
     return False
 
 
@@ -35,7 +39,7 @@ class StartupDialog(QDialog):
         super().__init__(parent)
         self.setWindowTitle("MediaVault")
         self.setFixedSize(440, 320)
-        self.setStyleSheet(f"QDialog {{ background-color: #0a0e17; }}")
+        self.setStyleSheet("QDialog { background-color: #0a0e17; }")
         self.setWindowFlags(self.windowFlags() & ~Qt.WindowContextHelpButtonHint)
 
         layout = QVBoxLayout(self)
@@ -107,9 +111,7 @@ class StartupDialog(QDialog):
 
     def _on_launch(self):
         """启动前校验当前库是否有效。"""
-        from components.library import current, DATA_DIR
-        cur = current()
-        lib_dir = os.path.join(DATA_DIR, cur.get("id", ""))
+        from components.library import DATA_DIR
         if not check_data_dir(DATA_DIR):
             QMessageBox.warning(
                 self, "库无效",

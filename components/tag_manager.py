@@ -18,11 +18,18 @@ export_json / import_json），实现统一委托给 components.tagger，
   import_json(path) → int
 """
 
-import os, json, logging
+import json
+import logging
+import os
 
 from components.tagger import (
-    tag_list, tag_search, tag_create, tag_update, tag_delete,
-    merge_tags, tag_usage_stats,
+    merge_tags,
+    tag_create,
+    tag_delete,
+    tag_list,
+    tag_search,
+    tag_update,
+    tag_usage_stats,
 )
 
 _log = logging.getLogger("tag_manager")
@@ -84,7 +91,7 @@ def import_json(path: str) -> int:
     """从 JSON 导入标签。返回导入数。"""
     if not os.path.exists(path):
         return 0
-    with open(path, "r", encoding="utf-8") as f:
+    with open(path, encoding="utf-8") as f:
         tags_list = json.load(f)
     count = 0
     for t in tags_list:

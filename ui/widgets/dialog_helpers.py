@@ -13,8 +13,9 @@
     ...
 """
 
-from PySide6.QtWidgets import QDialog, QHBoxLayout, QPushButton
 from PySide6.QtCore import Qt
+from PySide6.QtWidgets import QDialog, QHBoxLayout, QPushButton
+
 from ui.styles import C
 
 

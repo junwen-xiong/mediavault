@@ -11,7 +11,10 @@ v2→v3 迁移脚本 — 文件移到顺序编号桶 + 标签转中间表
   5. 导出 tag.json + video.json + image.json 备份
 """
 
-import os, sys, json, shutil, sqlite3
+import json
+import os
+import shutil
+import sqlite3
 
 # ═══ 配置 ═══
 DATA_DIR = os.environ.get("MV_DATA_DIR", r"D:\ProgramData\MediaVault")

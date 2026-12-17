@@ -5,4 +5,14 @@
 """
 
 # 重导出 components.utils 中的纯逻辑，方便 ui/ 层一处 import
-from components.utils import safe_startfile, hex_to_rgba, extract_episode, _cn_to_int, paginate
+from components.utils import (
+    _cn_to_int as _cn_to_int,  # 保留旧调用方的私有重导出（ruff F401 显式别名）
+)
+from components.utils import (
+    extract_episode,
+    hex_to_rgba,
+    paginate,
+    safe_startfile,
+)
+
+__all__ = ["extract_episode", "hex_to_rgba", "paginate", "safe_startfile"]

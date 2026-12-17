@@ -9,13 +9,14 @@ import json
 import os
 import time
 import urllib.request
-from typing import Optional
+
 from fastapi import APIRouter, Request
 from fastapi.responses import RedirectResponse
 from starlette.concurrency import run_in_threadpool
 
 from components.server.config import (
-    _server_password, SESSION_TIMEOUT, pub,
+    _server_password,
+    pub,
 )
 
 _sessions: dict[str, float] = {}
@@ -31,7 +32,7 @@ _sso_cache: dict[str, tuple[float, str]] = {}
 router = APIRouter()
 
 
-def _get_token(request: Request) -> Optional[str]:
+def _get_token(request: Request) -> str | None:
     return request.cookies.get("mv_token")
 
 

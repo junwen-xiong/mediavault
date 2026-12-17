@@ -26,4 +26,6 @@
     "log_level": "INFO"   — 控制台最低输出等级 (DEBUG/INFO/WARNING/ERROR)
 """
 
-from log.handler import setup, get_logger
+from log.handler import get_logger, setup
+
+__all__ = ["get_logger", "setup"]

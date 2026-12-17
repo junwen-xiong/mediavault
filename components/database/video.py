@@ -5,15 +5,17 @@ Video database module — SQLModel CRUD for videos table with many-to-many tag s
            update_one / update_tags_batch / stats / repair / check
 """
 
-import os, logging, random
+import contextlib
+import logging
+import os
+import random
 from datetime import datetime
-from typing import Optional
 
-from sqlmodel import Session, select, func, or_
+from sqlmodel import func, select
 
+from components.database.session import get_session
 from components.hashing import file_hash, quick_hash
-from components.models import Video, VideoTag, VideoTagLink, video_metadata
-from components.database.session import get_session, get_engine, ensure_tables
+from components.models import Video, VideoTag, VideoTagLink
 
 _log = logging.getLogger("video_db")
 
@@ -43,7 +45,7 @@ SORT_MAP = {
 # CREATE
 # ══════════════════════════════════════════════════════════════════
 
-def add_one(path: str, md5_val: str, **kw) -> Optional[str]:
+def add_one(path: str, md5_val: str, **kw) -> str | None:
     """插入一条视频记录。返回 vid 或 None（重复）。"""
     vid = kw.pop("id", _gen_id())
     now = datetime.now().strftime("%Y-%m-%d %H:%M")
@@ -130,7 +132,7 @@ def add_batch(items: list[dict]) -> int:
 # READ
 # ══════════════════════════════════════════════════════════════════
 
-def get_one(vid: str) -> Optional[dict]:
+def get_one(vid: str) -> dict | None:
     """按 ID 获取视频（含 tags 列表）。"""
     with get_session("video") as session:
         video = session.get(Video, vid)
@@ -141,7 +143,7 @@ def get_one(vid: str) -> Optional[dict]:
         return video.to_dict()
 
 
-def get_by_md5(md5_val: str) -> Optional[dict]:
+def get_by_md5(md5_val: str) -> dict | None:
     """按 MD5 获取视频（含 tags 列表）。"""
     with get_session("video") as session:
         stmt = select(Video).where(Video.md5 == md5_val)
@@ -176,9 +178,9 @@ def quick_hashes_exist(quick_hash_values: list[str]) -> set[str]:
     existing: set[str] = set()
     with get_session("video") as session:
         # 分批查询，避免超过 SQLite IN 子句 ~32766 变量限制
-        CHUNK = 500
-        for i in range(0, len(quick_hash_values), CHUNK):
-            chunk = quick_hash_values[i:i + CHUNK]
+        chunk_size = 500
+        for i in range(0, len(quick_hash_values), chunk_size):
+            chunk = quick_hash_values[i:i + chunk_size]
             rows = session.exec(
                 select(Video.quick_hash).where(Video.quick_hash.in_(chunk))
             ).all()
@@ -187,7 +189,7 @@ def quick_hashes_exist(quick_hash_values: list[str]) -> set[str]:
 
 
 def find(page: int = 1, limit: int = 100, search: str = "",
-         tags: Optional[list[str]] = None,
+         tags: list[str] | None = None,
          sort: str = "newest") -> tuple[list[dict], int]:
     """分页搜索视频，支持多标签 AND 筛选。"""
     with get_session("video") as session:
@@ -197,7 +199,6 @@ def find(page: int = 1, limit: int = 100, search: str = "",
             stmt = stmt.where(Video.path.contains(search))
 
         if tags:
-            from sqlmodel import col
             for tag_name in tags:
                 stmt = stmt.where(
                     Video.tags.any(VideoTag.name == tag_name)
@@ -230,8 +231,9 @@ def _cleanup_video_files(video) -> bool:
     Returns: True 如果原始文件被成功移到回收站。
     """
     import shutil
-    from components.library import recycling_dir
+
     from components.fileops import safe_move
+    from components.library import recycling_dir
 
     recycled = False
 
@@ -248,26 +250,20 @@ def _cleanup_video_files(video) -> bool:
 
     # 1. 清理缩略图
     if video.thumb and os.path.isfile(video.thumb):
-        try:
+        with contextlib.suppress(OSError):
             os.remove(video.thumb)
-        except OSError:
-            pass
 
     # 2. 清理 HLS 目录
     if video.hls_path:
         hls_d = os.path.dirname(video.hls_path)
         if os.path.isdir(hls_d):
-            try:
+            with contextlib.suppress(OSError):
                 shutil.rmtree(hls_d)
-            except OSError:
-                pass
 
     # 3. 清理转码缓存
     if video.cache_path and os.path.isfile(video.cache_path):
-        try:
+        with contextlib.suppress(OSError):
             os.remove(video.cache_path)
-        except OSError:
-            pass
 
     return recycled
 
@@ -572,7 +568,9 @@ def ensure_metadata(vid: str, on_step=None) -> dict:
     Returns: {ok: bool, fixed: [...], probe: dict|None}
     """
     from components.video.scanner import (
-        get_video_duration, capture_thumb, thumb_path_for,
+        capture_thumb,
+        get_video_duration,
+        thumb_path_for,
     )
 
     result = {"ok": False, "fixed": [], "probe": None}
@@ -717,7 +715,11 @@ def ensure_hls(vid: str, fp: str, probe_info: dict = None, on_step=None) -> dict
     Returns: {ok: bool, fixed: [...], errors: [...]}
     """
     from components.transcode import (
-        generate_hls, hls_dir, is_browser_compatible, pre_transcode, cache_path,
+        cache_path,
+        generate_hls,
+        hls_dir,
+        is_browser_compatible,
+        pre_transcode,
     )
 
     result = {"ok": False, "fixed": [], "errors": []}
@@ -770,10 +772,8 @@ def ensure_hls(vid: str, fp: str, probe_info: dict = None, on_step=None) -> dict
         return result
 
     # 删 mp4，空间只留 HLS
-    try:
+    with contextlib.suppress(OSError):
         os.remove(dst)
-    except OSError:
-        pass
 
     result["ok"] = True
     result["fixed"].append("GPU转码+HLS切片")
@@ -867,8 +867,8 @@ def _resolution_tag(w: int, h: int) -> str:
 
 def check_all_records(on_progress=None) -> dict:
     """全量检查所有视频记录，分类问题。"""
-    from components.video.scanner import scan_videos, check_video_valid
     from components.library import current_path
+    from components.video.scanner import check_video_valid, scan_videos
 
     library_root = current_path()
     video_dir = os.path.join(library_root, "video") if library_root else ""
@@ -962,7 +962,7 @@ def stats() -> dict:
             .order_by(func.count(func.distinct(VideoTagLink.video_md5)).desc())
         )
         tag_rows = session.exec(tag_stmt).all()
-        tag_dist = {name: c for name, c in tag_rows}
+        tag_dist = dict(tag_rows)
 
     return {
         "total": total,

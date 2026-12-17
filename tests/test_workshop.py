@@ -1,7 +1,6 @@
 """components/workshop.py — 工坊 HTML 解析 / URL / 下载挂钩测试（不发真实网络请求）。"""
 from wallpaper_engine import workshop
 
-
 SAMPLE_HTML = """
 <a href="https://steamcommunity.com/sharedfiles/filedetails/?id=111"><img src="https://cdn.example/p1.jpg"></a>
 <a href="https://steamcommunity.com/sharedfiles/filedetails/?id=111">A &amp; B</a>

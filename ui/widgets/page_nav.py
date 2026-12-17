@@ -1,9 +1,12 @@
 """分页导航控件 — QWidget 实现，替代 ui/components/page_nav.py"""
 
-from PySide6.QtWidgets import QWidget, QHBoxLayout, QPushButton, QLabel, QLineEdit
 from PySide6.QtCore import Signal
-from ui.styles import C, RGBA
-from ui.widgets.utils import paginate  # 经 ui.widgets.utils 重导出
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QLineEdit, QPushButton, QWidget
+
+from ui.styles import RGBA, C
+from ui.widgets.utils import paginate  # noqa: F401  (经 ui.widgets.utils 重导出)
+
+__all__ = ["PageNav", "paginate"]
 
 
 class PageNav(QWidget):

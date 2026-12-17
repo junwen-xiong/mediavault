@@ -21,7 +21,12 @@ D:\ProgramData\MediaVault\
 
 表结构由 SQLModel models.py 定义，通过 metadata.create_all() 自动建表。
 """
-import os, json, logging, shutil, threading
+import contextlib
+import json
+import logging
+import os
+import shutil
+import threading
 from datetime import datetime
 
 _log = logging.getLogger("library")
@@ -51,7 +56,7 @@ def _resolve_data_dir() -> str:
     try:
         pf = os.path.join(_user_config_dir(), "data", "prefs.json")
         if os.path.exists(pf):
-            with open(pf, "r", encoding="utf-8") as f:
+            with open(pf, encoding="utf-8") as f:
                 saved = json.load(f).get("data_dir", "")
             if saved and os.path.isdir(os.path.dirname(saved)):
                 return saved
@@ -132,7 +137,7 @@ def save_data_dir(path: str):
     prefs = {}
     if os.path.exists(pf):
         try:
-            with open(pf, "r", encoding="utf-8") as f:
+            with open(pf, encoding="utf-8") as f:
                 prefs = json.load(f)
         except Exception:
             pass
@@ -181,10 +186,8 @@ def _next_id(root: str | None = None) -> str:
     if os.path.isdir(base):
         for fn in os.listdir(base):
             if fn.startswith("db") and os.path.isdir(os.path.join(base, fn)):
-                try:
+                with contextlib.suppress(ValueError):
                     max_n = max(max_n, int(fn[2:]))
-                except ValueError:
-                    pass
     return f"db{max_n + 1}"
 
 
@@ -212,7 +215,7 @@ def _cfg_path(root: str | None = None) -> str:
 def _ensure_db_files(lid: str, root: str | None = None):
     """用 SQLModel metadata.create_all() 确保所有表存在。"""
     from components.database.session import get_engine
-    from components.models import video_metadata, image_metadata
+    from components.models import image_metadata, video_metadata
 
     d = os.path.join(os.path.normpath(root or data_dir()), lid)
 
@@ -234,10 +237,8 @@ def _ensure_db_files(lid: str, root: str | None = None):
     # 清理旧 series.db（已迁移到 video.db + image.db 内）
     old_series = os.path.join(d, "series.db")
     if os.path.exists(old_series):
-        try:
+        with contextlib.suppress(OSError):
             os.remove(old_series)
-        except OSError:
-            pass
 
     if lid:
         _seed_tags(lid)
@@ -271,10 +272,8 @@ def _migrate_new_columns(lib_dir: str):
             conn = sqlite3.connect(fp)
             cols = {r[1] for r in conn.execute("PRAGMA table_info(tag)").fetchall()}
             if "tag_type" not in cols:
-                try:
+                with contextlib.suppress(Exception):
                     conn.execute("ALTER TABLE tag ADD COLUMN tag_type TEXT DEFAULT 'user'")
-                except Exception:
-                    pass
             # 存量标签修正 (NULL 或旧默认值 content → user)
             conn.execute("UPDATE tag SET tag_type='user' WHERE tag_type IS NULL OR tag_type='content'")
             # 已知技术标签 → technical
@@ -298,10 +297,8 @@ def _migrate_new_columns(lib_dir: str):
         for col_def in new_cols:
             col_name = col_def.split()[0]
             if col_name not in existing:
-                try:
+                with contextlib.suppress(Exception):
                     conn.execute(f"ALTER TABLE {table} ADD COLUMN {col_def}")
-                except Exception:
-                    pass
         conn.commit()
         conn.close()
 
@@ -321,10 +318,8 @@ def _ensure_image_migration(lib_dir: str):
     # albums.cover_image_id
     cols = {r[1] for r in conn.execute("PRAGMA table_info(albums)").fetchall()}
     if "cover_image_id" not in cols:
-        try:
+        with contextlib.suppress(Exception):
             conn.execute("ALTER TABLE albums ADD COLUMN cover_image_id INTEGER")
-        except Exception:
-            pass
 
     # image_file 表
     tables = {r[0] for r in conn.execute(
@@ -389,13 +384,11 @@ def _migrate_series(lib_dir: str):
                 f"SELECT DISTINCT series_name FROM {old_table} ORDER BY series_name"
             ).fetchall()
             for (name,) in names:
-                try:
+                with contextlib.suppress(sqlite3.IntegrityError):  # 同名已存在
                     conn.execute(
                         "INSERT INTO series (name, created_at) VALUES (?, '')",
                         (name,)
                     )
-                except sqlite3.IntegrityError:
-                    pass  # 同名已存在
 
             # 2. 构建 name→id 映射
             name_to_id = {}
@@ -468,7 +461,7 @@ def create(name: str, path: str) -> dict:
     _save_last_id(base, lid)
 
     # 生成初始 JSON 备份
-    from components.backup import dump_tags, dump_video, dump_image
+    from components.backup import dump_image, dump_tags, dump_video
     dump_tags(lid)
     dump_video(lid)
     dump_image(lid)
@@ -827,7 +820,7 @@ def _ensure_loaded(root: str | None = None):
     libs = list_all(base)
     if not libs:
         return
-    target = last_id if last_id and any(l["id"] == last_id for l in libs) else libs[0]["id"]
+    target = last_id if last_id and any(lib["id"] == last_id for lib in libs) else libs[0]["id"]
     try:
         switch(target, base)
     except Exception as e:

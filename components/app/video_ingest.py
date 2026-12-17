@@ -25,15 +25,17 @@
     result = ingest_files(files, on_file=on_file)
     # result = {"ok":6, "dup":3, "invalid":1, "error":0, "moved":6, "total":10}
 """
-import os, shutil, logging
+import logging
+import os
+import shutil
 
-from components.video.scanner import capture_thumb, thumb_path_for, get_video_duration, check_video_valid
-from components.hashing import file_hash, quick_hash
-from components.database.video import add_one, hashes_exist, update_one
-from components.database.session import get_session
-from components.tagger import set_tags_for_video
-from components.storage import assign_bucket
 from components.backup import dump_video
+from components.database.session import get_session
+from components.database.video import add_one, hashes_exist, update_one
+from components.hashing import file_hash, quick_hash
+from components.storage import assign_bucket
+from components.tagger import set_tags_for_video
+from components.video.scanner import capture_thumb, check_video_valid, get_video_duration, thumb_path_for
 
 _log = logging.getLogger("ingest")
 
@@ -188,8 +190,8 @@ def ingest_files(
         # ── ⑧½ 编码探测 → 写字段 + 追加为标签 ──
         info = None
         try:
-            from components.transcode import probe
             from components.database.video import _resolution_tag
+            from components.transcode import probe
             info = probe(new_path)
             if info:
                 update_one(vid,
@@ -267,8 +269,9 @@ def ingest_files(
 
 def _find_dup_info(md5_val: str) -> str:
     """查库中与该 md5 重复的文件名，用于报告。"""
-    from components.models import Video
     from sqlmodel import select
+
+    from components.models import Video
     try:
         with get_session("video") as session:
             video = session.exec(

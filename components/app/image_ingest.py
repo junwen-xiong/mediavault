@@ -14,20 +14,29 @@
   ⑩ 备份 image.json
 """
 
-import os, shutil, logging
+import logging
+import os
+import shutil
 
-_log = logging.getLogger("album_ingest")
-
-from components.image.scanner import scan_album_images, image_thumb_path, generate_webp_thumb
-from components.tagger import set_tags_for_album
-from components.library import current_path, current_id
-from components.storage import assign_bucket
 from components.backup import dump_image
 from components.database.image import (
-    add_one as album_add,
-    add_images_batch, find_duplicate_hashes, find_dup_details,
-    get_by_fingerprint, update_one, update_thumb, get_album_images,
+    add_images_batch,
+    find_dup_details,
+    find_duplicate_hashes,
+    get_album_images,
+    get_by_fingerprint,
+    update_one,
+    update_thumb,
 )
+from components.database.image import (
+    add_one as album_add,
+)
+from components.image.scanner import generate_webp_thumb, image_thumb_path, scan_album_images
+from components.library import current_id, current_path
+from components.storage import assign_bucket
+from components.tagger import set_tags_for_album
+
+_log = logging.getLogger("album_ingest")
 
 
 def ingest_albums(albums: list[dict], on_album=None) -> dict:
@@ -253,7 +262,7 @@ def _flatten_folder(root: str):
                 alt = os.path.join(root, f"{parent}_{n}_{c}{ext}")
             shutil.move(src, alt)
 
-    for rp, dirs, _ in os.walk(root, topdown=False):
+    for rp, _dirs, _ in os.walk(root, topdown=False):
         if rp == root:
             continue
         try:

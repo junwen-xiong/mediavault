@@ -1,19 +1,37 @@
 """标签管理 — 增删改查 + 合并 + 统计 + 导入导出"""
 
-import os, json
+import os
 
+from PySide6.QtCore import Qt
+from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
-    QWidget, QVBoxLayout, QHBoxLayout, QLineEdit, QPushButton,
-    QLabel, QScrollArea, QFrame, QDialog, QFileDialog, QMessageBox,
-    QTableWidget, QTableWidgetItem, QHeaderView, QAbstractItemView,
+    QAbstractItemView,
+    QDialog,
+    QFileDialog,
+    QHBoxLayout,
+    QHeaderView,
+    QLabel,
+    QLineEdit,
+    QMessageBox,
+    QPushButton,
+    QTableWidget,
+    QTableWidgetItem,
+    QVBoxLayout,
+    QWidget,
 )
-from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import QFont, QColor
+
+from components.tag_manager import (
+    create,
+    delete,
+    export_json,
+    import_json,
+    list_all,
+    merge,
+    stats,
+    update,
+)
 from ui.styles import C
 from ui.widgets.confirm_dialog import show_confirm
-from components.tag_manager import (
-    list_all, search, create, update, delete, merge, export_json, import_json, stats,
-)
 
 COLOR_PALETTE = [
     "#e17055", "#d63031", "#fd79a8", "#e84393", "#6c5ce7",

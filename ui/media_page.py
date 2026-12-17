@@ -5,28 +5,36 @@
 修复库和删除功能已移入 db_page，本页只管日常操作。
 """
 
-import os, logging
-from PySide6.QtWidgets import (
-    QWidget, QVBoxLayout, QHBoxLayout, QScrollArea,
-    QPushButton, QLineEdit, QLabel,
-    QDialog, QDialogButtonBox, QListWidget, QListWidgetItem,
-    QTableWidget, QTableWidgetItem, QHeaderView, QSplitter,
-    QAbstractItemView, QSizePolicy,
-)
-from PySide6.QtCore import Qt, QTimer, QThread, Signal as QtSignal
+import logging
+import os
 
-_log = logging.getLogger("media_page")
+from PySide6.QtCore import Qt, QThread, QTimer
+from PySide6.QtCore import Signal as QtSignal
+from PySide6.QtWidgets import (
+    QDialog,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QPushButton,
+    QScrollArea,
+    QSizePolicy,
+    QVBoxLayout,
+    QWidget,
+)
 
 from components import library
 from components.tagger import merge_tags, tag_list
-from ui.styles import C, RGBA
-from ui.widgets.page_nav import PageNav
-from ui.widgets.tag_picker import TagPicker
+from ui.styles import C
 from ui.widgets.controls import StyledComboBox
-from ui.widgets.selection_bar import CheckManager, SelectionBar, CheckCell
-from ui.widgets.utils import safe_startfile as _safe_startfile, extract_episode
+from ui.widgets.page_nav import PageNav
+from ui.widgets.selection_bar import CheckCell, CheckManager, SelectionBar
 from ui.widgets.series_dialog import SeriesDialog, _AppendConfirmDialog
+from ui.widgets.tag_picker import TagPicker
+from ui.widgets.utils import extract_episode
+from ui.widgets.utils import safe_startfile as _safe_startfile
 from ui.worker import thread_alive as _thread_alive
+
+_log = logging.getLogger("media_page")
 
 PAGE_SIZE = 100
 
@@ -185,7 +193,7 @@ class MediaPage(QWidget):
         except Exception:
             self._series_list = []
         self.ft_lv1.blockSignals(True); self.ft_lv1.clear(); self.ft_lv1.addItem("全部")
-        for k in self._tag_tree.keys():
+        for k in self._tag_tree:
             self.ft_lv1.addItem(k)
         self.ft_lv1.setCurrentText("全部"); self.ft_lv1.blockSignals(False)
         # ft_lv2 标签列表由 _start_async_load 后台加载
@@ -662,14 +670,17 @@ class MediaPage(QWidget):
 
         # 创建或查找系列
         if self._media_type == "video":
-            from components.database.video import create_series, add_to_series, list_series, get_series_items
+            from components.database.video import add_to_series, create_series, get_series_items, list_series
             sid = None
             for s in list_series():
                 if s["name"] == name: sid = s["id"]; break
             if sid is None: sid = create_series(name)
             current_items = get_series_items(sid)
         else:
-            from components.database.image import create_series as img_create, add_to_series as img_add, list_series as img_list, get_series_items as img_get
+            from components.database.image import add_to_series as img_add
+            from components.database.image import create_series as img_create
+            from components.database.image import get_series_items as img_get
+            from components.database.image import list_series as img_list
             sid = None
             for s in img_list():
                 if s["name"] == name: sid = s["id"]; break
@@ -683,10 +694,8 @@ class MediaPage(QWidget):
                 os.path.basename(e["path"]) if e.get("path") else (e.get("name") or e["id"]))[0])
             ok_cnt = 0
             for i, e in enumerate(checked):
-                if self._media_type == "video":
-                    ok = add_to_series(sid, e["id"], i + 1)
-                else:
-                    ok = img_add(sid, e["id"], i + 1)
+                ok = (add_to_series(sid, e["id"], i + 1) if self._media_type == "video"
+                      else img_add(sid, e["id"], i + 1))
                 if ok:
                     ok_cnt += 1
         else:

@@ -7,7 +7,7 @@
 
 import re
 
-from ui.styles import C, QSS, RGBA, glass_card_style, glass_input_style, scene_color
+from ui.styles import QSS, RGBA, C, glass_card_style, glass_input_style, scene_color
 
 _HEX = re.compile(r"^#[0-9a-fA-F]{6}$")
 _RGBA = re.compile(r"^rgba\(\d{1,3}, \d{1,3}, \d{1,3}, 0\.\d+\)$")

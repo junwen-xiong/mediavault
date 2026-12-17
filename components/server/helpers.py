@@ -1,27 +1,27 @@
 """共享辅助 — 收藏 / 数据富化 / 文件服务"""
-import os, shutil
+import os
+import shutil
 from datetime import datetime
-from typing import Optional
-from fastapi import Request
-from fastapi.responses import Response, FileResponse
+
 from fastapi import HTTPException
+from fastapi.responses import FileResponse, Response
+from sqlmodel import func, select
 
 from components import library
-from components.database.video import get_one, find, SORT_MAP as VIDEO_SORT
-from components.database.image import find_albums, get_album
 from components.database.session import get_session
-from components.tagger import (
-    tag_list, tag_search, tag_get,
-    set_tags_for_video, get_tags_for_video,
-    set_tags_for_album, get_tags_for_album,
-)
-from sqlmodel import select, func, or_
-from components.models import Video, VideoTag, VideoTagLink, Album, ImageTag, AlbumTagLink
-
+from components.database.video import get_one
+from components.models import Video, VideoTag, VideoTagLink
+from components.paths import safe_media_path  # noqa: F401  (re-export，供 routes 从 helpers 导入)
 from components.server.config import (
-    _BEHIND_NGINX, VIDEO_MIME, IMAGE_MIME, _slog, pub,
+    _BEHIND_NGINX,
+    IMAGE_MIME,
+    VIDEO_MIME,
+    pub,
 )
-
+from components.tagger import (
+    get_tags_for_video,
+    tag_list,
+)
 
 # ══════════════════════════════════════════════════
 # 收藏 (SQLite)
@@ -87,16 +87,13 @@ def _all_favs() -> set:
 # 数据富化
 # ══════════════════════════════════════════════════
 
-def _get_media(vid: str) -> Optional[dict]:
+def _get_media(vid: str) -> dict | None:
     return get_one(vid)
 
 
 # ══════════════════════════════════════════════════
-# 路径沙箱 — DB 里的 path 不可信（实现见 components/paths.py）
+# 路径沙箱 — DB 里的 path 不可信（实现见 components/paths.py，safe_media_path 在本模块顶部重导出）
 # ══════════════════════════════════════════════════
-
-from components.paths import safe_media_path  # noqa: E402  (re-export)
-
 
 def _user_tags(tag_dicts: list[dict]) -> list[str]:
     return [t["name"] for t in tag_dicts if t.get("tag_type") != "technical"]

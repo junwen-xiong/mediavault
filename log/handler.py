@@ -14,8 +14,11 @@
 日志回读:
   read_logs(level, lines) → 读取最近 N 行日志，供 Flet 日志查看器使用
 """
-import os, sys, logging, colorama
-from logging.handlers import RotatingFileHandler
+import logging
+import os
+import sys
+
+import colorama
 
 # 初始化 colorama — 让 ANSI 颜色码在 Windows 上也能正常显示
 colorama.init(autoreset=False)
@@ -82,7 +85,8 @@ class LevelFileHandler(logging.Handler):
         if log_dir is None:
             return False
         os.makedirs(log_dir, exist_ok=True)
-        self._stream = open(os.path.join(log_dir, self._filename), "a", encoding="utf-8")
+        # 长生命周期文件句柄：由 close() 关闭，不能改成 with
+        self._stream = open(os.path.join(log_dir, self._filename), "a", encoding="utf-8")  # noqa: SIM115
         self._ready = True
         return True
 

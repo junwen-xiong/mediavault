@@ -15,7 +15,15 @@
 依赖: ffmpeg (需编译 --enable-cuda --enable-nvenc), NVIDIA 驱动 ≥610.74 (NvEncodeAPI 13.1)
 """
 
-import os, logging, shutil
+import contextlib
+import contextvars
+import logging
+import os
+import shutil
+
+import ffmpeg
+
+from components import library as _library
 
 _log = logging.getLogger("transcode")
 
@@ -29,14 +37,6 @@ if not _FFMPEG_DIR:
     _FFMPEG_DIR = r"C:\Users\Administrator\Desktop\ffmpeg-8.1.2-full_build\bin"
 if _FFMPEG_DIR and _FFMPEG_DIR not in os.environ.get("PATH", ""):
     os.environ["PATH"] = _FFMPEG_DIR + os.pathsep + os.environ.get("PATH", "")
-
-import ffmpeg
-
-# 缓存目录（按库隔离）—— 必须动态取：Web 服务按请求级用户数据根隔离，
-# 模块导入时快照 DATA_DIR 会永远落在启动时的全局根上。
-import contextvars
-from components import library as _library
-
 
 # ══════════════════════════════════════════════════
 # GPU 检测
@@ -54,8 +54,8 @@ def _check_nvenc() -> bool:
       2. 用一次最小 lavfi 编码探测 NvEncodeAPI 版本（-v verbose 日志含
          "Loaded NvEncodeAPI version X.Y"）。版本过低或无法确认 → 回退 CPU。
     """
-    import subprocess
     import re
+    import subprocess
     try:
         r = subprocess.run(
             ["ffmpeg", "-hide_banner", "-encoders"],
@@ -111,6 +111,8 @@ def has_nvenc() -> bool:
 # 缓存路径
 # ══════════════════════════════════════════════════
 
+# 缓存目录（按库隔离）—— 必须动态取：Web 服务按请求级用户数据根隔离，
+# 模块导入时快照 DATA_DIR 会永远落在启动时的全局根上。
 def _cache_dir() -> str:
     lib = _library.current_path()
     if lib:
@@ -173,10 +175,8 @@ def _entry_size(path: str) -> int:
     total = 0
     for root, _dirs, files in os.walk(path):
         for fn in files:
-            try:
+            with contextlib.suppress(OSError):
                 total += os.path.getsize(os.path.join(root, fn))
-            except OSError:
-                pass
     return total
 
 
@@ -251,7 +251,8 @@ def cleanup_orphan_cache() -> int:
     count = 0
     if not os.path.isdir(base):
         return 0
-    import shutil, re
+    import re
+    import shutil
     _vid_re = re.compile(r"^(v\d+)")
     for bucket in os.listdir(base):
         bd = os.path.join(base, bucket)
@@ -314,10 +315,8 @@ def probe(filepath: str) -> dict | None:
                             result["rotate"] = 180
                         break
                 if not result["rotate"] and tags.get("rotate"):
-                    try:
+                    with contextlib.suppress(ValueError, TypeError):
                         result["rotate"] = int(tags["rotate"])
-                    except (ValueError, TypeError):
-                        pass
         elif s.get("codec_type") == "audio":
             result["audio_stream_count"] += 1
             result["has_audio"] = 1
@@ -371,9 +370,7 @@ def is_browser_compatible(vcodec: str, acodec: str, ext: str,
         return False
     if vc and vc != "h264":
         return False
-    if ac and ac not in ("aac", "mp3"):
-        return False
-    return True
+    return not ac or ac in ("aac", "mp3")
 
 
 # ══════════════════════════════════════════════════
@@ -469,27 +466,21 @@ def transcode_to_mp4(src: str, dst: str | None = None) -> str | None:
         r = subprocess.run(args, capture_output=True, text=True,
                            encoding="utf-8", errors="replace", timeout=7200)
         if r.returncode != 0:
-            err = [l for l in r.stderr.strip().split("\n") if l.strip()]
+            err = [line for line in r.stderr.strip().split("\n") if line.strip()]
             last = err[-8:] if len(err) >= 8 else err
             _log.error("转码失败:\n  %s", "\n  ".join(last))
-            try:
+            with contextlib.suppress(OSError):
                 os.remove(dst)
-            except OSError:
-                pass
             return None
     except subprocess.TimeoutExpired:
         _log.error("转码超时: %s", os.path.basename(src)[:50])
-        try:
+        with contextlib.suppress(OSError):
             os.remove(dst)
-        except OSError:
-            pass
         return None
     except Exception as e:
         _log.error("转码异常: %s", e)
-        try:
+        with contextlib.suppress(OSError):
             os.remove(dst)
-        except OSError:
-            pass
         return None
 
     if os.path.exists(dst) and os.path.getsize(dst) > 0:
@@ -572,7 +563,8 @@ def pre_transcode(vid: str, filepath: str, vcodec: str, acodec: str,
         os.remove(dst)
     _log.info("预转码: %s (%s+%s) → %s",
               os.path.basename(filepath)[:50], vcodec, acodec, dst)
-    import subprocess, threading
+    import subprocess
+    import threading
 
     args = _build_transcode_cmd(filepath, dst, width, height, for_ios=for_ios, acodec=acodec)
 
@@ -599,7 +591,7 @@ def pre_transcode(vid: str, filepath: str, vcodec: str, acodec: str,
                 _log.info("预转码已取消: %s", os.path.basename(filepath)[:50])
                 return
             if proc.returncode != 0:
-                err = [l for l in (stderr or "").strip().split("\n") if l.strip()]
+                err = [line for line in (stderr or "").strip().split("\n") if line.strip()]
                 last = err[-8:] if len(err) >= 8 else err
                 _log.warning("预转码失败 %s:\n  %s",
                              os.path.basename(filepath)[:50],
@@ -673,8 +665,7 @@ def fix_container(filepath: str) -> str | None:
 
         if not (r.returncode == 0 and os.path.exists(output) and os.path.getsize(output) > 0):
             _log.warning("容器修复失败: %s (ffmpeg rc=%d)", os.path.basename(filepath), r.returncode)
-            try: os.remove(output)
-            except OSError: pass
+            with contextlib.suppress(OSError): os.remove(output)
             return None
 
         # 验证：对比前后时长，无变化 = 容器本来就没问题
@@ -685,8 +676,7 @@ def fix_container(filepath: str) -> str | None:
         if dur_diff < 0.1:
             _log.info("容器无需修复 (%.1fs → %.1fs，无变化): %s",
                       before_dur, after_dur, os.path.basename(filepath))
-            try: os.remove(output)
-            except OSError: pass
+            with contextlib.suppress(OSError): os.remove(output)
             return None
 
         _log.info("容器修复有效: %.1fs → %.1fs (+%.1fs), %s",
@@ -695,6 +685,5 @@ def fix_container(filepath: str) -> str | None:
 
     except Exception as e:
         _log.warning("容器修复异常: %s — %s", os.path.basename(filepath), e)
-        try: os.remove(output)
-        except OSError: pass
+        with contextlib.suppress(OSError): os.remove(output)
         return None

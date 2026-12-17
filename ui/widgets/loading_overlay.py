@@ -8,8 +8,9 @@
     overlay.hide()
 """
 
-from PySide6.QtWidgets import QWidget, QVBoxLayout, QLabel
 from PySide6.QtCore import Qt
+from PySide6.QtWidgets import QLabel, QVBoxLayout, QWidget
+
 from ui.styles import C
 
 
@@ -19,7 +20,7 @@ class LoadingOverlay(QWidget):
     def __init__(self, parent: QWidget, text: str = "加载中..."):
         super().__init__(parent)
         self.setStyleSheet(
-            f"background-color: rgba(10, 14, 23, 0.85);")
+            "background-color: rgba(10, 14, 23, 0.85);")
         self.setVisible(False)
 
         layout = QVBoxLayout(self)
@@ -38,7 +39,7 @@ class LoadingOverlay(QWidget):
         self._hint.setAlignment(Qt.AlignCenter)
         layout.addWidget(self._hint)
 
-    def setText(self, text: str, hint: str = ""):
+    def set_text(self, text: str, hint: str = ""):
         self._text.setText(text)
         if hint:
             self._hint.setText(hint)

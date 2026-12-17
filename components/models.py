@@ -7,9 +7,9 @@ MediaVault SQLModel 表定义 — 单一真相源。
   ImageModel → image_metadata → image.db
 """
 
-from typing import Optional
+
 from sqlalchemy import MetaData
-from sqlmodel import SQLModel, Field, Relationship
+from sqlmodel import Field, Relationship, SQLModel
 
 # ══════════════════════════════════════════════════════════════════
 # 独立 MetaData
@@ -36,7 +36,7 @@ class ImageModel(SQLModel):
 class VideoTag(VideoModel, table=True):
     """video.db 的标签表。"""
     __tablename__ = "tag"
-    id: Optional[int] = Field(default=None, primary_key=True)
+    id: int | None = Field(default=None, primary_key=True)
     name: str = Field(max_length=128, index=True, unique=True)
     slug: str = Field(default="", max_length=128)
     color: str = Field(default="#636e72", max_length=16)
@@ -111,7 +111,7 @@ class Video(VideoModel, table=True):
 class VideoSeries(VideoModel, table=True):
     """视频系列主表。"""
     __tablename__ = "series"
-    id: Optional[int] = Field(default=None, primary_key=True)
+    id: int | None = Field(default=None, primary_key=True)
     name: str = Field(unique=True, index=True)
     created_at: str = Field(default="")
 
@@ -119,7 +119,7 @@ class VideoSeries(VideoModel, table=True):
 class VideoSeriesItem(VideoModel, table=True):
     """视频系列绑定。"""
     __tablename__ = "series_item"
-    id: Optional[int] = Field(default=None, primary_key=True)
+    id: int | None = Field(default=None, primary_key=True)
     series_id: int = Field(foreign_key="series.id", index=True)
     video_id: str = Field(foreign_key="videos.id")
     sort_order: float = Field(default=0.0)
@@ -132,7 +132,7 @@ class VideoSeriesItem(VideoModel, table=True):
 class ImageTag(ImageModel, table=True):
     """image.db 的标签表。"""
     __tablename__ = "tag"
-    id: Optional[int] = Field(default=None, primary_key=True)
+    id: int | None = Field(default=None, primary_key=True)
     name: str = Field(max_length=128, index=True, unique=True)
     slug: str = Field(default="", max_length=128)
     color: str = Field(default="#636e72", max_length=16)
@@ -159,7 +159,7 @@ class Album(ImageModel, table=True):
     image_count: int = Field(default=0)
     file_size: int = Field(default=0)
     cover: str = Field(default="")
-    cover_image_id: Optional[int] = Field(default=None, index=True)  # → ImageFile.id
+    cover_image_id: int | None = Field(default=None, index=True)  # → ImageFile.id
     added_at: str = Field(default="")
     notes: str = Field(default="")
     favorite: int = Field(default=0)
@@ -193,7 +193,7 @@ class Album(ImageModel, table=True):
 class ImageFile(ImageModel, table=True):
     """单张图片明细 — 每张原图一条记录。"""
     __tablename__ = "image_file"
-    id: Optional[int] = Field(default=None, primary_key=True)
+    id: int | None = Field(default=None, primary_key=True)
     album_id: str = Field(foreign_key="albums.id", index=True)
     filename: str = ""
     file_hash: str = Field(default="", index=True)
@@ -216,7 +216,7 @@ class ImageFile(ImageModel, table=True):
 class ImageSeries(ImageModel, table=True):
     """图集系列主表。"""
     __tablename__ = "series"
-    id: Optional[int] = Field(default=None, primary_key=True)
+    id: int | None = Field(default=None, primary_key=True)
     name: str = Field(unique=True, index=True)
     created_at: str = Field(default="")
 
@@ -224,7 +224,7 @@ class ImageSeries(ImageModel, table=True):
 class ImageSeriesItem(ImageModel, table=True):
     """图集系列绑定。"""
     __tablename__ = "series_item"
-    id: Optional[int] = Field(default=None, primary_key=True)
+    id: int | None = Field(default=None, primary_key=True)
     series_id: int = Field(foreign_key="series.id", index=True)
     album_id: str = Field(foreign_key="albums.id")
     sort_order: float = Field(default=0.0)

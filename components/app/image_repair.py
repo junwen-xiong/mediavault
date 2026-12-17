@@ -14,14 +14,17 @@
 断点: .repair_checkpoint.json 记录上次扫描位置，中断后可从断点继续。
 """
 
-import os, json, logging
-from datetime import datetime
+import contextlib
+import json
+import logging
+import os
 
-_log = logging.getLogger("image_repair")
+from sqlmodel import func, select
 
 from components.database.session import get_session
 from components.models import Album, ImageFile
-from sqlmodel import select, func
+
+_log = logging.getLogger("image_repair")
 
 
 def _checkpoint_path() -> str:
@@ -33,7 +36,7 @@ def _load_checkpoint() -> dict:
     fp = _checkpoint_path()
     if os.path.exists(fp):
         try:
-            with open(fp, "r", encoding="utf-8") as f:
+            with open(fp, encoding="utf-8") as f:
                 return json.load(f)
         except Exception:
             pass
@@ -52,10 +55,8 @@ def _save_checkpoint(state: dict):
 def _clear_checkpoint():
     fp = _checkpoint_path()
     if os.path.exists(fp):
-        try:
+        with contextlib.suppress(OSError):
             os.remove(fp)
-        except OSError:
-            pass
 
 
 def repair_library(on_progress=None, resume: bool = True, options: dict = None) -> dict:
@@ -71,22 +72,19 @@ def repair_library(on_progress=None, resume: bool = True, options: dict = None) 
     do_image_sync = opts.get("image_sync", True)
     do_cover = opts.get("cover", True)
     do_thumb = opts.get("thumb", True)
-    from components.library import current_path
-    from components.image.scanner import (
-        image_thumb_path, generate_webp_thumb,
+    from components.database.image import (
+        fix_cover,
+        sync_image_files,
     )
     from components.database.image import (
         update_one as album_update,
-        sync_image_files,
-        fix_cover,
     )
+    from components.library import current_path
 
     library = current_path()
     if not library:
         return {"total": 0, "updated": 0, "inserted": 0, "deleted": 0,
                 "dup_deleted": 0, "errors": 0}
-
-    image_dir = os.path.join(library, "image")
 
     def _progress(pct, msg):
         if on_progress:
@@ -105,8 +103,8 @@ def repair_library(on_progress=None, resume: bool = True, options: dict = None) 
 
     if cp["index"] == 0:
         _progress(3, "清理失效记录...")
-        from components.models import ImageSeriesItem
         from components.database.image import _cleanup_album_files
+        from components.models import ImageSeriesItem
 
         with get_session("image") as session:
             all_albums = session.exec(select(Album)).all()
@@ -150,7 +148,6 @@ def repair_library(on_progress=None, resume: bool = True, options: dict = None) 
                     select(Album).where(Album.fingerprint == fp_val).order_by(Album.added_at)
                 ).all()
                 dup_albums.sort(key=lambda a: (not os.path.isdir(a.path), a.added_at or ""))
-                keep = dup_albums[0]
                 for a in dup_albums[1:]:
                     dup_to_delete.append(a)
             if dup_to_delete:

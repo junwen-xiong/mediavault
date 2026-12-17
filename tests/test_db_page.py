@@ -12,10 +12,10 @@ import os
 import re
 
 import pytest
+from conftest import make_test_video, wait_page_loader
 from PySide6.QtWidgets import QLabel
 
-from conftest import make_test_file, make_test_video, wait_page_loader
-from ui.db_page import DbPage, PAGE_SIZE
+from ui.db_page import PAGE_SIZE, DbPage
 
 
 def _new_page(qapp, setup_library) -> DbPage:

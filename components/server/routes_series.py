@@ -1,16 +1,13 @@
 """系列 API 路由"""
-import os
-from fastapi import APIRouter, Request, Query
+from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
-from fastapi import HTTPException
-
-from components.database.series import list_all_series, get_series_items, add_album_to_series, get_item_series
-from components.database.session import get_session
-from components.models import Video, VideoSeries, VideoSeriesItem, Album, ImageSeries, ImageSeriesItem
 from sqlmodel import select
 
-from components.server.config import log, pub
+from components.database.series import add_album_to_series, get_item_series, get_series_items, list_all_series
+from components.database.session import get_session
+from components.models import Album, ImageSeries, ImageSeriesItem, Video, VideoSeries, VideoSeriesItem
 from components.server.auth import _check_auth
+from components.server.config import log, pub
 
 router = APIRouter()
 

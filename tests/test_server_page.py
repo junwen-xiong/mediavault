@@ -16,7 +16,6 @@ from PySide6.QtCore import QByteArray, QUrl
 from PySide6.QtNetwork import QNetworkAccessManager, QNetworkReply
 
 import ui.server_page as sp_mod
-from conftest import wait_page_loader
 
 
 class _NoopNam(QNetworkAccessManager):

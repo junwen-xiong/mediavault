@@ -11,10 +11,10 @@
 import os
 
 import pytest
-from PySide6.QtWidgets import QApplication, QLabel
-
 from conftest import make_test_video, wait_page_loader
-from ui.media_page import MediaPage, PAGE_SIZE
+from PySide6.QtWidgets import QLabel
+
+from ui.media_page import PAGE_SIZE, MediaPage
 from ui.widgets.tag_picker import TagPicker
 
 

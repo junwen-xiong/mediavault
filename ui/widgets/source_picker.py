@@ -20,11 +20,12 @@ API:
     picker.path_changed.connect(lambda p: print(f"选择了: {p}"))
 """
 
-from PySide6.QtWidgets import QWidget, QHBoxLayout, QPushButton, QLabel
-from PySide6.QtCore import Signal, Qt
-from components.config import pick_dir, get_pref
-from ui.styles import C
 import os
+
+from PySide6.QtCore import Qt, Signal
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QWidget
+
+from components.config import get_pref, pick_dir
 
 
 class SourcePicker(QWidget):

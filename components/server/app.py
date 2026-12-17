@@ -1,20 +1,42 @@
 """FastAPI 应用 — Vue3 SPA + API"""
-import os, sys, traceback, time as _time
+import os
+import time as _time
+import traceback
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
-from fastapi.responses import HTMLResponse, FileResponse, RedirectResponse, JSONResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 
-from components.server.config import (
-    ROOT, _spa_dir, log, _slog, _theme_vars, pub,
-)
-from components import userctx, library as _library
-
-
 # ── 日志中间件 ──
 from starlette.middleware.base import BaseHTTPMiddleware
+
+from components import library as _library
+from components import userctx
+from components.database.session import NoLibraryError
+from components.server.auth import (
+    _check_auth_async,
+    _console_user,
+)
+from components.server.auth import (
+    router as auth_router,
+)
+from components.server.config import (
+    ROOT,
+    _slog,
+    _spa_dir,
+    log,
+    pub,
+)
+from components.server.routes_album import router as album_router
+from components.server.routes_api import router as api_router
+from components.server.routes_home import router as home_router
+from components.server.routes_series import router as series_router
+from components.server.routes_stream import router as stream_router
+from components.server.routes_we import router as we_router
+
+
 class LogMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next):
         start = _time.time()
@@ -29,8 +51,6 @@ class LogMiddleware(BaseHTTPMiddleware):
             raise
 
 # ── 鉴权中间件 ──
-from components.server.auth import _check_auth_async, _console_user
-
 # 白名单: 登录/健康检查 + SPA 静态资源（页面登录由前端路由守卫处理）
 _AUTH_WHITELIST_EXACT = {"/api/login", "/api/ping", "/", "/login", "/index.html"}
 _AUTH_WHITELIST_PREFIX = ("/static/", "/app/", "/assets/", "/models/")
@@ -173,14 +193,6 @@ if not os.path.isdir(_static_dir):
 app.mount("/static", StaticFiles(directory=_static_dir), name="static")
 
 # ── 注册路由 ──
-from components.server.routes_home import router as home_router
-from components.server.routes_stream import router as stream_router
-from components.server.routes_album import router as album_router
-from components.server.routes_api import router as api_router
-from components.server.routes_series import router as series_router
-from components.server.routes_we import router as we_router
-from components.server.auth import router as auth_router
-
 app.include_router(home_router)
 app.include_router(stream_router)
 app.include_router(album_router)
@@ -190,8 +202,6 @@ app.include_router(series_router)
 app.include_router(auth_router)
 
 # ── 异常处理 ──
-from components.database.session import NoLibraryError
-
 @app.exception_handler(NoLibraryError)
 async def no_library(request: Request, exc: NoLibraryError):
     from fastapi.responses import JSONResponse

@@ -20,6 +20,7 @@ def _outside_file(tmp_path_factory, name="evil.mp4") -> str:
 
 def test_stream_route_rejects_outside_path(setup_library, tmp_path_factory, monkeypatch):
     from fastapi import HTTPException
+
     from components.server import routes_stream
 
     evil = _outside_file(tmp_path_factory)
@@ -32,6 +33,7 @@ def test_stream_route_rejects_outside_path(setup_library, tmp_path_factory, monk
 
 def test_raw_and_download_reject_outside_path(setup_library, tmp_path_factory, monkeypatch):
     from fastapi import HTTPException
+
     from components.server import routes_stream
 
     evil = _outside_file(tmp_path_factory)
@@ -54,8 +56,9 @@ def test_thumb_does_not_serve_outside_file(setup_library, tmp_path_factory, monk
 
 def test_hls_segment_rejects_outside_dir(setup_library, tmp_path_factory, monkeypatch):
     from fastapi import HTTPException
-    from components.server import routes_stream
+
     import components.transcode as tr
+    from components.server import routes_stream
 
     evil_dir = os.path.join(str(tmp_path_factory.mktemp("mv_hls_")), "x")
     os.makedirs(evil_dir, exist_ok=True)

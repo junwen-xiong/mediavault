@@ -1,15 +1,15 @@
 """首页路由"""
 import os
+
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
-from sqlmodel import select, func
+from sqlmodel import func, select
 
-from components.database.session import get_session
-from components.models import Video, Album
 from components import library
-
-from components.server.config import _server_password, log, pub
+from components.database.session import get_session
+from components.models import Album, Video
 from components.server.auth import _check_auth
+from components.server.config import pub
 from components.server.helpers import _all_favs
 
 router = APIRouter()

@@ -9,10 +9,20 @@
     picker.set_values(["写真"])
 """
 
-from PySide6.QtWidgets import (QHBoxLayout, QVBoxLayout, QWidget, QPushButton,
-                                QLabel, QLineEdit, QFrame, QScrollArea,
-                                QDialog, QGridLayout, QSizePolicy, QApplication)
-from PySide6.QtCore import Signal, Qt, QPoint, QTimer
+from PySide6.QtCore import QPoint, Qt, Signal
+from PySide6.QtWidgets import (
+    QDialog,
+    QFrame,
+    QGridLayout,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QPushButton,
+    QScrollArea,
+    QVBoxLayout,
+    QWidget,
+)
+
 from ui.styles import C
 from ui.widgets.utils import hex_to_rgba
 

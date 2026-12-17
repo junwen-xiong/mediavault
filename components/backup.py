@@ -2,7 +2,9 @@
 数据库备份模块 — 将 SQLite 完整导出为 JSON，方便恢复（SQLModel 版）
 """
 
-import os, json, logging
+import json
+import logging
+import os
 
 _log = logging.getLogger("backup")
 
@@ -29,9 +31,10 @@ def _db_path(lid: str, media_type: str) -> str:
 
 def dump_tags(lid: str) -> None:
     """导出全局标签库到 tag.json。"""
-    from components.models import VideoTag
-    from components.database.session import get_engine
     from sqlmodel import Session, select
+
+    from components.database.session import get_engine
+    from components.models import VideoTag
 
     fp = os.path.join(_data_dir(), lid, "tag.json")
     db = _db_path(lid, "video")
@@ -56,9 +59,10 @@ def dump_tags(lid: str) -> None:
 
 def dump_video(lid: str) -> None:
     """导出视频库到 video.json。"""
-    from components.models import Video, VideoTag, VideoTagLink
-    from components.database.session import get_engine
     from sqlmodel import Session, select
+
+    from components.database.session import get_engine
+    from components.models import Video, VideoTag, VideoTagLink
 
     fp = _json_path(lid, "video")
     db = _db_path(lid, "video")
@@ -111,9 +115,10 @@ def dump_video(lid: str) -> None:
 
 def dump_image(lid: str) -> None:
     """导出图集库到 image.json。"""
-    from components.models import Album, ImageTag, AlbumTagLink, ImageFile
-    from components.database.session import get_engine
     from sqlmodel import Session, select
+
+    from components.database.session import get_engine
+    from components.models import Album, AlbumTagLink, ImageFile, ImageTag
 
     fp = _json_path(lid, "image")
     db = _db_path(lid, "image")
@@ -198,16 +203,17 @@ def dump_all(lid: str = "") -> None:
 
 def restore_video(lid: str) -> int:
     """从 video.json 恢复视频库。"""
-    from components.models import Video, VideoTag, VideoTagLink, VideoSeriesItem
-    from components.database.session import get_engine
     from sqlmodel import Session, delete
+
+    from components.database.session import get_engine
+    from components.models import Video, VideoSeriesItem, VideoTag, VideoTagLink
 
     fp = _json_path(lid, "video")
     if not os.path.exists(fp):
         _log.warning("video.json 不存在: %s", fp)
         return 0
 
-    with open(fp, "r", encoding="utf-8") as f:
+    with open(fp, encoding="utf-8") as f:
         data = json.load(f)
 
     engine = get_engine(_db_path(lid, "video"))
@@ -276,18 +282,23 @@ def restore_video(lid: str) -> int:
 
 def restore_image(lid: str) -> int:
     """从 image.json 恢复图集库（含 image_file）。"""
-    from components.models import (
-        Album, ImageTag, AlbumTagLink, ImageFile, ImageSeriesItem,
-    )
-    from components.database.session import get_engine
     from sqlmodel import Session, delete
+
+    from components.database.session import get_engine
+    from components.models import (
+        Album,
+        AlbumTagLink,
+        ImageFile,
+        ImageSeriesItem,
+        ImageTag,
+    )
 
     fp = _json_path(lid, "image")
     if not os.path.exists(fp):
         _log.warning("image.json 不存在: %s", fp)
         return 0
 
-    with open(fp, "r", encoding="utf-8") as f:
+    with open(fp, encoding="utf-8") as f:
         data = json.load(f)
 
     engine = get_engine(_db_path(lid, "image"))

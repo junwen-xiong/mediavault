@@ -8,20 +8,27 @@
   5. 支持外挂字幕文件 (.ass/.srt/.ssa) 一并移动
 
 解压工具链: 优先使用 Bandizip → 7z → WinRAR (通过 subprocess 调用)"""
-import os
 import json
+import os
 import subprocess
 
-from PySide6.QtWidgets import (
-    QWidget, QVBoxLayout, QHBoxLayout, QListWidget,
-    QListWidgetItem, QLineEdit, QPushButton, QLabel, QProgressBar,
-    QFileDialog, QScrollArea, QFrame, QCheckBox,
-)
 from PySide6.QtCore import Qt
+from PySide6.QtWidgets import (
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QListWidget,
+    QListWidgetItem,
+    QProgressBar,
+    QPushButton,
+    QVBoxLayout,
+    QWidget,
+)
+
+from components.config import get_pref, pick_dir
 from ui.styles import C
-from ui.worker import LongWorker
 from ui.widgets.controls import StyledComboBox
-from components.config import save_pref, get_pref, pick_dir
+from ui.worker import LongWorker
 
 PWD_FILE = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))),
                         "data", "passwords.json")

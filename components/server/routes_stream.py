@@ -1,14 +1,13 @@
 """流 + 缩略图路由"""
-import os, threading, contextvars
-from fastapi import APIRouter, Request
-from fastapi.responses import Response, FileResponse, RedirectResponse
-from fastapi import HTTPException
+import contextvars
+import os
+import threading
 
-from components import library
-from components.database.video import get_one
+from fastapi import APIRouter, HTTPException, Request
+from fastapi.responses import FileResponse, RedirectResponse, Response
 
-from components.server.config import _slog, IMAGE_MIME, pub, PUBLIC_PREFIX
-from components.server.helpers import _get_media, _serve_file, _guess_mime, safe_media_path
+from components.server.config import PUBLIC_PREFIX, _slog, pub
+from components.server.helpers import _get_media, _guess_mime, _serve_file, safe_media_path
 
 router = APIRouter()
 
@@ -52,7 +51,7 @@ async def stream_video(vid: str, request: Request):
         from components.server.config import PUBLIC_PREFIX
         if PUBLIC_PREFIX:
             # 播放列表里的分片是绝对路径 /hls/...，网关前缀下要补成 /mediavault/hls/...
-            with open(playlist, "r", encoding="utf-8") as f:
+            with open(playlist, encoding="utf-8") as f:
                 text = f.read()
             text = "\n".join(
                 pub(line) if line.startswith("/hls/") else line
@@ -68,7 +67,7 @@ async def stream_video(vid: str, request: Request):
         _spawn_bg(generate_hls, vid, src)
 
     # 兜底 — 浏览器兼容直出，否则转码
-    from components.transcode import is_browser_compatible, _probe_format
+    from components.transcode import _probe_format, is_browser_compatible
     ok = is_browser_compatible(vc, ac, ext,
                                 _probe_format(src) if vc and ac else "")
     if ok:
@@ -92,7 +91,7 @@ async def hls_segment(vid: str, file: str):
         _slog(f"[hls] path rejected vid={vid} file={file}")
         raise HTTPException(status_code=404)
     if file.endswith(".m3u8") and PUBLIC_PREFIX:
-        with open(safe_fp, "r", encoding="utf-8") as f:
+        with open(safe_fp, encoding="utf-8") as f:
             text = f.read()
         text = "\n".join(
             pub(line) if line.startswith("/hls/") else line

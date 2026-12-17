@@ -1,14 +1,25 @@
 """设置弹窗 v3 — QDialog 实现"""
 
-import os, json
-from PySide6.QtWidgets import (QDialog, QVBoxLayout, QHBoxLayout, QLabel,
-                                QPushButton, QLineEdit, QGroupBox,
-                                QScrollArea, QWidget, QComboBox,
-                                QCheckBox, QMessageBox)
+import json
+import os
+
 from PySide6.QtCore import Qt
+from PySide6.QtWidgets import (
+    QCheckBox,
+    QDialog,
+    QGroupBox,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QMessageBox,
+    QPushButton,
+    QScrollArea,
+    QVBoxLayout,
+    QWidget,
+)
+
 from ui.styles import C
 from ui.widgets.controls import StyledComboBox
-
 
 PREFS = os.path.join(os.path.dirname(os.path.dirname(__file__)), "data", "prefs.json")
 
@@ -97,7 +108,7 @@ class SettingsDialog(QDialog):
         gpu_layout = QVBoxLayout(gpu_group)
         gpu_layout.setSpacing(6)
 
-        from components.config import GPU_ENHANCE_DEFAULTS, get_pref, save_pref
+        from components.config import GPU_ENHANCE_DEFAULTS, get_pref
         saved = get_pref("gpu_enhance") or {}
         self._gpu_cfg = {**GPU_ENHANCE_DEFAULTS, **saved}
 
@@ -155,7 +166,7 @@ class SettingsDialog(QDialog):
         pwd_row.addWidget(self._pwd_field)
 
         self._pwd_msg = QLabel("")
-        self._pwd_msg.setStyleSheet(f"font-size: 11px;")
+        self._pwd_msg.setStyleSheet("font-size: 11px;")
         save_pwd_btn = QPushButton("保存密码")
         save_pwd_btn.clicked.connect(self._save_pwd)
         pwd_row.addWidget(save_pwd_btn)
@@ -213,7 +224,7 @@ class SettingsDialog(QDialog):
         main_layout.addWidget(backup_group)
 
         self._backup_msg = QLabel("")
-        self._backup_msg.setStyleSheet(f"font-size: 11px;")
+        self._backup_msg.setStyleSheet("font-size: 11px;")
         main_layout.addWidget(self._backup_msg)
 
         # ── 关闭 ──
@@ -224,6 +235,7 @@ class SettingsDialog(QDialog):
     def _change_data_dir(self, label: QLabel):
         """更改数据库存储目录（需重启生效）。"""
         from PySide6.QtWidgets import QMessageBox
+
         from components.config import pick_dir
         from components.library import DATA_DIR, save_data_dir
 
@@ -247,6 +259,7 @@ class SettingsDialog(QDialog):
     def _switch_data_dir(self):
         """切换数据库存放目录——用于打开旧库或迁移数据。"""
         from PySide6.QtWidgets import QMessageBox
+
         from components.config import pick_dir
         from components.library import DATA_DIR, save_data_dir
         from ui.widgets.app_startup import check_data_dir
@@ -258,7 +271,7 @@ class SettingsDialog(QDialog):
         if not check_data_dir(path):
             QMessageBox.warning(
                 self, "无效目录",
-                f"所选目录不包含任何数据库文件（dbN/video.db 或 dbN/image.db）\n\n请选择正确的数据目录。")
+                "所选目录不包含任何数据库文件（dbN/video.db 或 dbN/image.db）\n\n请选择正确的数据目录。")
             return
 
         save_data_dir(path)
@@ -327,8 +340,8 @@ class SettingsDialog(QDialog):
         if reply != QMessageBox.Yes:
             return
         try:
-            from components.backup import restore_all
             from components import library
+            from components.backup import restore_all
             lid = library.current_id()
             result = restore_all(lid)
             self._backup_msg.setText(
@@ -355,7 +368,7 @@ class SettingsDialog(QDialog):
         content_layout = QVBoxLayout(content)
         content_layout.setSpacing(4)
 
-        from components.tagger import tag_list, tag_delete, tag_update
+        from components.tagger import tag_list
 
         tags = tag_list()
         for t in tags:

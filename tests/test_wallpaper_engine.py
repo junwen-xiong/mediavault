@@ -11,7 +11,6 @@ import tempfile
 import uuid
 
 import pytest
-
 from wallpaper_engine import scanner as we
 
 

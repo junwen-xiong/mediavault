@@ -6,13 +6,20 @@
 """
 
 import os
-from PySide6.QtWidgets import (
-    QDialog, QVBoxLayout, QHBoxLayout, QPushButton,
-    QLineEdit, QLabel, QMessageBox,
-)
+
 from PySide6.QtCore import Qt
-from ui.styles import C
+from PySide6.QtWidgets import (
+    QDialog,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QMessageBox,
+    QPushButton,
+    QVBoxLayout,
+)
+
 from components.fileops import rename_file
+from ui.styles import C
 
 
 class RenameFileDialog(QDialog):
@@ -30,7 +37,6 @@ class RenameFileDialog(QDialog):
         """)
         self.setWindowFlags(self.windowFlags() & ~Qt.WindowContextHelpButtonHint)
 
-        d = os.path.dirname(old_path)
         name_noext, ext = os.path.splitext(os.path.basename(old_path))
 
         layout = QVBoxLayout(self)

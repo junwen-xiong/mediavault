@@ -21,27 +21,33 @@
   - core/ 模块零改动，仅依赖公开 API
 """
 
-import os
-import shutil
 import logging
+import os
 
+from PySide6.QtCore import Qt, QThread, QTimer
+from PySide6.QtCore import Signal as QtSignal
 from PySide6.QtWidgets import (
-    QWidget, QVBoxLayout, QHBoxLayout, QScrollArea,
-    QPushButton, QComboBox, QLineEdit, QLabel, QCheckBox,
-    QDialog, QSizePolicy,
+    QCheckBox,
+    QDialog,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QPushButton,
+    QScrollArea,
+    QSizePolicy,
+    QVBoxLayout,
+    QWidget,
 )
-from PySide6.QtCore import Qt, QTimer, QThread, Signal as QtSignal
 
-_log = logging.getLogger("manage")
-
-from components.database.video import find
 from components import library
+from components.database.video import find
 from components.tagger import merge_tags, tag_list
-from components.video.scanner import get_video_duration
-from ui.styles import C, RGBA
+from ui.styles import C
+from ui.widgets.controls import StyledComboBox
 from ui.widgets.page_nav import PageNav
 from ui.widgets.tag_picker import TagPicker
-from ui.widgets.controls import StyledComboBox
+
+_log = logging.getLogger("manage")
 
 
 class ManagePage(QWidget):
@@ -215,7 +221,7 @@ class ManagePage(QWidget):
         self.ft_lv1.blockSignals(True)
         self.ft_lv1.clear()
         self.ft_lv1.addItem("全部")
-        for k in tree.keys():
+        for k in tree:
             self.ft_lv1.addItem(k)
         self.ft_lv1.setCurrentText("全部")
         self.ft_lv1.blockSignals(False)
@@ -642,8 +648,6 @@ class ManagePage(QWidget):
             self.st.setStyleSheet(f"color: {C['danger']}; font-size: 12px;")
             return
 
-        tree = self._tag_tree
-
         dlg = QDialog(self)
         dlg.setWindowTitle(f"批量改标签 ({len(checked)}个)")
         dlg.setMinimumWidth(350)
@@ -708,11 +712,9 @@ class ManagePage(QWidget):
         from components.tagger import tag_usage_stats
 
         stats = tag_usage_stats()
-        tree = self._tag_tree
 
         # 收集所有可合并标签名
-        all_names = sorted(stats.keys()) if stats else sorted(
-            [k for k in tree.keys()])
+        all_names = sorted(stats) if stats else sorted(self._tag_tree)
 
         dlg = QDialog(self)
         dlg.setWindowTitle("合并标签")

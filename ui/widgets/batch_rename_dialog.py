@@ -11,14 +11,22 @@
 """
 
 import os
-from PySide6.QtWidgets import (
-    QDialog, QVBoxLayout, QHBoxLayout, QPushButton, QCheckBox,
-    QLineEdit, QLabel, QTextEdit,
-)
+
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QFont
-from ui.styles import C
+from PySide6.QtWidgets import (
+    QCheckBox,
+    QDialog,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QPushButton,
+    QTextEdit,
+    QVBoxLayout,
+)
+
 from components.fileops import compute_name
+from ui.styles import C
 
 
 class BatchRenameDialog(QDialog):
@@ -173,7 +181,7 @@ class BatchRenameDialog(QDialog):
                 start = int(self._start_num.text())
             except ValueError:
                 start = 1
-            for idx, (i, fp) in enumerate(self._fps[:100]):
+            for idx, (_i, fp) in enumerate(self._fps[:100]):
                 old = os.path.basename(fp)
                 ext = os.path.splitext(old)[1]
                 new = f"{base}-{start + idx}{ext}"
@@ -186,7 +194,7 @@ class BatchRenameDialog(QDialog):
             as_ = self._rule_inputs["添加后缀"].text()
             ds = self._rule_inputs["删除后缀"].text()
             ne = self._rule_inputs["改扩展名"].text()
-            for i, fp in self._fps[:100]:
+            for _i, fp in self._fps[:100]:
                 old = os.path.basename(fp)
                 new = compute_name(old, ap, dp, as_, ds, ne)
                 color = "#00b894" if old != new else "#5a6a7e"

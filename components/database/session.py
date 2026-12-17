@@ -7,10 +7,13 @@
         video = session.get(Video, vid)
 """
 
-import os, logging, threading
+import logging
+import os
+import threading
 from contextlib import contextmanager
-from sqlmodel import Session, create_engine
+
 from sqlalchemy import event
+from sqlmodel import Session, create_engine
 
 _log = logging.getLogger("db_session")
 
@@ -96,7 +99,8 @@ def get_session(db_type: str = "video"):
     Args:
         db_type: "video" 或 "image"
     """
-    from components.library import _db_path, current as _cur
+    from components.library import _db_path
+    from components.library import current as _cur
     lib = _cur()
     if not lib.get("id"):
         raise NoLibraryError("未打开任何库，请先在桌面端打开或创建库")
@@ -111,8 +115,9 @@ def ensure_tables(db_dir: str | None = None):
 
     db_dir 给定时在该目录建表（用户数据根引导使用），否则用当前上下文的库。
     """
-    from components.library import _db_path as _dbp, data_dir as _data_dir
-    from components.models import video_metadata, image_metadata
+    from components.library import _db_path as _dbp
+    from components.library import data_dir as _data_dir
+    from components.models import image_metadata, video_metadata
 
     base = db_dir or _data_dir()
     for db_type, metadata in [("video", video_metadata), ("image", image_metadata)]:

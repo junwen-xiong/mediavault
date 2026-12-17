@@ -5,14 +5,16 @@ Image/Album database module — SQLModel CRUD for albums table with many-to-many
            delete_albums_batch / update_one / update_album_tags / album_stats / repair
 """
 
-import os, logging, random
+import contextlib
+import logging
+import os
+import random
 from datetime import datetime
-from typing import Optional
 
-from sqlmodel import Session, select, func
+from sqlmodel import func, select
 
-from components.models import Album, ImageTag, AlbumTagLink, image_metadata
 from components.database.session import get_session
+from components.models import Album, AlbumTagLink, ImageFile, ImageTag
 
 _log = logging.getLogger("image_db")
 
@@ -41,7 +43,7 @@ SORT_MAP = {
 # CREATE
 # ══════════════════════════════════════════════════════════════════
 
-def add_one(path: str, name: str, fingerprint: str, **kw) -> Optional[str]:
+def add_one(path: str, name: str, fingerprint: str, **kw) -> str | None:
     """插入一条图集记录。返回 aid 或 None（重复）。"""
     aid = kw.pop("id", _gen_id())
     now = datetime.now().strftime("%Y-%m-%d %H:%M")
@@ -107,7 +109,7 @@ def add_batch(items: list[dict]) -> int:
 # READ
 # ══════════════════════════════════════════════════════════════════
 
-def get_album(aid: str) -> Optional[dict]:
+def get_album(aid: str) -> dict | None:
     """按 ID 获取图集（含 tags 列表）。"""
     with get_session("image") as session:
         album = session.get(Album, aid)
@@ -117,7 +119,7 @@ def get_album(aid: str) -> Optional[dict]:
         return album.to_dict()
 
 
-def get_by_fingerprint(fp: str) -> Optional[dict]:
+def get_by_fingerprint(fp: str) -> dict | None:
     """按指纹获取图集（含 tags 列表）。"""
     with get_session("image") as session:
         stmt = select(Album).where(Album.fingerprint == fp)
@@ -129,7 +131,7 @@ def get_by_fingerprint(fp: str) -> Optional[dict]:
 
 
 def find_albums(page: int = 1, limit: int = 100, search: str = "",
-                tags: Optional[list[str]] = None,
+                tags: list[str] | None = None,
                 sort: str = "newest") -> tuple[list[dict], int]:
     """分页搜索图集，支持多标签 AND 筛选。"""
     with get_session("image") as session:
@@ -166,9 +168,10 @@ def _cleanup_album_files(album) -> bool:
     Returns: True 如果原始文件夹被成功移到回收站。
     """
     import shutil
+
+    from components.fileops import safe_move_folder
     from components.image.scanner import album_thumb_dir
     from components.library import recycling_dir
-    from components.fileops import safe_move_folder
 
     recycled = False
 
@@ -186,17 +189,13 @@ def _cleanup_album_files(album) -> bool:
     # 1. 删 SSD 缩略图整目录
     thumb_dir = album_thumb_dir(album.id)
     if thumb_dir and os.path.isdir(thumb_dir):
-        try:
+        with contextlib.suppress(OSError):
             shutil.rmtree(thumb_dir)
-        except OSError:
-            pass
 
     # 2. 删旧封面文件
     if album.cover and os.path.isfile(album.cover):
-        try:
+        with contextlib.suppress(OSError):
             os.remove(album.cover)
-        except OSError:
-            pass
 
     return recycled
 
@@ -526,7 +525,7 @@ def album_stats() -> dict:
             .order_by(func.count(func.distinct(AlbumTagLink.album_fingerprint)).desc())
         )
         tag_rows = session.exec(tag_stmt).all()
-        tag_dist = {name: c for name, c in tag_rows}
+        tag_dist = dict(tag_rows)
 
     return {
         "total": total,
@@ -646,7 +645,7 @@ def sync_image_files(album_id: str, folder: str, scanned_images: list[dict],
     # 3. 补缩略图
     thumb_ok = 0
     if do_thumb:
-        from components.image.scanner import image_thumb_path, generate_webp_thumb
+        from components.image.scanner import generate_webp_thumb, image_thumb_path
         all_imgs = get_album_images(album_id)
         for img in all_imgs:
             if img["thumb_status"] == 1 and img["thumb_path"] and os.path.exists(img["thumb_path"]):
@@ -706,9 +705,6 @@ def repair_all_records(on_progress=None) -> dict:
 # ══════════════════════════════════════════════════════════════════
 # ImageFile CRUD — 单张图片明细
 # ══════════════════════════════════════════════════════════════════
-
-from components.models import ImageFile
-
 
 def add_images_batch(album_id: str, images: list[dict]) -> int:
     """批量插入图片记录。每项: {filename, file_hash, file_size, width, height, orientation, format, sort_order}"""
@@ -838,10 +834,8 @@ def delete_image(file_id: int) -> bool:
 
         # 1. 清 SSD 缩略图
         if img.thumb_path and os.path.isfile(img.thumb_path):
-            try:
+            with contextlib.suppress(OSError):
                 os.remove(img.thumb_path)
-            except OSError:
-                pass
 
         # 2. 删记录
         session.delete(img)
@@ -878,10 +872,8 @@ def delete_album_images(album_id: str) -> int:
         rows = session.exec(stmt).all()
         for r in rows:
             if r.thumb_path and os.path.isfile(r.thumb_path):
-                try:
+                with contextlib.suppress(OSError):
                     os.remove(r.thumb_path)
-                except OSError:
-                    pass
             session.delete(r)
         # 重置图集计数和封面
         album = session.get(Album, album_id)

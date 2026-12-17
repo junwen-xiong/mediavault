@@ -17,9 +17,9 @@ import subprocess
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 
 import pytest
-
 
 # ═══════════════════════════════════════ fixtures ═══
 
@@ -113,13 +113,13 @@ def test_bootstrap_copies_config_not_big_db(iso_env):
         # 轻量配置被复制
         assert os.path.exists(os.path.join(root, glib["id"], "config.json"))
         assert os.path.exists(os.path.join(root, glib["id"], "prefs.json"))
-        meta = json.load(open(os.path.join(root, "bootstrap.json"), encoding="utf-8"))
+        meta = json.loads(Path(os.path.join(root, "bootstrap.json")).read_text(encoding="utf-8"))
         assert meta["db_policy"] == "schema-only"
         assert f"{glib['id']}/config.json" in meta["copied"]
         assert meta["media_paths"][glib["id"]] == os.path.normpath(iso_env["media"])
         # 库是空 schema：全局那条记录没被复制过来
         assert vdb.get_by_md5("md5-global-only") is None
-        cfg = json.load(open(os.path.join(root, glib["id"], "config.json"), encoding="utf-8"))
+        cfg = json.loads(Path(os.path.join(root, glib["id"], "config.json")).read_text(encoding="utf-8"))
         assert cfg["library_path"] == os.path.normpath(iso_env["media"])
 
     # 全局库原样还在（复制而不是移动）—— 上下文已 reset，这里直接读全局库
@@ -134,12 +134,12 @@ def test_bootstrap_empty_global_creates_db1(iso_env):
         root = ctx["data_dir"]
         assert os.path.isfile(os.path.join(root, "db1", "video.db"))
         assert os.path.isfile(os.path.join(root, "db1", "image.db"))
-        cfg = json.load(open(os.path.join(root, "db1", "config.json"), encoding="utf-8"))
+        cfg = json.loads(Path(os.path.join(root, "db1", "config.json")).read_text(encoding="utf-8"))
         assert cfg["library_path"] == ""
         assert lib.current_id() == "db1"
         # 幂等：再次 ensure 不重建
         lib.ensure_user_library(ctx)
-        meta = json.load(open(os.path.join(root, "bootstrap.json"), encoding="utf-8"))
+        meta = json.loads(Path(os.path.join(root, "bootstrap.json")).read_text(encoding="utf-8"))
         assert meta["db_policy"] == "empty-db1"
 
 
@@ -271,6 +271,7 @@ def api(iso_env, monkeypatch):
 
     monkeypatch.setattr(auth_mod, "_verify_console_token", fake_verify_console_token)
     from fastapi.testclient import TestClient
+
     from components.server.app import app
     return TestClient(app)
 
@@ -477,7 +478,7 @@ def test_stale_ready_rebootstraps_when_root_emptied(iso_env):
         assert os.path.isfile(os.path.join(root, glib["id"], "image.db"))
         # 再调一次：幂等，不重建、不报错
         lib.ensure_user_library(ctx)
-        meta = json.load(open(os.path.join(root, "bootstrap.json"), encoding="utf-8"))
+        meta = json.loads(Path(os.path.join(root, "bootstrap.json")).read_text(encoding="utf-8"))
         assert meta["db_policy"] == "schema-only"
         # 重新引导后「当前库」也能重新打开（不残留旧 dbN 状态）
         assert lib.current_id() == glib["id"]

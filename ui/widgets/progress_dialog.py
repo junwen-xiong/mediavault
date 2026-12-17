@@ -1,8 +1,8 @@
 """进度弹窗 — QDialog 实现，替代 ui/components/progress_dialog.py"""
 
-from PySide6.QtWidgets import (QDialog, QVBoxLayout, QLabel,
-                                QProgressBar, QPushButton)
 from PySide6.QtCore import Qt
+from PySide6.QtWidgets import QDialog, QLabel, QProgressBar, QPushButton, QVBoxLayout
+
 from ui.styles import C
 
 

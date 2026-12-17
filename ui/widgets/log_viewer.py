@@ -1,9 +1,9 @@
 """日志查看器 — QWidget 实现，替代 ui/components/log_viewer.py"""
 
-from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout,
-                                QTextEdit, QPushButton, QLabel)
 from PySide6.QtCore import QTimer
-from PySide6.QtGui import QFont, QTextCharFormat, QColor, QTextCursor
+from PySide6.QtGui import QFont
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QTextEdit, QVBoxLayout, QWidget
+
 from log.handler import read_logs
 from ui.styles import C
 from ui.widgets.controls import StyledComboBox
@@ -31,7 +31,7 @@ class LogViewer(QWidget):
         toolbar.setSpacing(4)
 
         title = QLabel("📋 日志")
-        title.setStyleSheet(f"color: #8899aa; font-weight: bold; font-size: 13px;")
+        title.setStyleSheet("color: #8899aa; font-weight: bold; font-size: 13px;")
         toolbar.addWidget(title)
 
         self._filter = StyledComboBox()
@@ -55,7 +55,7 @@ class LogViewer(QWidget):
         toolbar.addWidget(clear_btn)
 
         self._count = QLabel("")
-        self._count.setStyleSheet(f"color: #667788; font-size: 11px;")
+        self._count.setStyleSheet("color: #667788; font-size: 11px;")
         toolbar.addWidget(self._count)
 
         toolbar.addStretch()

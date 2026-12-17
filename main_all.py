@@ -1,7 +1,11 @@
 """MediaVault 统一入口 — PySide6 桌面端 + FastAPI Web 服务
 用于 PyInstaller 打包，同时启动两个服务。
 """
-import sys, os, threading, multiprocessing, traceback
+import multiprocessing
+import os
+import sys
+import threading
+import traceback
 
 sys.path.insert(0, os.path.dirname(__file__))
 
@@ -13,6 +17,7 @@ def _start_fastapi():
     """在后台线程启动 FastAPI 服务。"""
     global _web_server
     import uvicorn
+
     from components.server.app import app
     _web_server = uvicorn.Server(uvicorn.Config(
         app, host=os.environ.get("MV_HOST", "127.0.0.1"), port=8000,
@@ -66,6 +71,7 @@ def main():
 
     # ── Qt 应用 ──
     from PySide6.QtWidgets import QApplication
+
     from ui.styles import QSS
 
     app = QApplication(sys.argv)

@@ -5,20 +5,29 @@
     created_at: "ISO时间", updated_at: "ISO时间"}, ...]
 
 页面功能: 列表展示 / 添加 / 编辑 / 删除 / 搜索"""
-import os
 import json
+import os
 from datetime import datetime
 
-from PySide6.QtWidgets import (
-    QWidget, QVBoxLayout, QHBoxLayout, QListWidget, QListWidgetItem,
-    QLineEdit, QTextEdit, QPushButton, QLabel, QSplitter, QFrame,
-)
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QClipboard
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import (
+    QApplication,
+    QFrame,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QListWidget,
+    QListWidgetItem,
+    QPushButton,
+    QSplitter,
+    QTextEdit,
+    QVBoxLayout,
+    QWidget,
+)
 
 from ui.styles import C
 from ui.widgets.confirm_dialog import show_confirm
+
 
 def _data_path():
     from components.library import DATA_DIR, current

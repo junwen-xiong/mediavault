@@ -19,7 +19,8 @@ API:
     parent_layout.addWidget(group)
 """
 
-from PySide6.QtWidgets import QWidget, QVBoxLayout, QPushButton
+from PySide6.QtWidgets import QPushButton, QVBoxLayout, QWidget
+
 from ui.styles import C
 
 

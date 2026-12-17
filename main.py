@@ -16,15 +16,22 @@
   - MediaVaultApp: 主应用类（通常在 main 内实例化）
   - ServerPage: Web 服务子页面（由 _switch("server") 加载）
 """
-import os, sys, json, flet as ft, traceback
-from ui.preprocess.password import PasswordPage
-from ui.preprocess.archive import ArchivePage
-from ui.preprocess.junk import JunkPage
-from ui.preprocess.renamer import RenamerPage
+import contextlib
+import json
+import os
+import sys
+import traceback
+
+import flet as ft
+
+from log import get_logger
+from ui.db_page import DbPage
 from ui.import_page import ImportPage
 from ui.manage_page import ManagePage
-from ui.db_page import DbPage
-from log import get_logger
+from ui.preprocess.archive import ArchivePage
+from ui.preprocess.junk import JunkPage
+from ui.preprocess.password import PasswordPage
+from ui.preprocess.renamer import RenamerPage
 
 _log = get_logger("main")
 
@@ -245,7 +252,7 @@ class MediaVaultApp:
         from components import library
         libs = library.list_all()
         cur = library.current()
-        lib_opts = [ft.dropdown.Option(l["id"], f"{l['id']} - {l['name']}") for l in libs]
+        lib_opts = [ft.dropdown.Option(lib["id"], f"{lib['id']} - {lib['name']}") for lib in libs]
         self.lib_dd = ft.Dropdown(
             options=lib_opts, value=cur["id"], width=180, text_size=11,
             on_select=lambda e: self._on_lib_change(e.control.value),
@@ -366,7 +373,7 @@ class MediaVaultApp:
             ("server",    ft.Icons.LANGUAGE,       C["server"]),
         ]
         self._selected = key
-        for k, icon, color in items:
+        for k, _icon, color in items:
             c = self._nav_refs.get(k)
             if not c:
                 continue
@@ -379,6 +386,7 @@ class MediaVaultApp:
     def _show_settings(self, e=None):
         """统一设置弹窗——库管理 + 时长阈值 + 服务密码。"""
         from tkinter import filedialog
+
         from components import library
         from components.tagger import load_duration, save_duration
 
@@ -453,8 +461,7 @@ class MediaVaultApp:
 
         def save_dur(e=None):
             for pt, f in dur_fields.items():
-                try: dur_config[pt] = f"{int(f.value)}min"
-                except ValueError: pass
+                with contextlib.suppress(ValueError): dur_config[pt] = f"{int(f.value)}min"
             save_duration(dur_config)
             dur_msg.value = "已保存"; dur_msg.color = C["accent"]; dur_msg.update()
 

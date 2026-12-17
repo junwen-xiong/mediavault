@@ -10,6 +10,7 @@ pytest fixtures:
     make_test_file / make_test_video — 生成测试用伪文件
 """
 
+import contextlib
 import json
 import os
 import sys
@@ -50,19 +51,13 @@ def wait_page_loader(page, qapp, settle: float = 0.15):
             running = False  # 线程已 finished + deleteLater，C++ 对象已销毁
         if running:
             loader.wait(3000)
-        try:
+        with contextlib.suppress(RuntimeError, TypeError):
             loader.finished.disconnect()
-        except (RuntimeError, TypeError):
-            pass
         qapp.processEvents()
-        try:
+        with contextlib.suppress(RuntimeError, TypeError):
             loader.loaded.disconnect()
-        except (RuntimeError, TypeError):
-            pass
-        try:
+        with contextlib.suppress(AttributeError):
             page._loader = None
-        except AttributeError:
-            pass
 
 
 @pytest.fixture(scope="session")

@@ -1,4 +1,6 @@
-import os, logging
+import logging
+import os
+
 _log = logging.getLogger("fileops")
 
 def compute_name(fname: str, ap: str, dp: str, as_: str, ds: str, ne: str) -> str:

@@ -7,12 +7,11 @@ Qt6:   QThreadPool(QRunnable) → pyqtSignal(QueuedConnection) → slot(UI updat
 全部使用 Qt 原生 API，不依赖 concurrent.futures。
 """
 
-import time as _time
+import contextlib
 import os as _os
-from PySide6.QtCore import (
-    QThread, QThreadPool, QRunnable, Signal, QObject, QMutex, QMutexLocker, Qt
-)
+import time as _time
 
+from PySide6.QtCore import QMutex, QMutexLocker, QObject, QRunnable, Qt, QThread, QThreadPool, Signal
 
 # ═══════════════════════════════════════════════════════════════
 # QRunnable 批量并行任务 — 纯 Qt 线程池
@@ -36,11 +35,9 @@ class _TaskRunnable(QRunnable):
     def run(self):
         try:
             result = self._fn()
-            try: self.signals.done.emit(self._index, result)
-            except RuntimeError: pass
+            with contextlib.suppress(RuntimeError): self.signals.done.emit(self._index, result)
         except Exception as e:
-            try: self.signals.done.emit(self._index, e)
-            except RuntimeError: pass
+            with contextlib.suppress(RuntimeError): self.signals.done.emit(self._index, e)
 
 
 class BatchRunner(QObject):
@@ -152,19 +149,15 @@ class LongWorker(QThread):
             nonlocal last_emit
             now = _time.monotonic()
             if now - last_emit > 0.05 or done >= total:
-                try: self.signals.progress.emit(done, total, msg)
-                except RuntimeError: pass
+                with contextlib.suppress(RuntimeError): self.signals.progress.emit(done, total, msg)
                 last_emit = now
 
         try:
             result = self._task(report)
-            try: self.signals.finished.emit(result)
-            except RuntimeError: pass
+            with contextlib.suppress(RuntimeError): self.signals.finished.emit(result)
         except Exception as e:
-            try: self.signals.error.emit(str(e))
-            except RuntimeError: pass
-            try: self.signals.finished.emit(e)
-            except RuntimeError: pass
+            with contextlib.suppress(RuntimeError): self.signals.error.emit(str(e))
+            with contextlib.suppress(RuntimeError): self.signals.finished.emit(e)
 
 
 # ═══════════════════════════════════════════════════════════════

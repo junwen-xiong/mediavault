@@ -3,8 +3,10 @@
 支持断点续扫。
 """
 
-import os, json, logging
-from datetime import datetime
+import contextlib
+import json
+import logging
+import os
 
 _log = logging.getLogger("video_repair")
 
@@ -18,7 +20,7 @@ def _load_vcp() -> dict:
     fp = _vcp_path()
     if os.path.exists(fp):
         try:
-            with open(fp, "r", encoding="utf-8") as f:
+            with open(fp, encoding="utf-8") as f:
                 return json.load(f)
         except Exception:
             pass
@@ -36,8 +38,7 @@ def _save_vcp(state: dict):
 def _clear_vcp():
     fp = _vcp_path()
     if os.path.exists(fp):
-        try: os.remove(fp)
-        except OSError: pass
+        with contextlib.suppress(OSError): os.remove(fp)
 
 
 def repair_library(on_progress=None, resume: bool = True, options: dict = None) -> dict:
@@ -55,13 +56,14 @@ def repair_library(on_progress=None, resume: bool = True, options: dict = None) 
     do_tags = opts.get("tags", True)
     do_thumb = opts.get("thumb", True)
     do_hls = opts.get("hls", False)
-    from components.library import current_path, current_id
-    from components.hashing import file_hash
-    from components.video.scanner import thumb_path_for, capture_thumb
-    from components.database.video import add_one, update_one
+    from sqlmodel import func, select
+
     from components.database.session import get_session
+    from components.database.video import add_one, update_one
+    from components.hashing import file_hash
+    from components.library import current_path
     from components.models import Video
-    from sqlmodel import select, func
+    from components.video.scanner import capture_thumb, thumb_path_for
 
     library = current_path()
     if not library:
@@ -84,8 +86,8 @@ def repair_library(on_progress=None, resume: bool = True, options: dict = None) 
     # ── 阶段1: 清理 + 扫描（仅首次）──
     if cp["index"] == 0:
         _progress(3, "清理失效记录...")
-        from components.models import VideoSeriesItem
         from components.database.video import _cleanup_video_files
+        from components.models import VideoSeriesItem
 
         with get_session("video") as session:
             all_videos = session.exec(select(Video)).all()
@@ -230,9 +232,9 @@ def repair_library(on_progress=None, resume: bool = True, options: dict = None) 
                 need_tags = do_tags
                 if need_codec or need_tags:
                     try:
-                        from components.transcode import probe
                         from components.database.video import _resolution_tag
-                        from components.tagger import set_tags_for_video, get_tags_for_video
+                        from components.tagger import get_tags_for_video, set_tags_for_video
+                        from components.transcode import probe
                         info = probe(fp)
                         _prob_info = info
                         if info:
@@ -308,9 +310,9 @@ def repair_library(on_progress=None, resume: bool = True, options: dict = None) 
                     _prob_info = None
                     if do_codec or do_tags:
                         try:
-                            from components.transcode import probe
                             from components.database.video import _resolution_tag
-                            from components.tagger import set_tags_for_video, get_tags_for_video
+                            from components.tagger import get_tags_for_video, set_tags_for_video
+                            from components.transcode import probe
                             info = probe(fp)
                             _prob_info = info
                             if info:

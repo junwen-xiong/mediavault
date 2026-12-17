@@ -1,0 +1,32 @@
+name: CI
+
+# 独立仓只跑自包含静态检查：mediavault 运行与测试依赖工作区兄弟仓
+# components/platform/backend、components/self、components/ui-foundation，
+# 它们不在本仓库内，孤立 checkout 无法运行完整 pytest；完整测试请在工作区
+# （web-server）内运行。
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      # 静态检查不需要安装运行时依赖（PySide6/flet 等），保持轻量。
+      - name: Install ruff
+        run: python -m pip install ruff==0.16.1
+      - name: Byte-compile
+        run: python -m compileall -q components ui log tests *.py
+      - name: Ruff
+        run: python -m ruff check .

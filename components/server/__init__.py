@@ -8,4 +8,6 @@ _BACKEND = Path(__file__).resolve().parents[4] / "components" / "platform" / "ba
 if str(_BACKEND) not in sys.path:
     sys.path.insert(0, str(_BACKEND))
 
-from components.server.app import app, main
+from components.server.app import app, main  # noqa: E402  # 依赖上方 sys.path 注入共享后端
+
+__all__ = ["app", "main"]

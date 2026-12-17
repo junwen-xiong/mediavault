@@ -44,7 +44,7 @@ def test_library_list(setup_library):
     from components import library
     libs = library.list_all()
     assert len(libs) >= 1
-    assert any(l["name"] == "testdb" for l in libs)
+    assert any(lib["name"] == "testdb" for lib in libs)
 
 
 def test_library_current(setup_library):

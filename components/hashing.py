@@ -1,6 +1,8 @@
 """哈希算法 — 文件哈希、图集指纹、目录指纹"""
 
-import os, hashlib
+import contextlib
+import hashlib
+import os
 
 HASH_CHUNK = 2 * 1024 * 1024  # 2MB
 QUICK_SIZE = 4096             # 4KB
@@ -37,10 +39,8 @@ def dir_fingerprint(dp: str) -> str:
         for rp, _, fns in os.walk(dp):
             for fn in fns:
                 fp = os.path.join(rp, fn)
-                try:
+                with contextlib.suppress(OSError):
                     entries.append(f"{os.path.relpath(fp, dp)}:{os.path.getsize(fp)}")
-                except OSError:
-                    pass
     except OSError:
         pass
     entries.sort()
@@ -55,8 +55,8 @@ def album_fingerprint(folder: str, image_ext: set[str] = None) -> str:
     不包含外层文件夹名——同一批图改名导入指纹不变。
     """
     if image_ext is None:
-        from components.config import IMAGE_EXT as _ext
-        image_ext = _ext
+        from components.config import IMAGE_EXT
+        image_ext = IMAGE_EXT
 
     entries = []
     file_count = 0

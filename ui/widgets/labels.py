@@ -5,8 +5,9 @@
     header.addWidget(page_title("媒体管理", C["scene_video"]))
 """
 
-from PySide6.QtWidgets import QLabel
 from PySide6.QtCore import Qt
+from PySide6.QtWidgets import QLabel
+
 from ui.styles import C
 
 

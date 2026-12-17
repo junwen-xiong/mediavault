@@ -1,21 +1,18 @@
 """图集详情 + 图片 + 缩略图路由"""
+import glob as _glob
 import os
-from fastapi import APIRouter, Query
-from fastapi.responses import HTMLResponse, RedirectResponse, JSONResponse
-from fastapi import HTTPException
 
-from components.database.image import get_album, get_album_images as _gai
+from fastapi import APIRouter, HTTPException, Query
+from sqlmodel import select
+
+from components.database.image import get_album
+from components.database.image import get_album_images as _gai
 from components.database.session import get_session
-from components.tagger import get_tags_for_album
-from sqlmodel import select, func
-from components.models import Album, ImageTag, AlbumTagLink, ImageFile
-
-from components.server.config import IMAGE_MIME, log, pub
-from components.server.helpers import _is_fav, _user_tags, _get_tag_info, _serve_file, safe_media_path
+from components.models import Album, ImageFile, ImageTag
+from components.server.config import IMAGE_MIME, pub
+from components.server.helpers import _is_fav, _serve_file, safe_media_path
 
 router = APIRouter()
-
-import glob as _glob
 
 
 def _get_album_data(aid: str) -> dict | None:

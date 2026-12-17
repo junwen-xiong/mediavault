@@ -7,9 +7,9 @@
 所有 SVG 使用 currentColor 继承颜色，与 Web 端 inline SVG 同款形状。
 """
 
-from PySide6.QtSvg import QSvgRenderer
-from PySide6.QtGui import QPixmap, QPainter
 from PySide6.QtCore import QByteArray, Qt
+from PySide6.QtGui import QPainter, QPixmap
+from PySide6.QtSvg import QSvgRenderer
 
 # ═══════════════════════════════════════════════════════════════
 # SVG 图标定义（viewBox="0 0 24 24"，currentColor 占位）

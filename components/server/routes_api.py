@@ -1,25 +1,33 @@
 """REST API — SPA + 标签 + 收藏 + 设备 + 统计"""
-import os, time as _time, traceback
-from fastapi import APIRouter, Request, Query
+import os
+import time as _time
+
+from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
-from fastapi import HTTPException
+from sqlmodel import func, or_, select
 
-from components.database.video import get_one, find, SORT_MAP as VIDEO_SORT
-from components.database.image import find_albums, get_album, get_album_images as _gai
+from components.database.image import find_albums, get_album
+from components.database.image import get_album_images as _gai
 from components.database.session import get_session
-from components.tagger import (
-    tag_list, tag_search,
-    set_tags_for_video, get_tags_for_video,
-    set_tags_for_album, get_tags_for_album,
-)
-from sqlmodel import select, func, or_
-from components.models import Video, VideoTag, VideoTagLink, Album, ImageTag, AlbumTagLink
-
-from components.server.config import log, _slog, pub
+from components.database.video import SORT_MAP as VIDEO_SORT
+from components.database.video import find, get_one
+from components.models import Album, AlbumTagLink, ImageTag, Video, VideoTag, VideoTagLink
 from components.server.auth import _check_auth
+from components.server.config import _slog, log, pub
 from components.server.helpers import (
-    _get_media, _enrich_media, _is_fav, _toggle_fav, _all_favs,
-    _user_tags, _get_tag_info,
+    _all_favs,
+    _enrich_media,
+    _get_media,
+    _is_fav,
+    _toggle_fav,
+    _user_tags,
+)
+from components.tagger import (
+    get_tags_for_album,
+    set_tags_for_album,
+    set_tags_for_video,
+    tag_list,
+    tag_search,
 )
 
 router = APIRouter()
@@ -274,7 +282,6 @@ async def api_stats():
             .order_by(func.count(func.distinct(VideoTagLink.video_md5)).desc())
         )
         rows = session.exec(stmt).all()
-    from components.server.config import _web_theme
     return {
         "total": total,
         "by_tags": [{"name": name, "count": cnt} for name, cnt in rows],
@@ -371,7 +378,7 @@ async def api_video_detail(
     playlist = []
 
     if series:
-        from components.models import VideoSeriesItem, VideoSeries
+        from components.models import VideoSeries, VideoSeriesItem
         with get_session("video") as session:
             stmt = (
                 select(Video.id, Video.path)
@@ -580,9 +587,11 @@ async def api_album_images(request: Request, aid: str):
 # SPA 登录
 @router.post("/api/login")
 async def api_login(request: Request):
-    import secrets, time
-    from components.server.config import _server_password, SESSION_TIMEOUT
+    import secrets
+    import time
+
     from components.server.auth import _sessions
+    from components.server.config import SESSION_TIMEOUT, _server_password
     try:
         body = await request.json()
         password = body.get("password", "")

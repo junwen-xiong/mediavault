@@ -12,7 +12,8 @@
     lib = get_pref("library_path")       # 读取上次保存的库路径
     save_pref("library_path", new_path)  # 保存新路径
 """
-import os, json
+import json
+import os
 
 # ══════════════════════════════════════════════════════════════
 # 常量

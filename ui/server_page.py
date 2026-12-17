@@ -1,18 +1,34 @@
 """Web 服务页面 — QWidget 实现，替代 main.py 中的 ServerPage"""
 
-import os, sys, subprocess, shutil, threading, json, time
-from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout,
-                                QLabel, QPushButton, QFrame,
-                                QMessageBox,
-                                QGraphicsDropShadowEffect, QListWidget, QListWidgetItem)
+import contextlib
+import json
+import os
+import shutil
+import subprocess
+import sys
+import threading
+import time
+
 from PySide6.QtCore import Qt, QTimer, QUrl
 from PySide6.QtGui import QColor
-from PySide6.QtNetwork import QNetworkAccessManager, QNetworkRequest, QNetworkReply
-from ui.widgets.controls import StyledComboBox, styled_button, GlassFrame
-from ui.widgets.labels import page_title, muted_label
-from ui.styles import C, RGBA
-from ui.icons import get_icon
+from PySide6.QtNetwork import QNetworkAccessManager, QNetworkReply, QNetworkRequest
+from PySide6.QtWidgets import (
+    QGraphicsDropShadowEffect,
+    QHBoxLayout,
+    QLabel,
+    QListWidget,
+    QListWidgetItem,
+    QMessageBox,
+    QPushButton,
+    QVBoxLayout,
+    QWidget,
+)
+
 from components.config import load_prefs, save_pref
+from ui.icons import get_icon
+from ui.styles import C
+from ui.widgets.controls import GlassFrame, StyledComboBox, styled_button
+from ui.widgets.labels import page_title
 
 
 def _nginx_running() -> bool:
@@ -449,6 +465,7 @@ class ServerPage(QWidget):
             s.close()
             # 手动启动
             import uvicorn
+
             from components.server.app import app
             cfg = uvicorn.Config(app, host=os.environ.get("MV_HOST", "127.0.0.1"),
                                  port=8000, log_level="warning")
@@ -461,17 +478,13 @@ class ServerPage(QWidget):
                 return
             # 清理旧的 log file handle
             if getattr(self, '_log_file', None):
-                try:
+                with contextlib.suppress(Exception):
                     self._log_file.close()
-                except Exception:
-                    pass
                 self._log_file = None
             # 清理旧的僵尸子进程
             if self._server and self._server.poll() is not None:
-                try:
+                with contextlib.suppress(Exception):
                     self._server.wait(timeout=1)
-                except Exception:
-                    pass
 
             # ── 启动 FastAPI（端口 8000）──
             _root = os.path.dirname(os.path.dirname(__file__))
@@ -479,7 +492,8 @@ class ServerPage(QWidget):
             from components.library import DATA_DIR
             log_file = os.path.join(DATA_DIR, "logs", "server.log")
             os.makedirs(os.path.dirname(log_file), exist_ok=True)
-            log_fh = open(log_file, "a", encoding="utf-8")
+            # 子进程 stdout/stderr 与日志句柄同生命周期：由 _stop_server 关闭，不能改成 with
+            log_fh = open(log_file, "a", encoding="utf-8")  # noqa: SIM115
             env = os.environ.copy()
             # 仅当 nginx 真正在运行时才启用 X-Accel；否则文件接口会返回空 body（破图方块）
             if _nginx_running():
@@ -512,8 +526,7 @@ class ServerPage(QWidget):
             if self._server and self._server.poll() is None:
                 self._server.terminate()
             if getattr(self, '_log_file', None):
-                try: self._log_file.close()
-                except Exception: pass
+                with contextlib.suppress(Exception): self._log_file.close()
                 self._log_file = None
         self._status_dot.setStyleSheet(
             f"background-color: {C['muted']}; border-radius: 6px;")

@@ -1,9 +1,14 @@
 """图集扫描 — 图片扫描/指纹/缩略图"""
-import os, logging
+import contextlib
+import logging
+import os
+
 from PIL import Image
-_log = logging.getLogger("image_scanner")
+
 from components.config import IMAGE_EXT
 from components.hashing import album_fingerprint
+
+_log = logging.getLogger("image_scanner")
 
 
 def scan_images(root: str) -> list[str]:
@@ -82,8 +87,7 @@ def scan_album_images(folder: str, name: str = "",
                         pass
                     finally:
                         if pil_img:
-                            try: pil_img.close()
-                            except Exception: pass
+                            with contextlib.suppress(Exception): pil_img.close()
                     images.append(img_meta)
                 except OSError:
                     pass
@@ -128,7 +132,7 @@ def _open_image_safe(path: str) -> Image.Image | None:
     """
     from PIL.Image import DecompressionBombError
 
-    _MAX_SAFE_PIXELS = 500_000_000  # 500M 像素，约 25000×20000
+    _max_safe_pixels = 500_000_000  # 500M 像素，约 25000×20000
 
     try:
         return Image.open(path)
@@ -136,12 +140,12 @@ def _open_image_safe(path: str) -> Image.Image | None:
         _log.warning("超高分辨率图片: %s", path)
         try:
             saved = Image.MAX_IMAGE_PIXELS
-            Image.MAX_IMAGE_PIXELS = _MAX_SAFE_PIXELS
+            Image.MAX_IMAGE_PIXELS = _max_safe_pixels
             img = Image.open(path)
             Image.MAX_IMAGE_PIXELS = saved
             # 双重保险：打开后再检查实际尺寸
             w, h = img.size
-            if w * h > _MAX_SAFE_PIXELS:
+            if w * h > _max_safe_pixels:
                 _log.warning("图片过大(%dx%d ≈ %.0fM像素)，跳过缩略图: %s",
                            w, h, w * h / 1_000_000, path)
                 img.close()
@@ -228,5 +232,4 @@ def generate_webp_thumb(src: str, dst: str, width: int = 480, quality: int = 80)
         return False
     finally:
         if img:
-            try: img.close()
-            except Exception: pass
+            with contextlib.suppress(Exception): img.close()

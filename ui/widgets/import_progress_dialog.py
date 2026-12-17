@@ -19,10 +19,10 @@ result 格式:
     {"ok": N, "dup": N, "error": N, "total": N}
 """
 
-from PySide6.QtWidgets import (QDialog, QVBoxLayout, QHBoxLayout,
-                                QPushButton, QLabel, QTextEdit)
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QFont
+from PySide6.QtWidgets import QDialog, QHBoxLayout, QLabel, QPushButton, QTextEdit, QVBoxLayout
+
 from ui.styles import C
 
 
@@ -136,7 +136,6 @@ class ImportProgressDialog(QDialog):
         Args:
             result: {"ok": N, "dup": N, "error": N, "total": N, ...}
         """
-        total = result.get("total", 0)
         ok = result.get("ok", 0)
         dup = result.get("dup", 0)
         err = result.get("error", 0)

@@ -8,17 +8,30 @@
 """
 
 import os
-from PySide6.QtWidgets import (
-    QDialog, QVBoxLayout, QHBoxLayout, QWidget, QSplitter,
-    QListWidget, QListWidgetItem, QTableWidget, QTableWidgetItem,
-    QHeaderView, QLabel, QPushButton, QLineEdit, QDialogButtonBox,
-    QAbstractItemView, QMessageBox, QInputDialog,
-)
+
 from PySide6.QtCore import Qt
+from PySide6.QtWidgets import (
+    QAbstractItemView,
+    QDialog,
+    QDialogButtonBox,
+    QHBoxLayout,
+    QHeaderView,
+    QInputDialog,
+    QLabel,
+    QLineEdit,
+    QListWidget,
+    QListWidgetItem,
+    QMessageBox,
+    QPushButton,
+    QSplitter,
+    QTableWidget,
+    QTableWidgetItem,
+    QVBoxLayout,
+    QWidget,
+)
 
 from ui.styles import C
-from ui.widgets.utils import hex_to_rgba, extract_episode
-
+from ui.widgets.utils import extract_episode, hex_to_rgba
 
 # ═══════════════════════════════════════════════════════════
 # SeriesDialog

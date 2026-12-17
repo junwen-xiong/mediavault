@@ -1,9 +1,13 @@
 """视频扫描 — 文件扫描/截图/时长（ffmpeg/ffprobe，不依赖 cv2）"""
-import os, re, tempfile, shutil, logging
-_log = logging.getLogger("video_scanner")
+import contextlib
+import logging
+import os
+import re
+
 from components.config import VIDEO_EXT
-from components.hashing import file_hash, quick_hash, HASH_CHUNK, QUICK_SIZE
 from components.transcode import probe
+
+_log = logging.getLogger("video_scanner")
 
 
 def extract_pattern(fn: str) -> str:
@@ -98,10 +102,8 @@ def capture_thumb(video_path: str, thumb_path: str, width: int = 1080) -> bool:
                encoding="utf-8", errors="replace", timeout=30)
             if r.returncode == 0 and os.path.exists(thumb_path) and os.path.getsize(thumb_path) > 1024:
                 return True
-            try:
+            with contextlib.suppress(OSError):
                 os.remove(thumb_path)
-            except OSError:
-                pass
         except subprocess.TimeoutExpired:
             _log.warning("capture_thumb 超时: %s (seek=%s)", os.path.basename(video_path), seek)
         except Exception as e:

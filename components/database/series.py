@@ -5,16 +5,18 @@ Series compatibility layer — delegates to video.py / image.py per-db APIs.
 UI 重构后此文件可安全删除。
 """
 import logging
-from typing import Optional
 
-from sqlmodel import select, func
+from sqlmodel import func, select
 
-from components.models import (
-    VideoSeries, ImageSeries,
-    VideoSeriesItem, ImageSeriesItem,
-    Video, Album,
-)
 from components.database.session import get_session
+from components.models import (
+    Album,
+    ImageSeries,
+    ImageSeriesItem,
+    Video,
+    VideoSeries,
+    VideoSeriesItem,
+)
 
 _log = logging.getLogger("series_db")
 
@@ -23,7 +25,7 @@ _log = logging.getLogger("series_db")
 # 内部辅助
 # ═══════════════════════════════════════════════════════
 
-def _video_sid_by_name(name: str) -> Optional[int]:
+def _video_sid_by_name(name: str) -> int | None:
     with get_session("video") as session:
         s = session.exec(
             select(VideoSeries).where(VideoSeries.name == name)
@@ -31,7 +33,7 @@ def _video_sid_by_name(name: str) -> Optional[int]:
         return s.id if s else None
 
 
-def _image_sid_by_name(name: str) -> Optional[int]:
+def _image_sid_by_name(name: str) -> int | None:
     with get_session("image") as session:
         s = session.exec(
             select(ImageSeries).where(ImageSeries.name == name)
@@ -227,7 +229,7 @@ def search_items(item_type: str, search: str = "",
 # ═══════════════════════════════════════════════════════
 
 def add_video_to_series(series_name: str, video_id: str,
-                        sort_order: Optional[float] = None) -> bool:
+                        sort_order: float | None = None) -> bool:
     """绑定视频到系列。自动创建系列。"""
     sid = _video_sid_by_name(series_name)
     if sid is None:
@@ -238,7 +240,7 @@ def add_video_to_series(series_name: str, video_id: str,
 
 
 def add_album_to_series(series_name: str, album_id: str,
-                        sort_order: Optional[float] = None) -> bool:
+                        sort_order: float | None = None) -> bool:
     """绑定图集到系列。自动创建系列。"""
     sid = _image_sid_by_name(series_name)
     if sid is None:
@@ -265,7 +267,7 @@ def add_batch_to_series(series_name: str,
 
     if video_items:
         if vid_sid is None:
-            from components.database.video import create_series, add_to_series
+            from components.database.video import add_to_series, create_series
             vid_sid = create_series(series_name)
         else:
             from components.database.video import add_to_series
@@ -275,7 +277,7 @@ def add_batch_to_series(series_name: str,
 
     if album_items:
         if img_sid is None:
-            from components.database.image import create_series, add_to_series
+            from components.database.image import add_to_series, create_series
             img_sid = create_series(series_name)
         else:
             from components.database.image import add_to_series

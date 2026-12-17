@@ -3,12 +3,11 @@
 与 Web 端设计系统对齐：场景色、毛玻璃风格、发光阴影。
 """
 
-from PySide6.QtWidgets import (QComboBox, QLineEdit, QPushButton, QFrame,
-                                QGraphicsDropShadowEffect)
-from PySide6.QtCore import Qt, QSize
-from PySide6.QtGui import QFont, QColor
-from ui.styles import C, RGBA
+from PySide6.QtCore import Qt
+from PySide6.QtGui import QColor
+from PySide6.QtWidgets import QComboBox, QFrame, QGraphicsDropShadowEffect, QLineEdit, QPushButton
 
+from ui.styles import RGBA, C
 
 # ═══════════════════════════════════════════════════════════════
 # StyledComboBox

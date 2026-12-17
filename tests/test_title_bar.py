@@ -11,7 +11,7 @@ import pytest
 
 def _mouse_event(event_type, x: float, y: float):
     """构造无弃用警告的 QMouseEvent（带 primaryPointingDevice）。"""
-    from PySide6.QtCore import QEvent, QPointF, Qt
+    from PySide6.QtCore import QPointF, Qt
     from PySide6.QtGui import QMouseEvent, QPointingDevice
 
     return QMouseEvent(
@@ -101,6 +101,7 @@ def test_title_bar_window_buttons(qapp):
     if qapp is None:
         pytest.skip("No QApplication instance")
     from PySide6.QtWidgets import QPushButton
+
     from ui.title_bar import TitleBar
 
     tb = TitleBar()
@@ -116,6 +117,7 @@ def test_title_bar_button_click_emits_signals(qapp):
     if qapp is None:
         pytest.skip("No QApplication instance")
     from PySide6.QtWidgets import QPushButton
+
     from ui.title_bar import TitleBar
 
     tb = TitleBar()
@@ -154,6 +156,7 @@ def test_title_bar_double_click_emits_max(qapp):
     if qapp is None:
         pytest.skip("No QApplication instance")
     from PySide6.QtCore import QEvent
+
     from ui.title_bar import TitleBar
 
     tb = TitleBar()
@@ -170,6 +173,7 @@ def test_title_bar_press_on_empty_area_safe(qapp):
     if qapp is None:
         pytest.skip("No QApplication instance")
     from PySide6.QtCore import QEvent
+
     from ui.title_bar import TitleBar
 
     tb = TitleBar()

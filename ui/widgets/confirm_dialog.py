@@ -1,7 +1,7 @@
 """确认弹窗 — QDialog 实现，替代 ui/components/confirm_dialog.py"""
 
-from PySide6.QtWidgets import (QDialog, QVBoxLayout, QHBoxLayout,
-                                QLabel, QPushButton)
+from PySide6.QtWidgets import QDialog, QHBoxLayout, QLabel, QPushButton, QVBoxLayout
+
 from ui.styles import C
 
 

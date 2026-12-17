@@ -1,15 +1,31 @@
 """主窗口 — 无边框 + WM_NCHITTEST 完整实现 + 贴靠/缩放/Win11 Snap Layout"""
 
-import os, sys, json, logging, traceback
-from PySide6.QtWidgets import (QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
-                                QStackedWidget, QLabel, QPushButton, QFrame,
-                                QScrollArea, QGraphicsDropShadowEffect)
-from PySide6.QtCore import Qt, Signal, QTimer
-from PySide6.QtGui import QMouseEvent, QColor, QPixmap
-from ui.styles import C, RGBA
+import contextlib
+import json
+import logging
+import os
+import sys
+import traceback
+
+from PySide6.QtCore import Qt, QTimer, Signal
+from PySide6.QtGui import QColor, QMouseEvent
+from PySide6.QtWidgets import (
+    QFrame,
+    QGraphicsDropShadowEffect,
+    QHBoxLayout,
+    QLabel,
+    QMainWindow,
+    QPushButton,
+    QScrollArea,
+    QStackedWidget,
+    QVBoxLayout,
+    QWidget,
+)
+
+from ui.icons import get_icon
+from ui.styles import RGBA, C
 from ui.title_bar import TitleBar
 from ui.widgets.controls import StyledComboBox
-from ui.icons import get_icon
 
 PREFS = os.path.join(os.path.dirname(os.path.dirname(__file__)), "data", "prefs.json")
 
@@ -186,7 +202,7 @@ class MainWindow(QMainWindow):
         if not library.list_all():
             QTimer.singleShot(300, lambda: self._startup_welcome())
         else:
-            self._loading.setText("加载中...")
+            self._loading.set_text("加载中...")
             QTimer.singleShot(100, self._reload_all_pages)
 
         # Windows 无边框 + 贴靠 + 四边 DWM 扩展
@@ -226,10 +242,10 @@ class MainWindow(QMainWindow):
         ctypes.windll.dwmapi.DwmExtendFrameIntoClientArea(hwnd, ctypes.byref(m))
 
         # DWM 深色模式
-        DWMWA_USE_IMMERSIVE_DARK_MODE = 20
+        dwmwa_use_immersive_dark_mode = 20
         dark = ctypes.c_int(1)
         ctypes.windll.dwmapi.DwmSetWindowAttribute(
-            hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE,
+            hwnd, dwmwa_use_immersive_dark_mode,
             ctypes.byref(dark), ctypes.sizeof(dark))
 
     # ── WM_NCHITTEST：只补 HTCAPTION 让标题栏可拖拽贴靠 ─────
@@ -339,7 +355,7 @@ class MainWindow(QMainWindow):
         # 自动恢复上次打开的库
         if not cur.get("id"):
             last_id = _load_prefs().get("last_library_id", "")
-            if last_id and any(l["id"] == last_id for l in libs):
+            if last_id and any(lib["id"] == last_id for lib in libs):
                 library.switch(last_id)
                 cur = library.current()
 
@@ -355,7 +371,7 @@ class MainWindow(QMainWindow):
         layout.addWidget(self._lib_dd)
 
         # 类型切换：视频 / 图集
-        from components.library import current_type, switch_type
+        from components.library import current_type
         self._type_dd = StyledComboBox()
         self._type_dd.addItems(["🎬 视频", "🖼 图集"])
         self._type_dd.setCurrentIndex(0 if current_type() == "video" else 1)
@@ -461,10 +477,11 @@ class MainWindow(QMainWindow):
 
     def _build_preprocess(self) -> QWidget:
         from PySide6.QtWidgets import QTabWidget
-        from ui.preprocess.password import PasswordPage
+
         from ui.preprocess.archive import ArchivePage
-        from ui.preprocess.tag_manage import TagManagePage
         from ui.preprocess.organizer import OrganizerPage
+        from ui.preprocess.password import PasswordPage
+        from ui.preprocess.tag_manage import TagManagePage
 
         wrap = QWidget()
         layout = QVBoxLayout(wrap)
@@ -502,10 +519,11 @@ class MainWindow(QMainWindow):
     def _startup_welcome(self):
         """首次启动页 — 新建/选择库 → 启动。"""
         from PySide6.QtWidgets import QDialog
+
         from ui.widgets.app_startup import StartupDialog
         dlg = StartupDialog(self)
         if dlg.exec() == QDialog.DialogCode.Accepted:
-            self._loading.setText("加载中...")
+            self._loading.set_text("加载中...")
             self._reload_all_pages()
 
     def _on_type_change(self, index: int):
@@ -542,10 +560,8 @@ class MainWindow(QMainWindow):
         # 先停掉正在运行的服务，防止子进程残留占端口
         server = self._pages.get("server")
         if server and hasattr(server, '_stop'):
-            try:
+            with contextlib.suppress(Exception):
                 server._stop()
-            except Exception:
-                pass
 
         # 全清所有页面
         self._pages.clear()
@@ -566,10 +582,8 @@ class MainWindow(QMainWindow):
 
         # 预加载全部页面
         for key in ("media", "database", "import", "server"):
-            try:
+            with contextlib.suppress(Exception):
                 self._switch(key)
-            except Exception:
-                pass
         # 回到用户选中页面
         self._switch(self._selected)
 
@@ -578,7 +592,7 @@ class MainWindow(QMainWindow):
         self._type_dd.setEnabled(True)
 
     def _do_lib_switch(self, lib_id: str):
-        self._loading.setText("切换库中...")
+        self._loading.set_text("切换库中...")
 
         from components import library as lib_mgr
         lib_mgr.switch(lib_id)
@@ -616,11 +630,12 @@ class MainWindow(QMainWindow):
 
         # 如果库被切了，走统一重载流程
         if self._selected:
-            self._loading.setText("切换库中...")
+            self._loading.set_text("切换库中...")
             self._reload_all_pages()
 
     def _show_log_viewer(self):
         from PySide6.QtWidgets import QDialog, QVBoxLayout
+
         from ui.widgets.log_viewer import LogViewer
         dlg = QDialog(self)
         dlg.setWindowTitle("日志查看器")

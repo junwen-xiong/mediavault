@@ -1,25 +1,36 @@
 """数据库管理页面 — 支持视频库和图集库双模式"""
 
-import os, json, shutil, logging
-from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QLabel,
-                                QPushButton, QCheckBox, QLineEdit, QScrollArea,
-                                QFrame, QDialog, QMessageBox)
-from PySide6.QtCore import Qt, Signal, QTimer, QThread
-from ui.styles import C, RGBA
-from ui.widgets.page_nav import PageNav, paginate
+import contextlib
+import logging
+import os
+
+from PySide6.QtCore import Qt, QThread, QTimer, Signal
+from PySide6.QtWidgets import (
+    QDialog,
+    QFrame,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QMessageBox,
+    QPushButton,
+    QScrollArea,
+    QVBoxLayout,
+    QWidget,
+)
+
+from ui.styles import C
 from ui.widgets.confirm_dialog import show_confirm
-from ui.widgets.progress_dialog import ProgressDialog
-from ui.widgets.selection_bar import CheckManager, SelectionBar, CheckCell
-from ui.widgets.controls import styled_button, StyledComboBox
+from ui.widgets.controls import StyledComboBox, styled_button
 from ui.widgets.labels import page_title, status_label
+from ui.widgets.page_nav import PageNav
+from ui.widgets.progress_dialog import ProgressDialog
+from ui.widgets.repair_options_dialog import RepairOptionsDialog
+from ui.widgets.selection_bar import CheckCell, CheckManager, SelectionBar
 from ui.worker import LongWorker, thread_alive
 
 _log = logging.getLogger("db_mgr")
 
 PAGE_SIZE = 100
-
-
-from ui.widgets.repair_options_dialog import RepairOptionsDialog
 
 
 class DbPage(QWidget):
@@ -166,8 +177,9 @@ class DbPage(QWidget):
         class _L(QThread):
             loaded = Signal(int, int)
             def run(self):
+                from sqlmodel import func, select
+
                 from components.database.session import get_session
-                from sqlmodel import select, func
                 if media_type == "video":
                     from components.models import Video
                     with get_session("video") as session:
@@ -206,10 +218,8 @@ class DbPage(QWidget):
                     t.wait(3000)
             except RuntimeError:
                 pass
-            try:
+            with contextlib.suppress(Exception):
                 setattr(self, attr, None)
-            except Exception:
-                pass
         self._loader_threads = []
 
     def _load(self):
@@ -564,10 +574,10 @@ class DbPage(QWidget):
     def _start_repair(self, opts: dict):
         """启动修复工作线程。"""
         # 防止重复启动（用户双击修复按钮等场景）
-        if hasattr(self, '_repair_worker') and self._repair_worker is not None:
-            if self._repair_worker.isRunning():
-                self._st.setText("修复已在运行中，请等待完成")
-                return
+        if (hasattr(self, '_repair_worker') and self._repair_worker is not None
+                and self._repair_worker.isRunning()):
+            self._st.setText("修复已在运行中，请等待完成")
+            return
         if self._media_type == "video":
             video_dir = os.path.join(self._root, "video")
             if not os.path.isdir(video_dir):
@@ -575,14 +585,14 @@ class DbPage(QWidget):
                 return
 
             resume_v = True
-            from components.app.video_repair import _vcp_path, _load_vcp
+            from components.app.video_repair import _load_vcp, _vcp_path
             if os.path.exists(_vcp_path()):
                 ckp = _load_vcp()
                 box = QMessageBox(self)
                 box.setWindowTitle("发现上次修复进度")
                 box.setText(f"上次修复中断于 {ckp['index']}/{ckp['total']} 个文件。\n是否继续上次进度？")
                 resume_btn = box.addButton("继续上次", QMessageBox.YesRole)
-                restart_btn = box.addButton("全部重扫", QMessageBox.NoRole)
+                box.addButton("全部重扫", QMessageBox.NoRole)
                 cancel_btn = box.addButton("取消", QMessageBox.RejectRole)
                 box.exec()
                 if box.clickedButton() == cancel_btn:
@@ -623,7 +633,7 @@ class DbPage(QWidget):
                 box.setWindowTitle("发现上次修复进度")
                 box.setText(f"上次修复中断于 {ckp['index']}/{ckp['total']} 个图集。\n是否继续上次进度？")
                 resume_btn = box.addButton("继续上次", QMessageBox.YesRole)
-                restart_btn = box.addButton("全部重扫", QMessageBox.NoRole)
+                box.addButton("全部重扫", QMessageBox.NoRole)
                 cancel_btn = box.addButton("取消", QMessageBox.RejectRole)
                 box.exec()
                 if box.clickedButton() == cancel_btn:
@@ -886,10 +896,10 @@ class DbPage(QWidget):
         cover_path = ""
         cover_id = entry.get("cover_image_id")
         if cover_id:
-            from components.models import ImageFile as _IF
             from components.database.session import get_session
+            from components.models import ImageFile as _ImageFile
             with get_session("image") as session:
-                img = session.get(_IF, cover_id)
+                img = session.get(_ImageFile, cover_id)
                 if img and img.thumb_path and os.path.exists(img.thumb_path):
                     cover_path = img.thumb_path
         if not cover_path:
@@ -1064,7 +1074,8 @@ class DbPage(QWidget):
     # ══════════════════════════════════════════════════════════════
 
     def _repair_one(self, rid: str):
-        from PySide6.QtCore import QThread, Signal as QtSignal
+        from PySide6.QtCore import QThread
+        from PySide6.QtCore import Signal as QtSignal
 
         self._st.setText("修复中...")
         self._st.setStyleSheet(f"color: {C['warn']}; font-size: 12px;")
@@ -1100,7 +1111,9 @@ class DbPage(QWidget):
 
     def _fix_container(self, vid: str):
         """修复容器元数据 — remux 不重新编码。"""
-        from PySide6.QtCore import QThread, Signal as QtSignal
+        from PySide6.QtCore import QThread
+        from PySide6.QtCore import Signal as QtSignal
+
         from components.database.video import get_one
         r = get_one(vid)
         if not r or not os.path.exists(r["path"]):

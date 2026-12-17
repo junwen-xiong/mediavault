@@ -13,8 +13,6 @@ import pytest
 from PySide6.QtWidgets import QMessageBox
 
 import ui.settings_dialog as sd
-from conftest import wait_page_loader
-
 
 # ═══════════════════════════════════════════════════════════════
 # 模块级 prefs（隔离到临时路径）
@@ -113,8 +111,8 @@ def test_export_backup(qapp, setup_library):
     if qapp is None:
         pytest.skip("No QApplication instance")
     # 先触碰两个 DB 保证文件存在，dump_all 才会真正导出
-    from components.database.video import stats as v_stats
     from components.database.image import album_stats as i_stats
+    from components.database.video import stats as v_stats
     v_stats()
     i_stats()
     dlg = sd.SettingsDialog()

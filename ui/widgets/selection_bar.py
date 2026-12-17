@@ -23,8 +23,8 @@
     checked = [e for e in self._entries if self._mgr.is_checked(e["id"])]
 """
 
-from PySide6.QtWidgets import QWidget, QHBoxLayout, QPushButton, QCheckBox
-from PySide6.QtCore import Signal, QObject
+from PySide6.QtCore import QObject, Signal
+from PySide6.QtWidgets import QCheckBox, QHBoxLayout, QPushButton, QWidget
 
 
 class CheckManager(QObject):

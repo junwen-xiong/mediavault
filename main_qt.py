@@ -5,13 +5,16 @@
 启动: python main_qt.py
 """
 
-import sys, os, traceback, threading, multiprocessing
+import multiprocessing
+import os
+import sys
+import threading
+import traceback
 
 # 确保项目根目录在 sys.path 中
 sys.path.insert(0, os.path.dirname(__file__))
 
 from PySide6.QtWidgets import QApplication
-from PySide6.QtCore import Qt
 
 
 def main():
@@ -56,7 +59,7 @@ def main():
     app.setApplicationName("MediaVault")
     app.setStyle("Fusion")
     # Qt6 深色模式——窗口边框/标题栏原生暗色,不依赖 Win32 hack
-    from PySide6.QtGui import QPalette, QColor
+    from PySide6.QtGui import QColor, QPalette
     dark_palette = QPalette()
     dark_palette.setColor(QPalette.ColorRole.Window, QColor(10, 14, 23))
     dark_palette.setColor(QPalette.ColorRole.WindowText, QColor(221, 228, 237))

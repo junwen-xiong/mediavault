@@ -1,11 +1,13 @@
 """Web 服务配置 — 日志 / 常量 / 主题 / 偏好"""
-import os, sys, json, logging
 import datetime as _dt
+import logging
+import os
+import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(__file__)))
 sys.path.insert(0, ROOT)
 
-from components import library
+from components import library  # noqa: E402  # 依赖上方 sys.path 注入工作区根
 
 # ── 日志 ──
 _SLOG_DIR = os.path.join(library.DATA_DIR, "logs")

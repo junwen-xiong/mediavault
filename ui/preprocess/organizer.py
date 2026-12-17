@@ -5,24 +5,40 @@
   改用 QTreeView + 懒加载：展开时才用 os.scandir() 读取子目录，不展开不加载。
   因此秒开，大机械盘也不卡。
 """
-import os, shutil
+import contextlib
+import os
+import shutil
 
+from PySide6.QtCore import QModelIndex, QSize, Qt, QTimer
+from PySide6.QtGui import QAction, QIcon, QPixmap, QStandardItem, QStandardItemModel
 from PySide6.QtWidgets import (
-    QWidget, QVBoxLayout, QHBoxLayout, QLineEdit, QPushButton,
-    QLabel, QTreeView, QMenu, QDialog, QCheckBox, QFileDialog,
-    QMessageBox, QHeaderView, QInputDialog, QScrollArea,
-    QTextEdit, QProgressBar, QSplitter,
-    QListWidget, QListWidgetItem, QFrame,
+    QCheckBox,
+    QDialog,
+    QFileDialog,
+    QFrame,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QListWidget,
+    QListWidgetItem,
+    QMenu,
+    QMessageBox,
+    QProgressBar,
+    QPushButton,
+    QScrollArea,
+    QSplitter,
+    QTreeView,
+    QVBoxLayout,
+    QWidget,
 )
-from PySide6.QtCore import Qt, QDir, QModelIndex, QTimer, QSize, QAbstractItemModel
-from PySide6.QtGui import QAction, QFont, QPixmap, QIcon, QStandardItemModel, QStandardItem
+
+from components.config import get_pref, save_pref
+from components.hashing import album_fingerprint, dir_fingerprint, file_hash
+from components.video.scanner import extract_pattern
 from ui.styles import C
 from ui.widgets.confirm_dialog import show_confirm
-from ui.widgets.selection_bar import CheckManager, SelectionBar, CheckCell
+from ui.widgets.selection_bar import CheckCell, CheckManager, SelectionBar
 from ui.worker import LongWorker
-from components.hashing import file_hash, dir_fingerprint, album_fingerprint
-from components.video.scanner import extract_pattern
-from components.config import get_pref, save_pref
 
 # 占位符标记，展开时识别并替换
 _PLACEHOLDER = "__loading__"
@@ -265,7 +281,6 @@ class OrganizerPage(QWidget):
         if idx.isValid():
             item = self._model.itemFromIndex(idx)
             if item:
-                path = item.data(Qt.UserRole)
                 item.removeRows(0, item.rowCount())
                 placeholder = QStandardItem(_PLACEHOLDER)
                 placeholder.setData("", Qt.UserRole)
@@ -288,10 +303,7 @@ class OrganizerPage(QWidget):
         parts = path.replace('\\', '/').split('/')
         if parts and ':' in parts[0]:
             parts[0] = parts[0] + '\\'  # 恢复 D: → D:\
-        if parts and parts[0].endswith('\\'):
-            current_path = parts[0]
-        else:
-            current_path = ''
+        current_path = parts[0] if parts and parts[0].endswith('\\') else ''
 
         # 确保根节点存在
         if self._model.rowCount() == 0:
@@ -325,7 +337,7 @@ class OrganizerPage(QWidget):
                os.path.basename(child.data(Qt.UserRole)) == target:
                 idx = self._model.indexFromItem(child)
                 self._tree.setExpanded(idx, True)
-                QTimer.singleShot(150, lambda: self._jump_expand(parts[1:], child))
+                QTimer.singleShot(150, lambda child=child: self._jump_expand(parts[1:], child))
                 return
 
     def _current_dir(self) -> str:
@@ -540,7 +552,7 @@ class OrganizerPage(QWidget):
         total = 0
         while True:
             moved = 0
-            for dp, dns, fns in os.walk(parent_dir, topdown=False):
+            for dp, _dns, _fns in os.walk(parent_dir, topdown=False):
                 if dp == parent_dir:
                     continue
                 try:
@@ -804,8 +816,6 @@ class _ResultGroup(QWidget):
 
         # lib_mode 下调整标题格式：显示文件名 + 去重标识
         if self._lib_map:
-            lib_path = self._lib_map.get(key, "")
-            lib_name = os.path.basename(lib_path) if lib_path else ""
             self._header = QPushButton(
                 f"▶ {name}  ← 库里已有  |  h={h}")
         else:
@@ -1186,7 +1196,7 @@ def _do_smart_scan(report, root: str) -> dict:
             if len(groups.get(pat, [])) < 5:
                 all_junk.append((os.path.join(dp, fn), fn))
     hash_map = {}
-    for i, (fp, fn) in enumerate(all_junk):
+    for i, (fp, _fn) in enumerate(all_junk):
         h = file_hash(fp)
         if h:
             hash_map.setdefault(h, []).append(fp)
@@ -1240,7 +1250,7 @@ def _do_dup_dir_scan(report, root: str) -> dict:
 
 def _do_empty_dir_scan(report, root: str) -> dict:
     empty = []
-    for dp, dns, fns in os.walk(root, topdown=False):
+    for dp, _dns, _fns in os.walk(root, topdown=False):
         if dp == root:
             continue
         try:
@@ -1265,10 +1275,8 @@ def _do_manual_scan(report, root: str, sample_files: list[str]) -> dict:
             ref[h] = fp
     sizes = {}
     for h, fp in ref.items():
-        try:
+        with contextlib.suppress(OSError):
             sizes[os.path.getsize(fp)] = h
-        except OSError:
-            pass
     hm = {}
     for rp, _, fns in os.walk(root):
         for fn in fns:
@@ -1331,9 +1339,9 @@ def _do_library_dup_check(report, root: str) -> dict:
     Returns:
         {"result": {hash: [local_path]}, "sample": {hash: name}, "lib": {hash: lib_path}}
     """
-    from components.config import VIDEO_EXT, IMAGE_EXT
-    from components.database.video import hashes_exist, get_by_md5
+    from components.config import VIDEO_EXT
     from components.database.image import get_by_fingerprint
+    from components.database.video import get_by_md5, hashes_exist
 
     # ── 收集文件 ──
     video_files = []   # [(path,)]

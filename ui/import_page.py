@@ -16,39 +16,46 @@
 核心/UI 严格分层: core/ 零改动, 所有信号通过 QThread Worker 回传主线程。
 """
 
-import os, traceback
-from typing import Optional
+import contextlib
+import os
 
-from PySide6.QtWidgets import (
-    QWidget, QVBoxLayout, QHBoxLayout, QPushButton, QCheckBox,
-    QComboBox, QLineEdit, QLabel, QScrollArea, QDialog,
-    QMessageBox, QSizePolicy, QApplication, QTextEdit,
-    QTabWidget, QFrame
-)
 from PySide6.QtCore import Qt, QTimer
-from PySide6.QtGui import QFont
+from PySide6.QtWidgets import (
+    QApplication,
+    QCheckBox,
+    QDialog,
+    QFrame,
+    QHBoxLayout,
+    QLabel,
+    QMessageBox,
+    QPushButton,
+    QScrollArea,
+    QSizePolicy,
+    QTabWidget,
+    QVBoxLayout,
+    QWidget,
+)
 
-from log import get_logger
-from components.config import get_pref, save_pref, pick_dir
 from components import library
-from components.tagger import tag_list
-from components.video.scanner import scan_videos
-from components.hashing import file_hash
-from components.app import ingest_files, ingest_albums
-from components.fileops import batch_rename as fb_rename, compute_name, rename_file
+from components.app import ingest_albums, ingest_files
+from components.config import get_pref
 from components.database.video import hashes_exist, quick_hashes_exist
-
-from ui.worker import BatchWorker, LongWorker
-from ui.widgets.selection_bar import CheckManager, SelectionBar, CheckCell
+from components.fileops import batch_rename as fb_rename
+from components.fileops import compute_name, rename_file
+from components.video.scanner import scan_videos
+from log import get_logger
 from ui.styles import C
-from ui.widgets.utils import safe_startfile as _safe_startfile
-from ui.widgets.page_nav import PageNav, paginate
-from ui.widgets.confirm_dialog import show_confirm
-from ui.widgets.controls import StyledComboBox
+from ui.widgets.batch_rename_dialog import BatchRenameDialog as _BatchRenameDialog
 from ui.widgets.collapsible_group import CollapsibleGroup
-from ui.widgets.source_picker import SourcePicker
+from ui.widgets.confirm_dialog import show_confirm
 from ui.widgets.import_progress_dialog import ImportProgressDialog
+from ui.widgets.page_nav import PageNav
+from ui.widgets.rename_file_dialog import RenameFileDialog as _RenameFileDialog
+from ui.widgets.selection_bar import CheckCell, CheckManager, SelectionBar
+from ui.widgets.source_picker import SourcePicker
 from ui.widgets.tag_picker import TagPicker
+from ui.widgets.utils import safe_startfile as _safe_startfile
+from ui.worker import BatchWorker, LongWorker
 
 _log = get_logger("import")
 
@@ -76,10 +83,6 @@ def _safe_size(fp: str) -> int:
         return os.path.getsize(fp)
     except OSError:
         return 0
-
-
-from ui.widgets.batch_rename_dialog import BatchRenameDialog as _BatchRenameDialog
-from ui.widgets.rename_file_dialog import RenameFileDialog as _RenameFileDialog
 
 
 # ── 入库页面 ──────────────────────────────────────────────────
@@ -141,13 +144,13 @@ class ImportPage(QWidget):
 
         # 工作线程跟踪
         self._scan_busy = False
-        self._scan_worker: Optional[BatchWorker] = None
-        self._import_worker: Optional[LongWorker] = None
+        self._scan_worker: BatchWorker | None = None
+        self._import_worker: LongWorker | None = None
         self._import_busy = False
         self._img_import_busy = False
         self._img_scan_busy = False
-        self._img_scan_worker: Optional[LongWorker] = None
-        self._album_import_worker: Optional[LongWorker] = None
+        self._img_scan_worker: LongWorker | None = None
+        self._album_import_worker: LongWorker | None = None
 
         # 延迟渲染 — 合并短时间内的多次 _show() 调用为一次
         self._show_pending = False
@@ -174,10 +177,8 @@ class ImportPage(QWidget):
                     t.wait(5000)
             except RuntimeError:
                 pass
-            try:
+            with contextlib.suppress(Exception):
                 setattr(self, attr, None)
-            except Exception:
-                pass
 
     # ── UI 构建 ──────────────────────────────────────────────
 
@@ -467,7 +468,6 @@ class ImportPage(QWidget):
                 self._img_batch_picker.setVisible(has_albums)
                 self._img_import_btn.setVisible(has_albums)
                 self._img_sel_bar.setVisible(has_albums)
-                (has_albums)
                 self._img_st.setText(
                     f"扫描完成: {len(result)} 个图集, "
                     f"{sum(a['image_count'] for a in result)} 张图片")
@@ -581,9 +581,6 @@ class ImportPage(QWidget):
         size_label.setFixedWidth(60)
         row_layout.addWidget(size_label)
 
-        # 标签预览
-        tags = self._album_tags.get(ap, [])
-        tag_text = "/".join(tags) if tags else "未设置"
         # 内联标签选择器
         ap = album["path"]
         cur_tags = self._album_tags.get(ap, ["无感", "3D", "漫画"])
@@ -594,7 +591,7 @@ class ImportPage(QWidget):
 
         # 预览
         preview_btn = QPushButton("👁 预览")
-        preview_btn.setToolTip(f"用系统图片查看器打开第一张图")
+        preview_btn.setToolTip("用系统图片查看器打开第一张图")
         preview_btn.setStyleSheet(f"""
             QPushButton {{
                 background-color: transparent;
@@ -786,7 +783,6 @@ class ImportPage(QWidget):
         self._batch_picker.setVisible(False)
         self._import_btn.setVisible(False)
         self._video_sel_bar.setVisible(False)
-        (False)
         self._st.setText("扫描中...")
         self._st.setStyleSheet("color: grey; font-size: 12px;")
 
@@ -919,8 +915,9 @@ class ImportPage(QWidget):
 
     def _generate_thumbs(self):
         """后台批量生成临时缩略图（预览用，入库时才移到正式桶目录）"""
-        from components.video.scanner import capture_thumb
         import tempfile
+
+        from components.video.scanner import capture_thumb
         new_files = [f for f in self._files if not f["exists"]]
 
         if not new_files:
@@ -1002,7 +999,6 @@ class ImportPage(QWidget):
 
         # 刷新标签树
         self._tag_tree = {}
-        tree = self._tag_tree
         group_keys = sorted(self._groups.keys())
 
         page_groups, total_pages = _paginate_groups(group_keys, self._page)
@@ -1027,18 +1023,9 @@ class ImportPage(QWidget):
             old_cnt = len(indices) - new_cnt
 
             # 计算相对来源目录的路径显示
-            if self._src and dk.startswith(self._src):
-                rel = dk[len(self._src):].lstrip(os.sep) or "."
-            else:
-                rel = dk
+            rel = (dk[len(self._src):].lstrip(os.sep) or ".") \
+                if self._src and dk.startswith(self._src) else dk
             display = rel.replace(os.sep, "-") or "."
-
-            # 该组第一个文件的标签作为初始值
-            sample_tags = self._files[indices[0]].get("tags", []) if indices else []
-            v1 = sample_tags[0] if len(sample_tags) > 0 else (
-                list(tree.keys())[0] if tree else None)
-            v2 = sample_tags[1] if len(sample_tags) > 1 else None
-            v3 = sample_tags[2] if len(sample_tags) > 2 else None
 
             # ── 构建组头部 ──
             header = QWidget()
@@ -1213,9 +1200,9 @@ class ImportPage(QWidget):
 
             play_btn = QPushButton("▶ 播放")
             play_btn.setToolTip("用系统播放器打开")
-            play_btn.setStyleSheet(f"""
-                QPushButton {{ background-color: transparent; border: 1px solid #60a5fa; color: #60a5fa; font-size: 12px; border-radius: 4px; padding: 2px 8px; }}
-                QPushButton:hover {{ background-color: #60a5fa; color: #fff; }}
+            play_btn.setStyleSheet("""
+                QPushButton { background-color: transparent; border: 1px solid #60a5fa; color: #60a5fa; font-size: 12px; border-radius: 4px; padding: 2px 8px; }
+                QPushButton:hover { background-color: #60a5fa; color: #fff; }
             """)
             play_btn.clicked.connect(lambda checked, p=fp: _safe_startfile(p))
             layout.addWidget(play_btn)
@@ -1252,9 +1239,9 @@ class ImportPage(QWidget):
 
             play_btn = QPushButton("▶ 播放")
             play_btn.setToolTip("用系统播放器打开")
-            play_btn.setStyleSheet(f"""
-                QPushButton {{ background-color: transparent; border: 1px solid #60a5fa; color: #60a5fa; font-size: 12px; border-radius: 4px; padding: 2px 8px; }}
-                QPushButton:hover {{ background-color: #60a5fa; color: #fff; }}
+            play_btn.setStyleSheet("""
+                QPushButton { background-color: transparent; border: 1px solid #60a5fa; color: #60a5fa; font-size: 12px; border-radius: 4px; padding: 2px 8px; }
+                QPushButton:hover { background-color: #60a5fa; color: #fff; }
             """)
             play_btn.clicked.connect(lambda checked, p=fp: _safe_startfile(p))
             layout.addWidget(play_btn)
@@ -1292,9 +1279,9 @@ class ImportPage(QWidget):
 
             play_btn = QPushButton("▶ 播放")
             play_btn.setToolTip("用系统播放器打开")
-            play_btn.setStyleSheet(f"""
-                QPushButton {{ background-color: transparent; border: 1px solid #60a5fa; color: #60a5fa; font-size: 12px; border-radius: 4px; padding: 2px 8px; }}
-                QPushButton:hover {{ background-color: #60a5fa; color: #fff; }}
+            play_btn.setStyleSheet("""
+                QPushButton { background-color: transparent; border: 1px solid #60a5fa; color: #60a5fa; font-size: 12px; border-radius: 4px; padding: 2px 8px; }
+                QPushButton:hover { background-color: #60a5fa; color: #fff; }
             """)
             play_btn.clicked.connect(lambda checked, p=fp: _safe_startfile(p))
             layout.addWidget(play_btn)
@@ -1590,12 +1577,15 @@ class ImportPage(QWidget):
 
 def _show_dup_dialog(parent, dup_details: list[dict]):
     """弹窗展示入库跳过的重复图片，支持预览/删除/补录。"""
-    from PySide6.QtWidgets import (
-        QDialog, QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QScrollArea, QFrame,
-        QMessageBox,
-    )
-    from PySide6.QtGui import QPixmap
     from PySide6.QtCore import Qt as Qt2
+    from PySide6.QtWidgets import (
+        QFrame,
+        QHBoxLayout,
+        QLabel,
+        QPushButton,
+        QScrollArea,
+        QVBoxLayout,
+    )
 
     dlg = QDialog(parent)
     dlg.setWindowTitle(f"跳过 {len(dup_details)} 张重复图片")
@@ -1622,9 +1612,6 @@ def _show_dup_dialog(parent, dup_details: list[dict]):
     container.setStyleSheet("background: transparent;")
     clayout = QVBoxLayout(container)
     clayout.setSpacing(6)
-
-    pending_del = []      # (source_path, row_widget)
-    pending_reingest = [] # dup_detail dict
 
     for d in dup_details:
         row = QFrame()
@@ -1658,14 +1645,17 @@ def _show_dup_dialog(parent, dup_details: list[dict]):
         rl.addWidget(vs)
 
         # ── 右: 库中已有 ──
+        exist_album_id = d.get("album_id", "")
         exist_col = _make_image_card(
             exist_thumb or exist_path,
             f"库中: {d.get('album_name', '?')} / {exist_name}",
             "#e9a040", "库中已有",
-            lambda p=exist_path: _safe_startfile(p) if p and os.path.exists(p) else (
-                _safe_startfile(exist_thumb) if exist_thumb and os.path.exists(exist_thumb) else None
+            lambda p=exist_path, et=exist_thumb: (
+                _safe_startfile(p) if p and os.path.exists(p) else (
+                    _safe_startfile(et) if et and os.path.exists(et) else None
+                )
             ),
-            lambda r=row, eid=exist_image_id, aid=d.get('album_id',''):
+            lambda r=row, eid=exist_image_id, aid=exist_album_id:
                 _do_delete_existing(eid, aid, r, parent),
         )
         rl.addWidget(exist_col, 1)
@@ -1705,8 +1695,8 @@ def _show_dup_dialog(parent, dup_details: list[dict]):
 def _make_image_card(img_path: str, label: str, accent: str, tag: str,
                      on_preview, on_delete):
     """创建图片卡片: 预览图 + 标签 + 预览/删除按钮。"""
-    from PySide6.QtGui import QPixmap
     from PySide6.QtCore import Qt as Qt2
+    from PySide6.QtGui import QPixmap
 
     card = QFrame()
     card.setStyleSheet("background: transparent;")
@@ -1779,10 +1769,8 @@ def _do_delete_file(path: str, row):
     只有 safe_delete（走回收站），语义不符且无等价物，故直接 os.remove 豁免。
     """
     if path and os.path.exists(path):
-        try:
+        with contextlib.suppress(OSError):
             os.remove(path)
-        except OSError:
-            pass
     row.setVisible(False)
 
 
@@ -1792,7 +1780,7 @@ def _do_delete_existing(image_id: int, album_id: str, row, parent):
 
     reply = QMessageBox.question(
         parent, "确认删除",
-        f"将从库中删除该图片记录。\n原图文件和缩略图将被移除。\n确认？",
+        "将从库中删除该图片记录。\n原图文件和缩略图将被移除。\n确认？",
         QMessageBox.Yes | QMessageBox.No
     )
     if reply != QMessageBox.Yes:
@@ -1806,7 +1794,8 @@ def _do_delete_existing(image_id: int, album_id: str, row, parent):
 def _do_reingest_dup(d: dict, row, parent):
     """补录：强行写入 image_file，允许同 hash 存在于两个图集。"""
     from PySide6.QtWidgets import QMessageBox
-    from components.database.image import add_images_batch, update_one, get_album_images
+
+    from components.database.image import add_images_batch, get_album_images, update_one
 
     new_aid = d.get("new_album_id", "")
     source_name = d.get("source_name", "")
