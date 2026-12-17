@@ -48,3 +48,6 @@ third_party/*
 # 本地临时目录（构建/测试用）
 .tmp/
 tmp_build/
+
+# 构建临时产物
+web/build.log
