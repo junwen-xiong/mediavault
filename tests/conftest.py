@@ -23,6 +23,9 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
 # 共享后端组件（web-server/components/platform/backend）：相对位置入 sys.path
 sys.path.insert(0, os.path.abspath(os.path.join(
     os.path.dirname(__file__), '..', '..', '..', 'components', 'platform', 'backend')))
+# 共享数据库组件（web-server/components/sqlite-store）：相对位置入 sys.path
+sys.path.insert(0, os.path.abspath(os.path.join(
+    os.path.dirname(__file__), '..', '..', '..', 'components', 'sqlite-store')))
 
 
 def wait_page_loader(page, qapp, settle: float = 0.15):

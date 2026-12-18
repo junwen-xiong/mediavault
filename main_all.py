@@ -8,6 +8,9 @@ import threading
 import traceback
 
 sys.path.insert(0, os.path.dirname(__file__))
+# 共享数据库组件（web-server/components/sqlite-store）：相对位置入 sys.path
+sys.path.insert(0, os.path.abspath(os.path.join(
+    os.path.dirname(__file__), "..", "..", "components", "sqlite-store")))
 
 _web_thread = None
 _web_server = None

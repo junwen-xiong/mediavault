@@ -22,6 +22,10 @@ import os
 import sys
 import traceback
 
+# 共享数据库组件（web-server/components/sqlite-store）：相对位置入 sys.path
+sys.path.insert(0, os.path.abspath(os.path.join(
+    os.path.dirname(__file__), "..", "..", "components", "sqlite-store")))
+
 import flet as ft
 
 from log import get_logger

@@ -13,6 +13,9 @@ import traceback
 
 # 确保项目根目录在 sys.path 中
 sys.path.insert(0, os.path.dirname(__file__))
+# 共享数据库组件（web-server/components/sqlite-store）：相对位置入 sys.path
+sys.path.insert(0, os.path.abspath(os.path.join(
+    os.path.dirname(__file__), "..", "..", "components", "sqlite-store")))
 
 from PySide6.QtWidgets import QApplication
 
