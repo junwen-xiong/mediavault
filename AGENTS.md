@@ -656,3 +656,26 @@ python -m pytest tests -q                            # 全量回归（376 项：
   `docs/skill/`（角色/技能定义：每个 skill 一个目录 + `SKILL.md`，索引 `skill/README.md`）
 - 原 `.claude/` 已删除：`hls.md`/`video.md` → `docs/adr/`；16 个角色定义 → `docs/skill/<name>/SKILL.md`；
   `settings.json`（含明文 API key）已删——该 key 在 git 历史里，需去控制台吊销重签
+
+## 远程视频下载（2026-12-22）
+
+原 `apps/video-batch` 已合并进本仓并删除（独立 8321 服务、控制台网关 `/video-batch/` 入口一并移除）。
+
+- `components/downloader/`（纯逻辑 + 任务编排）
+  - `selector.py`：`fmt_score` / `video_formats` / `best_score` / `group_key`（按视频归组去重，按 分辨率>fps>码率>体积 选最高清）
+  - `cli.py`：`probe` / `select_candidates` / `download_command` / `main`；CLI 保留：
+    `python -m components.downloader urls.txt -o downloads [-- browser ...]`（`--list` 只探测）
+  - `service.py`：`JobStore`（内存任务 + 历史落 `<数据根>/download_jobs.json`）、探测/下载后台线程、
+    下载完成后自动调 `components.app.video_ingest.ingest_files` 入库；下载目录默认
+    `<数据根>/downloads`（环境变量 `MV_DOWNLOADS_DIR`/`VB_DOWNLOADS_DIR` 可覆盖）
+  - 环境变量：`MV_YTDLP`/`VB_YTDLP`（yt-dlp 可执行文件）、`MV_FFMPEG`/`FFMPEG_PATH`（ffmpeg 目录或文件）、
+    `MV_MAX_DOWNLOAD_JOBS`（同时下载数，默认 2）
+- 后端路由 `components/server/routes_download.py`（均在 `AuthMiddleware` 之后）：
+  `GET /api/download/meta`、`POST /api/download/probe`、`POST /api/download/start`、
+  `GET /api/download/jobs`、`GET /api/download/jobs/{id}`、`POST /api/download/jobs/{id}/cancel`、
+  `GET /api/download/files`、`DELETE /api/download/files?path=...`
+- 前端：`web/src/views/DownloadView.vue` + `web/src/api/download.ts`，路由 `/download`，
+  首页入口卡；下载完成后按入库回调返回的 `vid` 跳转 `/video/{vid}` 播放。
+- `components/app/video_ingest.py`：`ingest_files` 成功回调新增 `vid` 字段（入库后的视频 id）。
+- 测试：`python -m pytest tests/test_downloader.py -q`
+- 若用户库 `library_path` 为空（空库 db1），入库只写库不移动文件；重复视频（dup）时删除临时文件。

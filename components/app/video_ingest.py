@@ -250,7 +250,7 @@ def ingest_files(
         if on_file:
             on_file(done, total, {"status": "ok", "filename": fn,
                     "match": None, "error": None,
-                    "tags": tag_path, "hls_ok": hls_ok})
+                    "tags": tag_path, "hls_ok": hls_ok, "vid": vid})
 
     result = {"ok": ok, "dup": dup, "invalid": invalid, "error": error,
               "moved": moved, "total": total}

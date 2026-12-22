@@ -50,6 +50,14 @@ onMounted(async () => {
         <span class="count">{{ imageCount }} 个图集</span>
       </RouterLink>
 
+      <RouterLink to="/download" class="entry entry-download">
+        <div class="icon">
+          <svg width="40" height="40" viewBox="0 0 24 24" fill="none"><path d="M12 3v12m0 0l-4.5-4.5M12 15l4.5-4.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M4 17v2a2 2 0 002 2h12a2 2 0 002-2v-2" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+        </div>
+        <h2>远程下载</h2>
+        <span class="count">批量下载并自动入库</span>
+      </RouterLink>
+
       <div class="entry entry-music disabled">
         <div class="icon">
           <svg width="40" height="40" viewBox="0 0 24 24" fill="none"><path d="M9 18V6.5l10-2.5v11" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none"/><circle cx="6.5" cy="18" r="2.5" fill="currentColor"/><circle cx="15.5" cy="15" r="2.5" fill="currentColor"/></svg>
@@ -186,6 +194,7 @@ onMounted(async () => {
 .entry:nth-child(1) { animation-delay: .1s; }
 .entry:nth-child(2) { animation-delay: .2s; }
 .entry:nth-child(3) { animation-delay: .3s; }
+.entry:nth-child(4) { animation-delay: .4s; }
 @keyframes cardIn {
   from { opacity: 0; transform: translateY(30px) scale(.94); }
   to   { opacity: 1; transform: translateY(0) scale(1); }
@@ -235,6 +244,18 @@ onMounted(async () => {
 .entry-image:hover::after { background: linear-gradient(90deg, transparent, var(--amber), transparent); }
 .entry-image .count { color: #f0b860; font-weight: 600; }
 .entry-image h2 { color: #f0c878; }
+
+/* 远程下载卡 */
+.entry-download {
+  background: linear-gradient(160deg, rgba(60,30,95,0.8) 0%, rgba(28,12,50,0.85) 100%);
+  border-color: rgba(168,85,247,0.25);
+  box-shadow: 0 4px 30px rgba(60,20,110,0.25), inset 0 1px 0 rgba(255,255,255,0.05);
+}
+.entry-download .icon { background: rgba(168,85,247,0.15); color: #a855f7; box-shadow: 0 0 40px rgba(168,85,247,0.2); }
+.entry-download:hover { border-color: #a855f7; box-shadow: 0 24px 70px rgba(0,0,0,.5), 0 0 60px rgba(168,85,247,0.2); }
+.entry-download:hover::after { background: linear-gradient(90deg, transparent, #a855f7, transparent); }
+.entry-download .count { color: #c4a0f5; font-weight: 600; }
+.entry-download h2 { color: #d8b4fe; }
 
 /* 音乐卡 */
 .entry-music {

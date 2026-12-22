@@ -33,6 +33,12 @@ const router = createRouter({
       meta: { hideTopbar: true, noParticles: true },
     },
     {
+      path: '/download',
+      name: 'download',
+      component: () => import('@/views/DownloadView.vue'),
+      meta: { particleCount: 40 },
+    },
+    {
       path: '/image',
       name: 'album-list',
       component: () => import('@/views/AlbumListView.vue'),
