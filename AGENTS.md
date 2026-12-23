@@ -678,4 +678,7 @@ python -m pytest tests -q                            # 全量回归（376 项：
   首页入口卡；下载完成后按入库回调返回的 `vid` 跳转 `/video/{vid}` 播放。
 - `components/app/video_ingest.py`：`ingest_files` 成功回调新增 `vid` 字段（入库后的视频 id）。
 - 测试：`python -m pytest tests/test_downloader.py -q`
+- ffmpeg/ffprobe 路径统一由 `components/transcode.py::_resolve_ffmpeg_dir` 解析（`MV_FFMPEG` 优先，其次
+  `VB_FFMPEG`/`FFMPEG_PATH`/PATH），导入时前插 PATH；不要只配 `FFMPEG_PATH`，下载入库的
+  `probe`/`capture_thumb` 依赖该 PATH（缺 ffprobe 时会报「视频损坏: [WinError 2]」）
 - 若用户库 `library_path` 为空（空库 db1），入库只写库不移动文件；重复视频（dup）时删除临时文件。

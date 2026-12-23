@@ -28,13 +28,22 @@ from components import library as _library
 _log = logging.getLogger("transcode")
 
 # ── ffmpeg 路径 ──
-_FFMPEG_DIR = os.environ.get("FFMPEG_PATH", "")
-if not _FFMPEG_DIR or not os.path.exists(_FFMPEG_DIR):
-    _FFMPEG_DIR = shutil.which("ffmpeg") or ""
-if _FFMPEG_DIR:
-    _FFMPEG_DIR = os.path.dirname(_FFMPEG_DIR) if os.path.isfile(_FFMPEG_DIR) else _FFMPEG_DIR
-if not _FFMPEG_DIR:
-    _FFMPEG_DIR = r"C:\Users\Administrator\Desktop\ffmpeg-8.1.2-full_build\bin"
+def _resolve_ffmpeg_dir() -> str:
+    """按 MV_FFMPEG/VB_FFMPEG/FFMPEG_PATH/PATH 的顺序定位 ffmpeg 所在目录。"""
+    for key in ("MV_FFMPEG", "VB_FFMPEG", "FFMPEG_PATH"):
+        value = (os.environ.get(key) or "").strip().strip('"')
+        if not value:
+            continue
+        path = os.path.abspath(value)
+        if os.path.isfile(path) or os.path.isfile(path + ".exe"):
+            return os.path.dirname(path)
+        if os.path.isdir(path):
+            return path
+    exe = shutil.which("ffmpeg")
+    return os.path.dirname(exe) if exe else ""
+
+
+_FFMPEG_DIR = _resolve_ffmpeg_dir()
 if _FFMPEG_DIR and _FFMPEG_DIR not in os.environ.get("PATH", ""):
     os.environ["PATH"] = _FFMPEG_DIR + os.pathsep + os.environ.get("PATH", "")
 

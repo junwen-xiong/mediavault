@@ -378,3 +378,22 @@ def test_job_owner_isolation(dl_env, monkeypatch):
     # 无用户上下文创建的全局任务：带任意控制台用户头都不可见
     res2 = client.get(f"/api/download/jobs/{job_id}", headers={"X-Console-User": "alice"})
     assert res2.status_code in (403, 404)
+
+# ffmpeg path resolution (MV_FFMPEG was ignored by transcode.py -> ingest reported corrupt video)
+def test_ffmpeg_resolution_prefers_env(monkeypatch, tmp_path):
+    from components import transcode
+
+    bin_dir = tmp_path / 'ffbin'
+    bin_dir.mkdir()
+    exe = bin_dir / 'ffmpeg.exe'
+    exe.write_bytes(b'')
+    monkeypatch.setenv('MV_FFMPEG', str(exe))
+    monkeypatch.delenv('VB_FFMPEG', raising=False)
+    monkeypatch.delenv('FFMPEG_PATH', raising=False)
+    assert transcode._resolve_ffmpeg_dir() == str(bin_dir)
+
+    monkeypatch.setenv('MV_FFMPEG', str(bin_dir))
+    assert transcode._resolve_ffmpeg_dir() == str(bin_dir)
+
+    monkeypatch.setenv('MV_FFMPEG', '"' + str(exe) + '"')
+    assert transcode._resolve_ffmpeg_dir() == str(bin_dir)
